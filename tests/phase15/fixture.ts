@@ -16,6 +16,7 @@ export const PHASE15_TABLES = [
   "AiSourceRevision",
   "AiSourceSpan",
   "AiRun",
+  "AiIntakePayload",
   "AiRunSource",
   "AiCandidateField",
   "AiFinding",
@@ -31,12 +32,15 @@ const REQUIRED_UNIQUE_INDEX_FRAGMENTS = [
   '"scopeKey", "runType", "idempotencyKey"',
   '"scopeKey", "idempotencyKey"',
   '"structureFingerprint", "adapterVersion"',
+  '"predecessorRunId", "predecessorScopeKey"',
 ] as const;
 
 const REQUIRED_FOREIGN_KEY_FRAGMENTS = [
   'FOREIGN KEY ("runId", "scopeKey")',
   'FOREIGN KEY ("sourceRevisionId", "scopeKey")',
   'FOREIGN KEY ("publicationId", "scopeKey")',
+  'FOREIGN KEY ("predecessorRunId", "predecessorScopeKey")',
+  'FOREIGN KEY ("runId", "scopeKey")',
 ] as const;
 
 function databaseName(url: URL) {
@@ -144,6 +148,7 @@ export async function withPhase15TestSchema<T>(
   let primaryError: unknown;
   try {
     await admin.query(`CREATE SCHEMA "${schemaName}"`);
+    console.log(`PHASE15_SCHEMA_CREATED=${schemaName}`);
     const args =
       mode === "push"
         ? [prismaCli, "db", "push"]
@@ -175,6 +180,7 @@ export async function withPhase15TestSchema<T>(
       [schemaName],
     );
     await admin.end();
+    console.log(`PHASE15_SCHEMA_CLEANUP=${schemaName}:${residue.rowCount === 0 ? "PASS" : "FAIL"}`);
     if (residue.rowCount !== 0 && primaryError === undefined) {
       throw new Error(`Phase 15 disposable schema cleanup failed: ${schemaName}`);
     }

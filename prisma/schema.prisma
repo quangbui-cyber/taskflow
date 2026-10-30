@@ -2390,6 +2390,9 @@ model AiRun {
   outputTokens     Int?
   providerRequestId String?
   latencyMs        Int?
+  predecessorRunId String?
+  predecessorScopeKey String?
+  rerunReason      String?
   createdAt        DateTime               @default(now())
   sources          AiRunSource[]
   candidateFields  AiCandidateField[]
@@ -2397,6 +2400,9 @@ model AiRun {
   reviewEvents     AiReviewEvent[]
   applicationReceipts AiApplicationReceipt[]
   mappingAdapters  AiMappingAdapter[]
+  intakePayload    AiIntakePayload?
+  predecessor      AiRun?                  @relation("AiRunSuccessors", fields: [predecessorRunId, predecessorScopeKey], references: [id, scopeKey], onDelete: Restrict)
+  successors       AiRun[]                 @relation("AiRunSuccessors")
 
   @@unique([scopeKey, runType, idempotencyKey])
   @@unique([id, scopeKey])
@@ -2404,6 +2410,35 @@ model AiRun {
   @@index([actorId, status, createdAt])
   @@index([sourceBundleHash, configVersion])
   @@index([scopeHash, createdAt])
+  @@index([predecessorRunId, predecessorScopeKey])
+}
+
+model AiIntakePayload {
+  runId             String
+  scopeKey          String
+  run               AiRun    @relation(fields: [runId, scopeKey], references: [id, scopeKey], onDelete: Restrict)
+  sourceKind        String
+  targetKind        String
+  stage             String
+  progressCompleted Int      @default(0)
+  progressTotal     Int      @default(3)
+  snapshot          Json?
+  candidate         Json?
+  unclassified      Json?
+  summary           Json?
+  expiresAt         DateTime
+  redactedAt        DateTime?
+  attemptCount      Int      @default(0)
+  leaseOwner        String?
+  leaseExpiresAt    DateTime?
+  nextAttemptAt     DateTime?
+  lastErrorCode     String?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  @@id([runId, scopeKey])
+  @@index([stage, nextAttemptAt, leaseExpiresAt])
+  @@index([expiresAt, redactedAt])
 }
 
 model AiRunSource {
