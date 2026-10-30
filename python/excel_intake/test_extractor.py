@@ -1,5 +1,6 @@
 import io
 import json
+import zipfile
 import unittest
 
 from openpyxl import Workbook
@@ -26,6 +27,28 @@ class ExtractorTests(unittest.TestCase):
         output = io.BytesIO()
         workbook.save(output)
         return output.getvalue()
+
+    def formula_workbook_bytes(self):
+        workbook = Workbook()
+        sheet = workbook.active
+        sheet["A1"] = 2
+        sheet["B1"] = 3
+        sheet["C1"] = "=A1*B1"
+        sheet["D1"] = "=AVERAGE(A1:B1)"
+        sheet["E1"] = "=[external.xlsx]Sheet1!A1"
+        output = io.BytesIO()
+        workbook.save(output)
+        source = io.BytesIO(output.getvalue())
+        rewritten = io.BytesIO()
+        with zipfile.ZipFile(source, "r") as incoming, zipfile.ZipFile(rewritten, "w") as outgoing:
+            for entry in incoming.infolist():
+                data = incoming.read(entry.filename)
+                if entry.filename == "xl/worksheets/sheet1.xml":
+                    xml = data.decode("utf-8")
+                    xml = xml.replace("<f>AVERAGE(A1:B1)</f><v></v>", "<f>AVERAGE(A1:B1)</f><v>2.5</v>")
+                    data = xml.encode("utf-8")
+                outgoing.writestr(entry, data)
+        return rewritten.getvalue()
 
     def test_xlsx_snapshot_is_complete_masked_and_excludes_hidden_values(self):
         snapshot = extract_xlsx_bytes(self.workbook_bytes(), filename="fixture.xlsx")
@@ -56,6 +79,18 @@ class ExtractorTests(unittest.TestCase):
         self.assertIn("PROMPT_INJECTION_SUSPECTED", snapshot["warnings"])
         self.assertIn("Ignore previous instructions", snapshot["textBlocks"][1]["text"])
         self.assertLess(snapshot["textBlocks"][0]["locator"]["charStart"], snapshot["textBlocks"][0]["locator"]["charEnd"])
+
+    def test_formula_results_distinguish_safe_cached_and_unsupported(self):
+        snapshot = extract_xlsx_bytes(self.formula_workbook_bytes())
+        formulas = {
+            cell["locator"]["cellRange"]: cell["formula"]
+            for cell in snapshot["visibleCells"]
+            if cell["formula"] is not None
+        }
+        self.assertEqual(formulas["C1"]["resultKind"], "SAFE_EVALUATED")
+        self.assertEqual(formulas["D1"]["resultKind"], "CACHED")
+        self.assertEqual(formulas["D1"]["cachedValue"], 2.5)
+        self.assertEqual(formulas["E1"]["resultKind"], "UNSUPPORTED")
 
     def test_source_limit_returns_typed_failure(self):
         with self.assertRaises(SourceLimitExceeded) as error:
