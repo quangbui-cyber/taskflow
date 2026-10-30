@@ -107,6 +107,11 @@ export default function ExcelIntakeDialog({ projectId, version, files = [], disa
     ExcelIntakePreview
   >, createExcelPreviewState({ mode: "PASTE", paste: "", file: null, sheet: "", range: "" }));
   const [discardOpen, setDiscardOpen] = useState(false);
+  const [safeCopyOpen, setSafeCopyOpen] = useState(false);
+  const [safeCopyConfirmed, setSafeCopyConfirmed] = useState(false);
+  const [safeCopyPending, setSafeCopyPending] = useState(false);
+  const [safeCopyError, setSafeCopyError] = useState("");
+  const [safeCopyReceipt, setSafeCopyReceipt] = useState<{ originalSha256: string; transformedSha256: string; count: number } | null>(null);
   const [stagedChange, setStagedChange] = useState<IntakeAction | null>(null);
   const [confirmError, setConfirmError] = useState("");
   const [confirmPending, startConfirm] = useTransition();
@@ -160,20 +165,21 @@ export default function ExcelIntakeDialog({ projectId, version, files = [], disa
     }
   }
 
-  async function preview(mapping?: ReviewedExcelMapping, aiSourceId?: string) {
+  async function preview(mapping?: ReviewedExcelMapping, aiSourceId?: string, fileOverride?: File, sourceRevisionOverride?: number) {
     const requestId = ++sequence.current;
+    const sourceRevision = sourceRevisionOverride ?? authority.sourceRevision;
     dispatch({ type: "REQUEST_STARTED", requestId });
-    authorityDispatch({ type: "REQUEST_STARTED", sourceRevision: authority.sourceRevision });
+    authorityDispatch({ type: "REQUEST_STARTED", sourceRevision });
     const form = new FormData();
     form.set("paste", state.paste);
     form.set("sheet", state.sheet);
     form.set("range", state.range);
-    form.set("sourceRevision", String(authority.sourceRevision));
-    if (state.mode === "XLSX" && state.file) form.set("file", state.file);
+    form.set("sourceRevision", String(sourceRevision));
+    if (state.mode === "XLSX" && (fileOverride ?? state.file)) form.set("file", fileOverride ?? state.file!);
     if (state.mode === "XLSX") form.set("aiMappingIntent", "true");
     if (mapping) form.set("reviewedMapping", JSON.stringify(mapping));
     if (aiSourceId) form.set("aiSourceId", aiSourceId);
-    await requestSession(fetch(`/api/projects/${projectId}/costflow/excel-intake/preview`, { method: "POST", body: form }), requestId, authority.sourceRevision);
+    await requestSession(fetch(`/api/projects/${projectId}/costflow/excel-intake/preview`, { method: "POST", body: form }), requestId, sourceRevision);
   }
 
   async function resume() {
@@ -246,14 +252,67 @@ export default function ExcelIntakeDialog({ projectId, version, files = [], disa
   const readOnly = !!state.session && !actionable;
   const intakeStep = visiblePreview ? 3 : state.pending || state.error || state.mappingStage ? 2 : 1;
   const formulaIssue = state.issue?.code === "FORMULA_INPUT" ? state.issue : null;
+  const safeCopyAvailable = !!formulaIssue?.formulas.length && formulaIssue.formulas.every(item => item.safeCopyAvailable);
+  const formatFormulaValue = (value: string | number | boolean | null) => value === null ? "Không có giá trị đã lưu" : typeof value === "string" ? value || "(chuỗi rỗng)" : String(value);
   useEffect(() => {
     if (formulaIssue) sourceIssueRef.current?.focus();
   }, [formulaIssue]);
+
+  function openSafeCopyReview() {
+    setSafeCopyConfirmed(false);
+    setSafeCopyError("");
+    setSafeCopyOpen(true);
+  }
+
+  async function createSafeCopy() {
+    if (!state.file || !formulaIssue || !safeCopyAvailable || !safeCopyConfirmed) return;
+    setSafeCopyPending(true);
+    setSafeCopyError("");
+    try {
+      const form = new FormData();
+      form.set("file", state.file);
+      form.set("sheet", state.sheet);
+      form.set("range", state.range);
+      form.set("confirmed", "true");
+      const response = await fetch(`/api/projects/${projectId}/costflow/excel-intake/safe-copy`, { method: "POST", body: form });
+      if (!response.ok) {
+        const body = await response.json() as { error?: string };
+        throw new Error(body.error || "Không thể tạo bản nhập an toàn.");
+      }
+      const blob = await response.blob();
+      const filename = state.file.name.replace(/\.xlsx$/i, "") + "-safe-import.xlsx";
+      const safeFile = new File([blob], filename, { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
+      const receipt = {
+        originalSha256: response.headers.get("X-TaskFlow-Original-SHA256") ?? "",
+        transformedSha256: response.headers.get("X-TaskFlow-Transformed-SHA256") ?? "",
+        count: Number(response.headers.get("X-TaskFlow-Replaced-Formula-Count") ?? formulaIssue.formulas.length),
+      };
+      const downloadUrl = URL.createObjectURL(blob);
+      const anchor = document.createElement("a");
+      anchor.href = downloadUrl;
+      anchor.download = filename;
+      anchor.click();
+      URL.revokeObjectURL(downloadUrl);
+
+      const next = { mode: state.mode, paste: state.paste, file: safeFile, sheet: state.sheet, range: state.range };
+      dispatch({ type: "SET_FILE", file: safeFile });
+      authorityDispatch({ type: "SOURCE_CHANGE_INTENT", source: next });
+      authorityDispatch({ type: "SOURCE_CANCELLED" });
+      setSafeCopyReceipt(receipt);
+      setSafeCopyOpen(false);
+      setSafeCopyConfirmed(false);
+      await preview(undefined, undefined, safeFile, authority.sourceRevision + 1);
+    } catch (error) {
+      setSafeCopyError(error instanceof Error ? error.message : "Không thể tạo bản nhập an toàn.");
+    } finally {
+      setSafeCopyPending(false);
+    }
+  }
   return <>
     <Button ref={triggerRef} variant="secondary" size="sm" disabled={disabled} onClick={() => dispatch({ type: "OPEN" })}>Nhập từ Excel</Button>
     <Dialog open={state.open} onClose={() => dispatch({ type: "CLOSE" })} title="Nhập Báo giá & IC từ Excel" description="Kiểm tra nguồn, rà soát dữ liệu rồi mới tạo nháp. Chưa có hồ sơ nào được ghi." className="excel-intake-dialog"
       footer={<>
-        {formulaIssue ? <Button onClick={() => fileInputRef.current?.click()}>Chọn lại tệp đã sửa</Button> : state.mappingStage ? null : visiblePreview ? <>
+        {formulaIssue ? <><Button variant="secondary" onClick={() => fileInputRef.current?.click()}>Chọn tệp đã sửa</Button>{safeCopyAvailable && <Button onClick={openSafeCopyReview}>Tạo bản nhập an toàn</Button>}</> : state.mappingStage ? null : visiblePreview ? <>
           <Button variant="secondary" onClick={() => void preview()} loading={state.pending}>Kiểm tra lại nguồn</Button>
           <Button onClick={confirm} loading={confirmPending} disabled={state.pending || confirmPending || blocking > 0 || unresolvedDecimals > 0 || !state.preview || !actionable}>Tạo nháp Báo giá &amp; IC</Button>
         </> : <Button onClick={() => void preview()} loading={state.pending} loadingLabel="Đang kiểm tra file…" disabled={state.mode === "XLSX" ? !state.file : !state.paste.trim()}>{state.mode === "XLSX" ? "Kiểm tra file" : "Xem trước dữ liệu"}</Button>}
@@ -285,7 +344,8 @@ export default function ExcelIntakeDialog({ projectId, version, files = [], disa
       </div></details>
       <p className="tf-ui-help" aria-live="polite">{authority.notice || (state.pending ? state.mappingStage ? "Đang xử lý cấu trúc Excel…" : "Đang kiểm tra dữ liệu…" : state.error || (visiblePreview ? visiblePreview.adapter === "AI_REVIEWED" ? `Đã rà soát ánh xạ · ${visiblePreview.rows.length} dòng.` : `Đã nhận diện bằng bộ đọc chuẩn — không gọi AI · ${visiblePreview.rows.length} dòng.` : "Chọn nguồn rồi xem trước dữ liệu."))}</p>
       {state.session && <p className="tf-ui-help"><span className="tf-ai-tech">Phiên {state.session.previewSessionId}</span> · hết hạn <span className="tf-ai-tech">{new Date(state.session.expiresAt).toLocaleString("vi-VN")}</span></p>}
-      {formulaIssue ? <div ref={sourceIssueRef} tabIndex={-1}><Alert tone="warning" title="File đúng mẫu nhưng có ô công thức cần chuyển thành giá trị"><p>Ô <strong className="tf-ai-tech">{formulaIssue.cell}</strong> đang là công thức trong trường dữ liệu đầu vào. Để giữ số liệu có nguồn rõ ràng, hệ thống không lấy kết quả lưu tạm của công thức.</p><ol className="mt-3 list-decimal space-y-1 pl-5"><li>Mở file và chọn ô <span className="tf-ai-tech">{formulaIssue.cell}</span>.</li><li>Sao chép ô, rồi dán dưới dạng <strong>Giá trị</strong>.</li><li>Lưu thành một file mới và chọn lại file đó.</li></ol><p className="tf-ui-help mt-3">File gốc không bị thay đổi. Không cần thiết lập lại 17 trường hoặc 203 dòng.</p></Alert></div> : state.error && <Alert tone="danger" title="Chưa thể xem trước">{state.error} Dữ liệu và các ô đã sửa vẫn được giữ.</Alert>}
+      {formulaIssue ? <div ref={sourceIssueRef} tabIndex={-1}><Alert tone="warning" title={`File đúng mẫu nhưng có ${formulaIssue.formulas.length} ô công thức cần xác nhận`}><p>Để giữ số liệu có nguồn rõ ràng, hệ thống không tự lấy kết quả lưu tạm của công thức.</p><ul className="mt-3 space-y-2">{formulaIssue.formulas.map(item => <li key={`${item.sheet}-${item.cell}`}><strong>{item.sheet} · <span className="tf-ai-tech">{item.cell}</span></strong><span className="block tf-ui-help">Giá trị Excel đã lưu: <span className="tf-ai-tech">{formatFormulaValue(item.cachedValue)}</span>{!item.safeCopyAvailable && " · Không thể chuyển tự động"}</span></li>)}</ul><p className="tf-ui-help mt-3">{safeCopyAvailable ? "Bạn có thể xem và xác nhận từng giá trị để hệ thống tạo một file mới; file gốc không bị thay đổi." : "Có ô không có giá trị đã lưu hợp lệ. Hãy mở file, dán dưới dạng Giá trị, lưu bản mới rồi chọn lại."}</p></Alert></div> : state.error && <Alert tone="danger" title="Chưa thể xem trước">{state.error} Dữ liệu và các ô đã sửa vẫn được giữ.</Alert>}
+      {safeCopyReceipt && !formulaIssue && <Alert tone="success" title="Đã tạo bản nhập an toàn"><p>{safeCopyReceipt.count} ô công thức đã được chuyển thành giá trị trong bản sao và file này đang được kiểm tra lại.</p><details className="mt-2"><summary>Thông tin đối chiếu</summary><p className="tf-ui-help mt-2">SHA-256 nguồn: <span className="tf-ai-tech break-all">{safeCopyReceipt.originalSha256}</span></p><p className="tf-ui-help">SHA-256 bản mới: <span className="tf-ai-tech break-all">{safeCopyReceipt.transformedSha256}</span></p></details></Alert>}
       {state.mappingStage && <>
         <p className="tf-ui-help">Để dùng AI hoặc ánh xạ đã lưu, <a className="tf-link" href={`/projects/${projectId}?tab=files`}>lưu XLSX vào Tài liệu dự án</a> rồi chọn đúng tệp bên dưới. Thiết lập thủ công dùng tệp đang tải trong hộp thoại.</p>
         <AiExcelMappingReview key={state.mappingStage.fingerprint} stage={state.mappingStage} files={files} pending={state.pending}
@@ -305,6 +365,9 @@ export default function ExcelIntakeDialog({ projectId, version, files = [], disa
     </Dialog>
     <Dialog open={discardOpen} onClose={() => void stayOnSource()} title="Bỏ các lựa chọn đang sửa?" description="Đổi nguồn sẽ hủy phiên hiện tại và xóa các ô sửa, lựa chọn số thập phân.">
       <div className="tf-ui-actions"><Button variant="secondary" onClick={() => void stayOnSource()}>Ở lại</Button><Button onClick={() => void continueSourceChange()}>Tiếp tục và bỏ lựa chọn</Button></div>
+    </Dialog>
+    <Dialog open={safeCopyOpen} onClose={() => { if (!safeCopyPending) setSafeCopyOpen(false); }} title="Tạo bản nhập an toàn" description="Xác nhận giá trị sẽ thay công thức trong một bản XLSX mới. File gốc không bị sửa.">
+      {formulaIssue && <div className="space-y-4"><div className="max-h-72 space-y-3 overflow-y-auto">{formulaIssue.formulas.map(item => <article key={`${item.sheet}-${item.cell}`} className="rounded-lg border border-[var(--border)] p-3"><p className="font-semibold">{item.sheet} · <span className="tf-ai-tech">{item.cell}</span></p><p className="tf-ui-help mt-2">Công thức</p><code className="tf-ai-tech block break-all">={item.formula}</code><p className="tf-ui-help mt-2">Giá trị sẽ ghi vào bản mới</p><strong className="tf-ai-tech block break-all">{formatFormulaValue(item.cachedValue)}</strong></article>)}</div><label className="flex items-start gap-3"><input type="checkbox" className="mt-1" checked={safeCopyConfirmed} onChange={event => setSafeCopyConfirmed(event.target.checked)} /><span>Tôi đã đối chiếu các giá trị trên và đồng ý tạo bản sao chỉ thay những ô này bằng giá trị tĩnh.</span></label>{safeCopyError && <Alert tone="danger" title="Chưa thể tạo bản an toàn">{safeCopyError}</Alert>}<div className="tf-ui-actions"><Button variant="secondary" onClick={() => setSafeCopyOpen(false)} disabled={safeCopyPending}>Hủy</Button><Button onClick={() => void createSafeCopy()} loading={safeCopyPending} loadingLabel="Đang tạo bản mới…" disabled={!safeCopyConfirmed || !safeCopyAvailable}>Tạo và kiểm tra bản mới</Button></div></div>}
     </Dialog>
   </>;
 }

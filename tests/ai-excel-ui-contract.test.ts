@@ -76,8 +76,10 @@ test("manual fallback keeps source state, and workbook scope remains opt in", as
 test("recognized template formula issues stay in the focused repair flow", async () => {
   const dialog = await source("components/ExcelIntakeDialog.tsx");
   const route = await source("app/api/projects/[id]/costflow/excel-intake/preview/route.ts");
+  const safeRoute = await source("app/api/projects/[id]/costflow/excel-intake/safe-copy/route.ts");
+  const safeCopy = await source("lib/costflow/excelSafeImport.ts");
 
-  for (const label of ["Nhập Báo giá & IC từ Excel", "Tùy chọn nâng cao", "Chọn lại tệp đã sửa", "File đúng mẫu nhưng có ô công thức cần chuyển thành giá trị", "Không cần thiết lập lại 17 trường hoặc 203 dòng"]) {
+  for (const label of ["Nhập Báo giá & IC từ Excel", "Tùy chọn nâng cao", "Chọn tệp đã sửa", "Tạo bản nhập an toàn", "Giá trị Excel đã lưu", "Tạo và kiểm tra bản mới", "SHA-256 nguồn", "SHA-256 bản mới"]) {
     assert.ok(dialog.includes(label), label);
   }
   assert.match(dialog, /const intakeStep = visiblePreview \? 3/);
@@ -85,4 +87,15 @@ test("recognized template formula issues stay in the focused repair flow", async
   assert.match(dialog, /sourceIssueRef\.current\?\.focus\(\)/);
   assert.match(route, /knownError instanceof ExcelIntakeSourceIssueError/);
   assert.match(route, /issue: error instanceof ExcelIntakeSourceIssueError \? error\.issue : undefined/);
+  assert.match(dialog, /safeCopyConfirmed/);
+  assert.match(dialog, /form\.set\("confirmed", "true"\)/);
+  assert.match(dialog, /sourceRevisionOverride/);
+  assert.match(safeRoute, /actor\.role === "ADMIN" \|\| actor\.role === "ACCOUNT"/);
+  assert.match(safeRoute, /projectId_userId/);
+  assert.match(safeRoute, /form\.get\("confirmed"\) !== "true"/);
+  assert.doesNotMatch(safeRoute, /prisma\.[A-Za-z]+\.(?:create|update|delete|upsert)\(/);
+  assert.match(safeCopy, /previewWorkbookIntake\(bytes, mapping, upload\)/);
+  assert.match(safeCopy, /cell\.type !== ExcelJS\.ValueType\.Formula/);
+  assert.match(safeCopy, /TASKFLOW_SAFE_EXCEL_IMPORT/);
+  assert.match(safeCopy, /transformedSha256/);
 });

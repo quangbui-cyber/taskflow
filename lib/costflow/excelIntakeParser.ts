@@ -4,13 +4,22 @@ import { EXCEL_INTAKE_SCHEMA_VERSION, normalizeExcelIntake, type ExcelIntakeInpu
 import { EXCEL_INTAKE_LIMITS, preflightExcelWorkbook, type ExcelWorkbookUpload } from "./excelIntakeSecurity";
 
 export type ExcelIntakeMapping = { sheet?: string; range?: string; headerRow?: number };
-export type ExcelIntakeSourceIssue = { code: "FORMULA_INPUT"; cell: string };
+export type ExcelFormulaInputIssue = {
+  sheet: string;
+  cell: string;
+  formula: string;
+  cachedValue: string | number | boolean | null;
+  safeCopyAvailable: boolean;
+};
+export type ExcelIntakeSourceIssue = { code: "FORMULA_INPUT"; cell: string; formulas: ExcelFormulaInputIssue[] };
 export class ExcelIntakeSourceIssueError extends Error {
   readonly issue: ExcelIntakeSourceIssue;
-  constructor(cell: string) {
-    super(`Ô ${cell} chứa công thức ở trường dữ liệu; máy chủ chỉ nhận giá trị nguyên thủy.`);
+  constructor(formulas: ExcelFormulaInputIssue[]) {
+    const first = formulas[0];
+    if (!first) throw new Error("Cần ít nhất một ô công thức đầu vào.");
+    super(`${formulas.length === 1 ? `Ô ${first.cell}` : `${formulas.length} ô`} chứa công thức ở trường dữ liệu; máy chủ chỉ nhận giá trị nguyên thủy.`);
     this.name = "ExcelIntakeSourceIssueError";
-    this.issue = { code: "FORMULA_INPUT", cell };
+    this.issue = { code: "FORMULA_INPUT", cell: first.cell, formulas };
   }
 }
 export type ExcelIntakePreview = NormalizedExcelIntake & { fingerprint: string; adapter: "PASTE" | "STANDARD_V4" | "FAMILIAR_THREE_LEVEL" | "AI_REVIEWED"; confidence: number;
@@ -44,6 +53,13 @@ function isFormulaMatrixCell(value: unknown): value is FormulaMatrixCell {
   return !!value && typeof value === "object" && (value as { kind?: unknown }).kind === "FORMULA";
 }
 
+function safeCachedFormulaValue(value: unknown): string | number | boolean | null {
+  if (typeof value === "number") return Number.isFinite(value) ? value : null;
+  if (typeof value === "string") return value.length <= 10_000 ? value : null;
+  if (typeof value === "boolean") return value;
+  return null;
+}
+
 function matrixValue(value: unknown) {
   return isFormulaMatrixCell(value) ? value.cachedValue ?? "" : value;
 }
@@ -72,12 +88,21 @@ function buildInput(matrix: unknown[][], sheet: string, startRow: number, kind: 
     if (field) previewIndex.set(field, column);
   });
   const previewColumns = new Set(previewIndex.values());
+  const formulaIssues: ExcelFormulaInputIssue[] = [];
   matrix.forEach((values, rowOffset) => values.forEach((value, column) => {
     if (!isFormulaMatrixCell(value)) return;
     if (rowOffset === 0 || !previewColumns.has(column)) {
-      throw new ExcelIntakeSourceIssueError(`${columnName(column + 1)}${startRow + rowOffset}`);
+      const cachedValue = safeCachedFormulaValue(value.cachedValue);
+      formulaIssues.push({
+        sheet,
+        cell: `${columnName(column + 1)}${startRow + rowOffset}`,
+        formula: value.formula.slice(0, 10_000),
+        cachedValue,
+        safeCopyAvailable: cachedValue !== null,
+      });
     }
   }));
+  if (formulaIssues.length) throw new ExcelIntakeSourceIssueError(formulaIssues);
   if (matrix.length < 2) throw new Error("Vùng dữ liệu cần hàng tiêu đề và ít nhất một dòng.");
   const hasExplicitStructure = index[canonicalHeaders.indexOf("ROW_TYPE")] >= 0 && index[canonicalHeaders.indexOf("PARENT_ROW")] >= 0;
   if (["LEVEL", "NAME", "DESCRIPTION"].some(header => index[canonicalHeaders.indexOf(header)] < 0)) throw new Error("Không nhận diện được cấu trúc cột. Hãy ánh xạ sheet/range/tiêu đề.");

@@ -8,6 +8,7 @@ import { EXCEL_INTAKE_LIMITS, preflightExcelWorkbook } from "../lib/costflow/exc
 import { createExcelIntakeTemplate } from "../lib/costflow/quotationExcel";
 import { createExcelRoundTripWorkbook } from "../lib/costflow/quotationExcel";
 import { parseRoundTripWorkbook } from "../lib/costflow/excelRoundTrip";
+import { createSafeExcelImportCopy } from "../lib/costflow/excelSafeImport";
 
 const canonicalUrl = "postgresql://postgres@127.0.0.1:55439/costflow_test";
 
@@ -63,10 +64,53 @@ test("standard v4 workbook reports the exact primitive input formula cell", asyn
     () => previewWorkbookIntake(bytes, { sheet: "BAO_GIA_IC", range: "A2:T4" }),
     (error: unknown) => {
       assert.ok(error instanceof ExcelIntakeSourceIssueError);
-      assert.deepEqual(error.issue, { code: "FORMULA_INPUT", cell: "I4" });
+      assert.deepEqual(error.issue, { code: "FORMULA_INPUT", cell: "I4", formulas: [{
+        sheet: "BAO_GIA_IC", cell: "I4", formula: "82000000/1.08-SUM(K8:K39)", cachedValue: 3751125.9259, safeCopyAvailable: true,
+      }] });
       return true;
     },
   );
+});
+
+test("safe import copy converts every blocked input formula only after server rediscovery and embeds provenance", async () => {
+  const workbook = new ExcelJS.Workbook();
+  const sheet = workbook.addWorksheet("BAO_GIA_IC");
+  sheet.addRows([
+    ["EXCEL INTAKE v4 · BÁO GIÁ & IC"],
+    ["LEVEL", "ROW_TYPE", "PARENT_ROW", "NAME", "DESCRIPTION", "SELL_UNIT", "SELL_QUANTITY", "SELL_DAYS", "SELL_UNIT_PRICE", "SELL_VAT", "SELL_BASIS", "SELL_NOTE", "NET"],
+    [1, "GROUP", "", "Nhóm A"],
+    [2, "ITEM", 3, "Hạng mục", "Mô tả", "ngày", { formula: "1+1", result: 2 }, 1, { formula: "4000/2", result: 2000 }, 8, "NET", "", { formula: "G4*H4*I4", result: 4000 }],
+  ]);
+  const original = new Uint8Array(await workbook.xlsx.writeBuffer());
+  const upload = { filename: "bao-gia.xlsx", mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" };
+  const result = await createSafeExcelImportCopy(original, { sheet: "BAO_GIA_IC", range: "A2:M4" }, upload);
+
+  assert.equal(result.filename, "bao-gia-safe-import.xlsx");
+  assert.notEqual(result.originalSha256, result.transformedSha256);
+  assert.deepEqual(result.replacements.map(item => item.cell), ["G4", "I4"]);
+  const repaired = await previewWorkbookIntake(result.bytes, { sheet: "BAO_GIA_IC", range: "A2:M4" }, { filename: result.filename, mimeType: upload.mimeType });
+  assert.equal(repaired.rows[1].sell.quantity, "2");
+  assert.equal(repaired.rows[1].sell.unitPrice, "2000");
+  assert.equal(repaired.warnings.length, 1, "preview-only formula remains a formula observation");
+
+  const saved = new ExcelJS.Workbook();
+  await saved.xlsx.load(result.bytes.buffer.slice(result.bytes.byteOffset, result.bytes.byteOffset + result.bytes.byteLength) as ArrayBuffer);
+  assert.equal(saved.getWorksheet("BAO_GIA_IC")!.getCell("M4").type, ExcelJS.ValueType.Formula);
+  assert.match(saved.description, /TASKFLOW_SAFE_EXCEL_IMPORT/);
+  assert.match(saved.description, new RegExp(result.originalSha256));
+});
+
+test("safe import copy refuses a formula without a cached scalar value", async () => {
+  const workbook = new ExcelJS.Workbook();
+  const sheet = workbook.addWorksheet("BAO_GIA_IC");
+  sheet.addRows([
+    ["EXCEL INTAKE v4 · BÁO GIÁ & IC"],
+    ["LEVEL", "ROW_TYPE", "PARENT_ROW", "NAME", "DESCRIPTION", "SELL_UNIT", "SELL_QUANTITY", "SELL_DAYS", "SELL_UNIT_PRICE", "SELL_VAT", "SELL_BASIS"],
+    [1, "GROUP", "", "Nhóm A"],
+    [2, "ITEM", 3, "Hạng mục", "Mô tả", "ngày", 2, 1, { formula: "UNKNOWN()" }, 8, "NET"],
+  ]);
+  const bytes = new Uint8Array(await workbook.xlsx.writeBuffer());
+  await assert.rejects(() => createSafeExcelImportCopy(bytes, { sheet: "BAO_GIA_IC", range: "A2:K4" }, { filename: "missing-cache.xlsx", mimeType: "" }), /không có giá trị Excel đã lưu hợp lệ/);
 });
 
 test("standard v4 workbook infers familiar hierarchy and ignores default-only rows", async () => {
