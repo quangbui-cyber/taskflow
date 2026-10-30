@@ -10,9 +10,8 @@ import {
   IntakeSourceSnapshotSchema,
 } from "@/lib/ai/intake/contracts";
 
-const cellLocator = { kind: "CELL" as const, sheet: "Bao gia", cellRange: "B2" };
+const cellLocator = { sheet: "Bao gia", cellRange: "B2" };
 const textLocator = {
-  kind: "TEXT" as const,
   blockId: "block-1",
   lineStart: 1,
   lineEnd: 1,
@@ -91,10 +90,10 @@ test("candidate financial primitives require canonical decimal strings and sourc
       rowType: "ITEM",
       level: 1,
       fields: {
-        name: { value: "Âm thanh", locators: [cellLocator], confidence: "1" },
-        quantity: { value: "2", locators: [cellLocator], confidence: "0.9" },
-        unitPrice: { value: "1500000", locators: [cellLocator], confidence: "0.9" },
-        vatPercent: { value: "8", locators: [cellLocator], confidence: "0.9" },
+        name: { value: "Âm thanh", locators: [cellLocator], confidence: 1 },
+        quantity: { value: "2", locators: [cellLocator], confidence: 0.9 },
+        unitPrice: { value: "1500000", locators: [cellLocator], confidence: 0.9 },
+        vatPercent: { value: "8", locators: [cellLocator], confidence: 0.9 },
       },
     }],
     blockers: [],
@@ -104,11 +103,11 @@ test("candidate financial primitives require canonical decimal strings and sourc
   assert.equal(IntakeCandidateSchema.safeParse(candidate).success, true);
   assert.equal(IntakeCandidateSchema.safeParse({
     ...candidate,
-    rows: [{ ...candidate.rows[0], fields: { ...candidate.rows[0].fields, quantity: { value: 2, locators: [cellLocator], confidence: "0.9" } } }],
+    rows: [{ ...candidate.rows[0], fields: { ...candidate.rows[0].fields, quantity: { value: 2, locators: [cellLocator], confidence: 0.9 } } }],
   }).success, false);
   assert.equal(IntakeCandidateSchema.safeParse({
     ...candidate,
-    rows: [{ ...candidate.rows[0], fields: { ...candidate.rows[0].fields, unitPrice: { value: "1500000", locators: [], confidence: "0.9" } } }],
+    rows: [{ ...candidate.rows[0], fields: { ...candidate.rows[0].fields, unitPrice: { value: "1500000", locators: [], confidence: 0.9 } } }],
   }).success, false);
 });
 
