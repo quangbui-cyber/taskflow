@@ -130,7 +130,7 @@ export async function createAiRun(actorId: string, projectId: string, rawCommand
 
 export async function readAiRun(actorId: string, projectId: string, runId: string) {
   const run = await prisma.aiRun.findFirst({ where: { id: runId, projectId },
-    select: { id: true, actorId: true, runType: true, status: true, reviewStatus: true, createdAt: true,
+    select: { id: true, actorId: true, actor: { select: { name: true } }, runType: true, status: true, reviewStatus: true, createdAt: true,
       parserVersion: true, pipelineVersion: true, configVersion: true, model: true,
       timeoutAt: true, cancelledAt: true, completedAt: true, failureCode: true, scopeHash: true,
       sources: { select: { role: true, sourceRevision: { select: {
@@ -140,7 +140,7 @@ export async function readAiRun(actorId: string, projectId: string, runId: strin
   const sourceIds = run.sources.map(({ sourceRevision }) => `${sourceRevision.originKind}:${sourceRevision.originId}`);
   await resolveAiReadScope(actorId, { projectId, sourceIds, purpose: run.runType });
   return { id: run.id, task: run.runType, status: run.status, reviewStatus: run.reviewStatus,
-    actorId: run.actorId, parserVersion: run.parserVersion, pipelineVersion: run.pipelineVersion,
+    actorId: run.actorId, actorName: run.actor.name, parserVersion: run.parserVersion, pipelineVersion: run.pipelineVersion,
     configVersion: run.configVersion, model: run.model, createdAt: run.createdAt,
     timeoutAt: run.timeoutAt, cancelledAt: run.cancelledAt,
     completedAt: run.completedAt, failureCode: run.failureCode,

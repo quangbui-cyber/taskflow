@@ -71,7 +71,10 @@ textarea.tf-field { resize: vertical; min-height: 104px; }
 .tf-tone-danger { color: var(--danger); background: var(--danger-soft); }
 .tf-ui-alert { padding: var(--space-4); border-radius: var(--radius-panel); font-size: var(--text-body); line-height: var(--line-body); }
 .tf-ui-panel { min-width: 0; padding: var(--space-6); }
-.tf-ui-heading { font-size: var(--text-heading); font-weight: 650; line-height: 1.3; }
+.tf-ui-heading { font-size: var(--text-heading); font-weight: 600; line-height: 1.3; }
+.tf-ui-display { font-size: var(--text-title); font-weight: 600; line-height: 1.2; }
+.tf-ai-tech { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-variant-numeric: tabular-nums; }
+.tf-ai-workspace .tf-button-primary:disabled { border-color: var(--border); background: var(--surface-muted); color: var(--text-secondary); }
 .tf-ui-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--space-2); }
 .tf-ui-empty { padding: var(--space-8); text-align: center; font-size: var(--text-body); }
 .tf-ui-table-scroll { max-width: 100%; overflow-x: auto; border: 1px solid var(--border); border-radius: var(--radius-panel); }
@@ -95,6 +98,7 @@ textarea.tf-field { resize: vertical; min-height: 104px; }
 .tf-ui-skip { position: fixed; top: 8px; left: 8px; z-index: 110; transform: translateY(-160%); padding: 12px; background: var(--surface); }
 .tf-ui-skip:focus { transform: none; }
 @media (max-width: 767px) {
+  .tf-ui-display { font-size: 28px; }
   .tf-ui-gallery-grid { grid-template-columns: minmax(0, 1fr); }
   .tf-ui-panel { padding: var(--space-4); }
 }

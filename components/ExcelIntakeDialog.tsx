@@ -18,6 +18,18 @@ const editableFields = [
   "buy.quantity", "buy.days", "buy.unitPrice", "buy.vatPercent", "buy.basis", "buy.note", "buy.supplier",
 ] as const;
 type EditableField = typeof editableFields[number];
+const editableFieldLabels: Record<EditableField, string> = {
+  "sell.quantity": "SL bán", "sell.days": "Số ngày bán", "sell.unitPrice": "Đơn giá bán",
+  "sell.vatPercent": "VAT bán", "sell.basis": "Cơ sở giá bán", "sell.note": "Ghi chú bán",
+  "buy.quantity": "SL mua", "buy.days": "Số ngày mua", "buy.unitPrice": "Đơn giá mua",
+  "buy.vatPercent": "VAT mua", "buy.basis": "Cơ sở giá mua", "buy.note": "Ghi chú mua",
+  "buy.supplier": "Nhà cung cấp",
+};
+const excelFieldLabels: Record<string, string> = {
+  name: "Hạng mục", description: "Mô tả", "sell.unit": "ĐVT bán", "buy.unit": "ĐVT mua",
+  ...editableFieldLabels,
+};
+const excelFieldLabel = (field: string) => excelFieldLabels[field] ?? "Trường dữ liệu";
 
 function editableValue(row: ExcelIntakePreview["rows"][number], field: EditableField) {
   if (field === "buy.supplier") return row.buy.supplier;
@@ -83,7 +95,7 @@ export function excelIntakeReducer(state: IntakeState, action: IntakeAction): In
   return { ...state, pending: false, error: action.message };
 }
 
-export default function ExcelIntakeDialog({ projectId, version, files = [], disabled = false }: { projectId: string; version: number; files?: { id: string; name: string }[]; disabled?: boolean }) {
+export default function ExcelIntakeDialog({ projectId, version, files = [], disabled = false }: { projectId: string; version: number; files?: { id: string; name: string; createdAt?: string }[]; disabled?: boolean }) {
   const [state, dispatch] = useReducer(excelIntakeReducer, initialExcelIntakeState);
   const [authority, authorityDispatch] = useReducer(reduceExcelPreviewState<
     { mode: IntakeState["mode"]; paste: string; file: File | null; sheet: string; range: string },
@@ -95,6 +107,7 @@ export default function ExcelIntakeDialog({ projectId, version, files = [], disa
   const [confirmPending, startConfirm] = useTransition();
   const router = useRouter();
   const triggerRef = useRef<HTMLButtonElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
   const sequence = useRef(0);
   const visiblePreview = state.mappingStage ? null : authority.currentProjection ?? authority.staleProjection;
   const blocking = visiblePreview?.errors.length ?? 0;
@@ -234,16 +247,22 @@ export default function ExcelIntakeDialog({ projectId, version, files = [], disa
         <Field label="Vùng dữ liệu" value={state.range} onChange={event => proposeSourceChange({ type: "SET_SOURCE", key: "range", value: event.target.value })} placeholder="Ví dụ A6:Y40" />
       </div>
       {state.mode === "PASTE" ? <Textarea label="Dữ liệu nhiều ô" value={state.paste} onChange={event => proposeSourceChange({ type: "SET_SOURCE", key: "paste", value: event.target.value })} /> :
-        <Field label="Tệp XLSX" type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" onChange={(event: ChangeEvent<HTMLInputElement>) => proposeSourceChange({ type: "SET_FILE", file: event.target.files?.[0] ?? null })} />}
+        <div className="space-y-2"><label htmlFor="excel-intake-file" className="block font-semibold">Tệp XLSX</label>
+          <input ref={fileInputRef} id="excel-intake-file" className="sr-only" type="file"
+            accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+            onChange={(event: ChangeEvent<HTMLInputElement>) => proposeSourceChange({ type: "SET_FILE", file: event.target.files?.[0] ?? null })} />
+          <div className="flex min-w-0 flex-wrap items-center gap-2"><Button variant="secondary" onClick={() => fileInputRef.current?.click()}>Chọn tệp XLSX</Button>
+            <span className="min-w-0 break-words text-sm">{state.file?.name ?? "Chưa chọn tệp"}</span></div>
+        </div>}
       <div className="excel-intake-source-grid">
         <Field label="Mở lại phiên xem trước" hint="Dán mã phiên đã lưu để tiếp tục sửa hoặc xem lại dữ liệu trước đó." value={state.resumeSessionId} onChange={event => dispatch({ type: "SET_SOURCE", key: "resumeSessionId", value: event.target.value })} placeholder="Dán mã phiên" />
         <Button variant="secondary" onClick={resume} disabled={!state.resumeSessionId.trim()} loading={state.pending}>Mở phiên đã lưu</Button>
       </div>
-      <p className="tf-ui-help" aria-live="polite">{authority.notice || (state.pending ? "Đang kiểm tra dữ liệu…" : state.error || (visiblePreview ? visiblePreview.adapter === "AI_REVIEWED" ? `Đã rà soát ánh xạ · ${visiblePreview.rows.length} dòng.` : `Đã nhận diện bằng bộ đọc chuẩn — không gọi AI · ${visiblePreview.rows.length} dòng.` : "Chọn nguồn rồi xem trước dữ liệu."))}</p>
-      {state.session && <p className="tf-ui-help">Phiên {state.session.previewSessionId} · hết hạn {new Date(state.session.expiresAt).toLocaleString("vi-VN")}</p>}
+      <p className="tf-ui-help" aria-live="polite">{authority.notice || (state.pending ? state.mappingStage ? "Đang xử lý cấu trúc Excel…" : "Đang kiểm tra dữ liệu…" : state.error || (visiblePreview ? visiblePreview.adapter === "AI_REVIEWED" ? `Đã rà soát ánh xạ · ${visiblePreview.rows.length} dòng.` : `Đã nhận diện bằng bộ đọc chuẩn — không gọi AI · ${visiblePreview.rows.length} dòng.` : "Chọn nguồn rồi xem trước dữ liệu."))}</p>
+      {state.session && <p className="tf-ui-help"><span className="tf-ai-tech">Phiên {state.session.previewSessionId}</span> · hết hạn <span className="tf-ai-tech">{new Date(state.session.expiresAt).toLocaleString("vi-VN")}</span></p>}
       {state.error && <Alert tone="danger" title="Chưa thể xem trước">{state.error} Dữ liệu và các ô đã sửa vẫn được giữ.</Alert>}
       {state.mappingStage && <>
-        <p className="tf-ui-help">Để dùng AI hoặc mapping đã lưu, <a className="tf-link" href={`/projects/${projectId}?tab=files`}>lưu XLSX vào Tài liệu dự án</a> rồi chọn đúng tệp bên dưới. Ánh xạ thủ công dùng tệp đang tải trong hộp thoại.</p>
+        <p className="tf-ui-help">Để dùng AI hoặc ánh xạ đã lưu, <a className="tf-link" href={`/projects/${projectId}?tab=files`}>lưu XLSX vào Tài liệu dự án</a> rồi chọn đúng tệp bên dưới. Thiết lập thủ công dùng tệp đang tải trong hộp thoại.</p>
         <AiExcelMappingReview key={state.mappingStage.fingerprint} stage={state.mappingStage} files={files} pending={state.pending}
           onAnalyze={sourceId => void preview(undefined, sourceId)} onApply={(mapping, sourceId) => void preview(mapping, sourceId)} />
       </>}
@@ -253,10 +272,10 @@ export default function ExcelIntakeDialog({ projectId, version, files = [], disa
       {authority.staleProjection && !authority.currentProjection && !state.mappingStage && <Alert tone="warning" title="Không còn áp dụng">Bản xem trước cũ chỉ còn để đối chiếu và không thể tạo nháp.</Alert>}
       {!!visiblePreview?.errors.length && <Alert tone="danger" title="Lỗi cần sửa"><ul>{visiblePreview.errors.map(issue => <li key={`${issue.candidateKey}-${issue.field}-${issue.source.cell}`}><button type="button" className="tf-link" onClick={() => focusIssue(issue)}>{issue.message}</button> — {issue.source.sheet} · dòng {issue.source.row} · ô {issue.source.cell}</li>)}</ul></Alert>}
       {!!visiblePreview?.warnings.length && <Alert tone="warning" title="Cảnh báo"><ul>{visiblePreview.warnings.map(issue => <li key={`${issue.candidateKey}-${issue.field}-${issue.source.cell}`}><button type="button" className="tf-link" onClick={() => focusIssue(issue)}>{issue.message}</button> — {issue.source.sheet} · dòng {issue.source.row} · ô {issue.source.cell}</li>)}</ul></Alert>}
-      {!!visiblePreview?.decimalConflicts.length && <Alert tone="warning" title="Chọn giá trị cho từng ô xung đột"><div>{visiblePreview.decimalConflicts.map(conflict => <fieldset id={excelIntakeDiagnosticTargetId({ ...conflict, conflictId: conflict.conflictId })} tabIndex={-1} key={conflict.conflictId} disabled={readOnly}><legend><button type="button" className="tf-link" onClick={() => focusIssue({ ...conflict, conflictId: conflict.conflictId })}>{conflict.field} · ô {conflict.source.cell}</button></legend><p>Hiển thị: {conflict.visible} · chính xác: {conflict.canonical}</p><label><input type="radio" name={conflict.conflictId} checked={state.decimalResolutions[conflict.conflictId] === "VISIBLE"} onChange={() => { dispatch({ type: "RESOLVE_DECIMAL", conflictId: conflict.conflictId, value: "VISIBLE" }); authorityDispatch({ type: "SET_DECIMAL_RESOLUTION", key: conflict.conflictId, value: "VISIBLE" }); }} /> Dùng giá trị hiển thị</label><label><input type="radio" name={conflict.conflictId} checked={state.decimalResolutions[conflict.conflictId] === "CANONICAL"} onChange={() => { dispatch({ type: "RESOLVE_DECIMAL", conflictId: conflict.conflictId, value: "CANONICAL" }); authorityDispatch({ type: "SET_DECIMAL_RESOLUTION", key: conflict.conflictId, value: "CANONICAL" }); }} /> Giữ giá trị chính xác</label></fieldset>)}</div></Alert>}
+      {!!visiblePreview?.decimalConflicts.length && <Alert tone="warning" title="Chọn giá trị cho từng ô xung đột"><div>{visiblePreview.decimalConflicts.map(conflict => <fieldset id={excelIntakeDiagnosticTargetId({ ...conflict, conflictId: conflict.conflictId })} tabIndex={-1} key={conflict.conflictId} disabled={readOnly}><legend><button type="button" className="tf-link" onClick={() => focusIssue({ ...conflict, conflictId: conflict.conflictId })}>{excelFieldLabel(conflict.field)} · ô <span className="tf-ai-tech">{conflict.source.cell}</span></button></legend><p>Hiển thị: {conflict.visible} · chính xác: {conflict.canonical}</p><label><input type="radio" name={conflict.conflictId} checked={state.decimalResolutions[conflict.conflictId] === "VISIBLE"} onChange={() => { dispatch({ type: "RESOLVE_DECIMAL", conflictId: conflict.conflictId, value: "VISIBLE" }); authorityDispatch({ type: "SET_DECIMAL_RESOLUTION", key: conflict.conflictId, value: "VISIBLE" }); }} /> Dùng giá trị hiển thị</label><label><input type="radio" name={conflict.conflictId} checked={state.decimalResolutions[conflict.conflictId] === "CANONICAL"} onChange={() => { dispatch({ type: "RESOLVE_DECIMAL", conflictId: conflict.conflictId, value: "CANONICAL" }); authorityDispatch({ type: "SET_DECIMAL_RESOLUTION", key: conflict.conflictId, value: "CANONICAL" }); }} /> Giữ giá trị chính xác</label></fieldset>)}</div></Alert>}
       {visiblePreview && <div className={`excel-intake-table-scroll ${authority.staleProjection && !authority.currentProjection ? "opacity-60" : ""}`}><p className="tf-ui-help">Sheet · dòng · ô được giữ cho từng trường nguồn.</p><Table caption="Xem trước Báo giá xanh và IC vàng" hideCaption>
-        <thead><tr><th>Hạng mục</th>{editableFields.map(field => <th key={field}>{field}</th>)}</tr></thead>
-        <tbody>{visiblePreview.rows.map(row => <tr key={row.candidateKey} className="excel-intake-row-card"><td>{row.name || row.description}{[...visiblePreview.errors, ...visiblePreview.warnings].filter(issue => issue.candidateKey === row.candidateKey && !editableFields.includes(issue.field as EditableField)).map(issue => <span id={excelIntakeDiagnosticTargetId(issue)} tabIndex={-1} className="tf-ui-help" key={`${issue.field}-${issue.source.cell}`}>{issue.field} · ô {issue.source.cell}</span>)}</td>{editableFields.map(field => <td key={field}><input id={excelIntakeDiagnosticTargetId({ candidateKey: row.candidateKey, field, source: row.coordinates.name })} aria-label={`${field} · ${row.name || row.description}`} className="tf-field" disabled={readOnly || !actionable} value={corrected(row.candidateKey, field, editableValue(row, field))} onChange={event => { dispatch({ type: "CORRECT", key: `${row.candidateKey}.${field}`, value: event.target.value }); authorityDispatch({ type: "SET_CORRECTION", key: `${row.candidateKey}.${field}`, value: event.target.value }); }} /></td>)}</tr>)}</tbody>
+        <thead><tr><th>Hạng mục</th>{editableFields.map(field => <th key={field}>{editableFieldLabels[field]}</th>)}</tr></thead>
+        <tbody>{visiblePreview.rows.map(row => <tr key={row.candidateKey} className="excel-intake-row-card"><td>{row.name || row.description}{[...visiblePreview.errors, ...visiblePreview.warnings].filter(issue => issue.candidateKey === row.candidateKey && !editableFields.includes(issue.field as EditableField)).map(issue => <span id={excelIntakeDiagnosticTargetId(issue)} tabIndex={-1} className="tf-ui-help" key={`${issue.field}-${issue.source.cell}`}>{excelFieldLabel(issue.field)} · ô <span className="tf-ai-tech">{issue.source.cell}</span></span>)}</td>{editableFields.map(field => <td key={field}><input id={excelIntakeDiagnosticTargetId({ candidateKey: row.candidateKey, field, source: row.coordinates.name })} aria-label={`${editableFieldLabels[field]} · ${row.name || row.description}`} className="tf-field" disabled={readOnly || !actionable} value={corrected(row.candidateKey, field, editableValue(row, field))} onChange={event => { dispatch({ type: "CORRECT", key: `${row.candidateKey}.${field}`, value: event.target.value }); authorityDispatch({ type: "SET_CORRECTION", key: `${row.candidateKey}.${field}`, value: event.target.value }); }} /></td>)}</tr>)}</tbody>
       </Table></div>}
     </Dialog>
     <Dialog open={discardOpen} onClose={() => void stayOnSource()} title="Bỏ các lựa chọn đang sửa?" description="Đổi nguồn sẽ hủy phiên hiện tại và xóa các ô sửa, lựa chọn số thập phân.">

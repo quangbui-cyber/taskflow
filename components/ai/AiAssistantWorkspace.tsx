@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { Alert, EmptyState, Panel } from "@/components/ui/Presentation";
 import { Button } from "@/components/ui/Button";
+import { Dialog } from "@/components/ui/Dialog";
 import type { AnswerSource, CitedAnswer } from "@/lib/ai/qa/answer";
 import { normalizeAssistantResponse } from "@/lib/ai/qa/answerView";
 
@@ -26,13 +27,10 @@ export default function AiAssistantWorkspace({ scope }: { scope: Scope }) {
   const [revoked, setRevoked] = useState(false);
   const composing = useRef(false);
   const abort = useRef<AbortController | null>(null);
-  const citationTrigger = useRef<HTMLButtonElement | null>(null);
-  const closeCitation = useRef<HTMLButtonElement | null>(null);
+  const composerRef = useRef<HTMLTextAreaElement | null>(null);
   const sourceById = new Map(answer?.sources.map((source) => [source.spanId, source]) ?? []);
 
-  useEffect(() => { if (citation) closeCitation.current?.focus(); }, [citation]);
-
-  function dismissCitation() { setCitation(null); citationTrigger.current?.focus(); }
+  function dismissCitation() { setCitation(null); }
 
   async function submit() {
     const value = question.trim();
@@ -58,7 +56,6 @@ export default function AiAssistantWorkspace({ scope }: { scope: Scope }) {
   }
 
   async function openSource(source: AnswerSource) {
-    citationTrigger.current = document.activeElement instanceof HTMLButtonElement ? document.activeElement : null;
     setCitation(null); setMessage("");
     try {
       const response = await fetch(`/api/ai/citations/${encodeURIComponent(source.spanId)}`, { cache: "no-store" });
@@ -73,14 +70,14 @@ export default function AiAssistantWorkspace({ scope }: { scope: Scope }) {
   if (revoked) return <Alert tone="warning" title="Bạn không còn quyền mở nguồn này">
     <p>Không thể trả lời trong phạm vi quyền hiện tại.</p>
   </Alert>;
-  return <section aria-label="Trợ lý có dẫn nguồn" className="min-w-0 space-y-4">
+  return <section aria-label="Trợ lý có dẫn nguồn" className="tf-ai-workspace min-w-0 space-y-4">
     <Alert title={scope.kind === "project" ? `Phạm vi: Project ${scope.projectName}` : "Phạm vi: Tra cứu nội bộ"}>
       <p>{scope.kind === "project" ? "Chỉ dùng hồ sơ/phiên bản bạn được quyền xem trong Project này." :
         "Chỉ dùng SOP/chính sách đã công bố và hồ sơ bạn được quyền xem."}</p>
     </Alert>
     <Panel className="min-w-0 space-y-3">
       <label htmlFor={`ai-question-${scope.kind}`} className="block font-semibold">Câu hỏi về hồ sơ hoặc quy trình</label>
-      <textarea id={`ai-question-${scope.kind}`} value={question} maxLength={500} rows={3}
+      <textarea ref={composerRef} id={`ai-question-${scope.kind}`} value={question} maxLength={500} rows={3}
         onChange={(event) => setQuestion(event.target.value)} onCompositionStart={() => { composing.current = true; }}
         onCompositionEnd={() => { composing.current = false; }}
         onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing && !composing.current) {
@@ -122,17 +119,14 @@ export default function AiAssistantWorkspace({ scope }: { scope: Scope }) {
     {answer?.status === "INCOMPLETE" && <Alert tone="warning" title="Câu trả lời chưa hoàn tất">
       <p>{answer.missingEvidence || "Vui lòng thử lại."}</p>
     </Alert>}
-    {!answer && !pending && !message && <EmptyState title="Chưa có câu hỏi trong phiên này" />}
-    {citation && <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-      <div role="dialog" aria-modal="true" aria-label="Nguồn dẫn"
-        className="tf-panel max-h-[85vh] w-full max-w-2xl space-y-2 overflow-auto"
-        onKeyDown={(event) => { if (event.key === "Escape") dismissCitation();
-          if (event.key === "Tab") event.preventDefault(); }}>
-        <h2 className="font-semibold">Nguồn dẫn · {citation.originKind} · {citation.originVersion}</h2>
-        <p className="whitespace-pre-wrap break-words">{citation.quote}</p>
-        <Button ref={closeCitation} variant="secondary" onClick={dismissCitation}>Đóng nguồn</Button>
-      </div>
-    </div>}
+    {!answer && !pending && !message && <EmptyState title="Chưa có câu hỏi"
+      description="Hỏi về hồ sơ Project hoặc quy trình; câu trả lời sẽ kèm nguồn có thể mở."
+      action={<Button variant="secondary" onClick={() => composerRef.current?.focus()}>Đặt câu hỏi</Button>} />}
+    <Dialog open={citation !== null} onClose={dismissCitation}
+      title={citation ? `Nguồn dẫn · ${citation.originKind} · ${citation.originVersion}` : "Nguồn dẫn"}
+      className="max-w-2xl">
+      <p className="whitespace-pre-wrap break-words">{citation?.quote}</p>
+    </Dialog>
     <p className="tf-ui-help">Lịch sử trao đổi — không phải nguồn authoritative</p>
   </section>;
 }

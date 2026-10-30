@@ -1457,7 +1457,7 @@ dialog.tf-ui-dialog.tf-approval-inspection-modal::backdrop {
 .excel-intake-dialog > .tf-ui-help,
 .excel-intake-dialog > .tf-ui-actions { flex: 0 0 auto; }
 .excel-intake-dialog > .my-5 { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding-right: 4px; }
-.excel-intake-dialog > .tf-ui-actions { position: sticky; bottom: 0; z-index: 2; padding-top: 14px; border-top: 1px solid var(--border); background: var(--surface); }
+.excel-intake-dialog > .tf-ui-actions { position: sticky; bottom: 0; z-index: 2; padding-top: 16px; border-top: 1px solid var(--border); background: var(--surface); }
 
 .excel-intake-source-grid {
   display: grid;
@@ -1474,21 +1474,45 @@ dialog.tf-ui-dialog.tf-approval-inspection-modal::backdrop {
 }
 
 .excel-intake-table-scroll .tf-field { min-width: 108px; min-height: 44px; }
+.ai-excel-source-identity,
+.ai-excel-confidence,
+.ai-excel-proposal {
+  display: grid;
+  gap: var(--space-1);
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-panel);
+  background: var(--surface-muted);
+}
+.ai-excel-review-progress {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.ai-excel-review-progress li { display: grid; gap: var(--space-1); min-width: 0; }
+.ai-excel-review-progress span { color: var(--text-secondary); overflow-wrap: anywhere; }
+.ai-excel-review-section { padding-block: var(--space-3); border-block-end: 1px solid var(--border); }
+.ai-excel-review-section > summary { min-height: 44px; cursor: pointer; font-size: var(--text-label); font-weight: 600; }
+.ai-excel-row-editor { padding-block: var(--space-3); border-block-end: 1px solid var(--border); }
 
 @media (max-width: 600px) {
+  .ai-excel-mapping-fieldset { padding-inline: 0; }
+  .ai-excel-review-progress { grid-template-columns: 1fr; gap: var(--space-4); }
   .ai-excel-mapping-table thead { display: none; }
   .ai-excel-mapping-table tbody,
   .ai-excel-mapping-table tr,
   .ai-excel-mapping-table th,
   .ai-excel-mapping-table td { display: block; width: 100%; }
-  .ai-excel-mapping-table tr { border: 1px solid var(--border); border-radius: 8px; padding: 12px; margin: 8px 0; }
-  .ai-excel-mapping-table td { padding: 6px 0; overflow-wrap: anywhere; }
-  .ai-excel-mapping-table td::before { content: attr(data-label); display: block; font-size: var(--text-caption); color: var(--text-secondary); }
+  .ai-excel-mapping-table tr { border-block-end: 1px solid var(--border); padding: var(--space-4) 0; margin: 0; }
+  .ai-excel-mapping-table td { padding: 8px 0; overflow-wrap: anywhere; }
+  .ai-excel-mapping-table td::before { content: attr(data-label); display: block; font-size: var(--text-label); font-weight: 600; color: var(--text-secondary); }
   .ai-excel-mapping-table .tf-field { width: 100%; min-height: 44px; }
 }
 
 @media (max-width: 390px) {
-  .excel-intake-dialog { width: calc(100vw - 16px); }
+  .excel-intake-dialog { width: calc(100vw - 32px); }
   .excel-intake-source-grid { grid-template-columns: 1fr; }
   .excel-intake-row-card { min-width: 860px; }
 }

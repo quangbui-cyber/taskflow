@@ -27,9 +27,19 @@ test("mapping state precedes the existing single preview and confirm authority",
 test("mapping review exposes confidence, source cells, critical confirmation and every exclusion", async () => {
   const review = await source("components/ai/AiExcelMappingReview.tsx");
   for (const label of ["AI nhận diện cấu trúc", "Thiết lập thủ công", "Bắt buộc xác nhận", "Lấy nguyên từ ô nguồn",
-    "Dòng/cột chưa nhập", "Công thức", "Chọn sheet", "Vùng dữ liệu", "Hàng tiêu đề", "Dùng làm đề xuất"]) {
+    "Dòng và cột không nhập", "Công thức", "Vùng dữ liệu", "Hàng tiêu đề", "Dùng làm đề xuất",
+    "Bản XLSX gốc", "Giới hạn quyền của AI", "Dữ liệu gửi cho AI", "Mã tệp", "Căn cứ:",
+    "Đã từng dùng mapping này", "Xem mapping", "Loại và hierarchy", "Tin cậy / căn cứ"]) {
     assert.ok(review.includes(label), label);
   }
+  assert.match(review, /style: "percent"/);
+  assert.match(review, /proposalReason/);
+  assert.match(review, /AI không có quyền duyệt hồ sơ, xác nhận thuế, cho phép chi tiền, ký chứng từ hoặc đóng tài chính/);
+  assert.match(review, /Chỉ cấu trúc đã rút gọn và che dữ liệu nhạy cảm/);
+  assert.match(review, /loadingLabel="Đang nhận diện cấu trúc…"/);
+  assert.match(review, /<Button loading=\{pending && pendingAction === "ANALYZE"\}/);
+  assert.match(review, /errorRef\.current\?\.focus\(\)/);
+  assert.match(review, /document\.getElementById\(error\.targetId!/);
   assert.match(review, /sheet\.name}!\$\{row\.row}/);
   assert.match(review, /sourceId/);
   assert.match(review, /stage\.priorMappings/);
@@ -39,6 +49,9 @@ test("mapping review exposes confidence, source cells, critical confirmation and
   assert.doesNotMatch(review, /onKeyDown|preventDefault\(/);
   const css = await source("app/modules.css");
   assert.match(css, /@media \(max-width: 600px\)[\s\S]*\.ai-excel-mapping-table tr/);
+  assert.match(css, /@media \(max-width: 390px\)[\s\S]*calc\(100vw - 32px\)/);
+  assert.match(css, /\.ai-excel-mapping-table td::before[^\n]*font-size: var\(--text-label\)/);
+  assert.doesNotMatch(css, /excel-intake-dialog[^}]*calc\(100vw - 16px\)/);
 });
 
 test("manual fallback keeps source state, and workbook scope remains opt in", async () => {
@@ -49,6 +62,10 @@ test("manual fallback keeps source state, and workbook scope remains opt in", as
   assert.match(dialog, /loading=\{state\.pending\} disabled=\{!!state\.mappingStage\}/);
   assert.match(dialog, /onAnalyze=\{sourceId => void preview\(undefined, sourceId\)\}/);
   assert.match(dialog, /aiMappingIntent/);
+  assert.match(dialog, /Chọn tệp XLSX/);
+  assert.match(dialog, /Chưa chọn tệp/);
+  assert.match(dialog, /editableFieldLabels/);
+  assert.match(dialog, /tf-ai-tech/);
   assert.match(route, /try \{ preview = await previewWorkbookIntake/);
   assert.match(route, /aiSourceId/);
   assert.match(route, /MANUAL_MAPPING/);

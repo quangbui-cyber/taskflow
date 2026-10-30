@@ -168,23 +168,23 @@ export async function getAiReviewSnapshot(actorId: string, projectId: string, ru
     const [fields, receipts] = await Promise.all([
       tx.aiCandidateField.findMany({ where: { runId, scopeKey: run.scopeKey },
         orderBy: [{ rowKey: "asc" }, { fieldKey: "asc" }],
-        include: { sourceSpan: { select: { id: true, sourceRevisionId: true,
+        include: { reviewedBy: { select: { name: true } }, sourceSpan: { select: { id: true, sourceRevisionId: true,
           pageNumber: true, sheetName: true, cellRange: true, xmlPath: true,
           textStart: true, textEnd: true, quote: true } } } }),
       tx.aiApplicationReceipt.findMany({ where: { runId, scopeKey: run.scopeKey },
-        orderBy: { createdAt: "desc" }, take: 30 }),
+        orderBy: { createdAt: "desc" }, take: 30, include: { actor: { select: { name: true } } } }),
     ]);
     return { runId, reviewStatus: run.reviewStatus, runStatus: run.status,
       fields: fields.map((field) => ({ id: field.id, rowKey: field.rowKey,
         fieldKey: field.fieldKey, aiValue: field.aiValue, rawValue: field.rawValue,
         correctedValue: field.correctedValue, manualValue: field.manualValue,
         provenance: field.provenance, confidence: field.confidence,
-        reviewStatus: field.reviewStatus, reviewedById: field.reviewedById,
+        reviewStatus: field.reviewStatus, reviewedById: field.reviewedById, reviewedBy: field.reviewedBy,
         reviewedAt: field.reviewedAt, reason: field.reason, sourceSpan: field.sourceSpan })),
       receipts: receipts.map((receipt) => ({ id: receipt.id, targetKind: receipt.targetKind,
         targetId: receipt.targetId, targetVersionBefore: receipt.targetVersionBefore,
         targetVersionAfter: receipt.targetVersionAfter, fieldDecisions: receipt.fieldDecisions,
-        actorId: receipt.actorId, createdAt: receipt.createdAt })) };
+        actorId: receipt.actorId, actor: receipt.actor, createdAt: receipt.createdAt })) };
   });
 }
 
@@ -380,7 +380,7 @@ export async function applyAiReviewToDraft(actorId: string, projectId: string, r
         beforeHash: fieldHash(current), afterHash: fieldHash(after),
         fieldDecisions: { fields: buildReceiptFields(candidates, prepared, current, after, command.decisions),
           targetBefore: current, targetAfter: after }, actorId, idempotencyKey: command.idempotencyKey,
-      } });
+      }, include: { actor: { select: { name: true } } } });
     }
     const { draft, candidates, current } = await loadReviewedDraft(tx, actorId, projectId, runId, kind, draftId);
     if (String(draft.version) !== command.expectedVersion) throw new Error("Draft version changed; refresh conflicts.");
@@ -405,7 +405,7 @@ export async function applyAiReviewToDraft(actorId: string, projectId: string, r
       beforeHash: fieldHash(current), afterHash: fieldHash(next),
       fieldDecisions: { fields: fieldDecisions, targetBefore: current, targetAfter: next },
       actorId, idempotencyKey: command.idempotencyKey,
-    } });
+    }, include: { actor: { select: { name: true } } } });
   }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
 }
 

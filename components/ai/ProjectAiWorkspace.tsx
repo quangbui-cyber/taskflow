@@ -2,7 +2,7 @@
 
 import { useCallback, useState } from "react";
 import { Alert, EmptyState } from "@/components/ui/Presentation";
-import { Button } from "@/components/ui/Button";
+import { ModuleTabs } from "@/components/ui/ModuleUI";
 import AiRunLauncher from "./AiRunLauncher";
 import AiRunHistory, { type AiRunView } from "./AiRunHistory";
 import AiReviewWorkspace from "./AiReviewWorkspace";
@@ -27,13 +27,15 @@ export default function ProjectAiWorkspace({ projectId, projectName, sources, pr
   if (accessRevoked) return <Alert tone="warning" title="Không còn quyền xem nội dung AI">
     <p>Nội dung đã được ẩn. Quay lại Project và tải lại quyền truy cập.</p>
   </Alert>;
-  return <section aria-label="Không gian AI dự án" className="mt-6 min-w-0 space-y-4">
+  return <section aria-label="Không gian AI dự án" className="tf-ai-workspace mt-6 min-w-0 space-y-4">
     <Alert title="AI hỗ trợ rà soát dữ liệu"><p>AI chỉ hỗ trợ trích xuất, đối chiếu và dẫn nguồn. Kết quả này không phải phê duyệt, xác nhận thuế, quyền chi tiền, chữ ký hoặc đóng tài chính.</p></Alert>
-    <nav aria-label="Mục AI" className="flex max-w-full flex-wrap gap-2">
-      {([ ["analysis", "Phân tích"], ["review", "Rà soát"], ["findings", "Cảnh báo"], ["assistant", "Trợ lý"], ["history", "Lịch sử"] ] as const).map(([key, label]) =>
-        <Button key={key} variant={tab === key ? "primary" : "secondary"} size="sm"
-          aria-current={tab === key ? "page" : undefined} onClick={() => setTab(key)}>{label}</Button>)}
-    </nav>
+    <ModuleTabs label="Mục AI" active={tab} onChange={(value) => setTab(value as WorkspaceTab)} tabs={[
+      { id: "analysis", label: "Phân tích" },
+      { id: "review", label: "Rà soát" },
+      { id: "findings", label: "Cảnh báo" },
+      { id: "assistant", label: "Trợ lý" },
+      { id: "history", label: "Lịch sử AI" },
+    ]} />
     {tab === "analysis" && <AiRunLauncher projectId={projectId} projectName={projectName} sources={sources}
       providerEnabled={providerEnabled} onRun={(run) => { setHistoryRevision((value) => value + 1); openRun(run); }} onAccessRevoked={revoke} />}
     {tab === "review" && (selectedRun

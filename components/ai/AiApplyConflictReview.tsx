@@ -4,7 +4,7 @@ import { useRef, useState } from "react";
 import { applyAiReviewToDraft, prepareAiApplyConflicts } from "@/app/actions/ai/review";
 import { Button } from "@/components/ui/Button";
 import { Dialog } from "@/components/ui/Dialog";
-import { Alert, Panel } from "@/components/ui/Presentation";
+import { Alert, Panel, Table } from "@/components/ui/Presentation";
 import type { AiReceiptView } from "./AiApplicationReceiptView";
 
 export type ConflictSnapshot = Awaited<ReturnType<typeof import("@/app/actions/ai/review").prepareAiApplyConflicts>>;
@@ -43,7 +43,7 @@ export default function AiApplyConflictReview({ projectId, runId, kind, draftId,
     <Panel className="min-w-0 space-y-3"><h2 className="tf-ui-heading">So sánh với bản nháp v{snapshot.targetVersion}</h2>
       <p className="tf-ui-help">{applied} áp dụng · {snapshot.fields.length - applied} giữ nguyên · 0 bị khóa. Chưa có thay đổi nào được ghi vào bản nháp.</p>
       {error && <Alert tone="danger" title="Không thể áp dụng">{error}</Alert>}
-      <div className="grid min-w-0 gap-3 lg:grid-cols-2">{snapshot.fields.map((field) => <fieldset key={field.candidateFieldId} className="min-w-0 rounded border p-3">
+      <div className="grid min-w-0 gap-3 md:hidden">{snapshot.fields.map((field) => <fieldset key={field.candidateFieldId} className="min-w-0 rounded border p-3">
         <legend className="font-semibold">{field.rowKey && field.rowKey !== "document" ? `${field.rowKey} · ` : ""}{field.fieldKey}</legend>
         <p className="break-words text-sm">Giá trị hiện có trong bản nháp: {field.currentValue ?? "—"}</p>
         <p className="break-words text-sm">Giá trị đã rà soát: {field.reviewedValue ?? "—"}</p>
@@ -55,6 +55,18 @@ export default function AiApplyConflictReview({ projectId, runId, kind, draftId,
           checked={decisions[field.candidateFieldId] === "APPLY_REVIEWED"}
           onChange={() => setDecisions((current) => ({ ...current, [field.candidateFieldId]: "APPLY_REVIEWED" }))} />Áp dụng giá trị đã rà soát</label>
       </fieldset>)}</div>
+      <div className="hidden md:block"><Table caption="So sánh dữ liệu đã rà soát với bản nháp hiện tại"><thead><tr>
+        <th scope="col">Trường</th><th scope="col">Giá trị hiện có</th><th scope="col">Giá trị đã rà soát</th><th scope="col">Quyết định</th>
+      </tr></thead><tbody>{snapshot.fields.map((field) => <tr key={field.candidateFieldId}>
+        <th scope="row">{field.rowKey && field.rowKey !== "document" ? `${field.rowKey} · ` : ""}{field.fieldKey}</th>
+        <td className="break-words">{field.currentValue ?? "—"}</td><td className="break-words">{field.reviewedValue ?? "—"}</td>
+        <td><label className="flex gap-2"><input type="radio" name={`table-decision-${field.candidateFieldId}`}
+          checked={(decisions[field.candidateFieldId] ?? "KEEP_CURRENT") === "KEEP_CURRENT"}
+          onChange={() => setDecisions((current) => ({ ...current, [field.candidateFieldId]: "KEEP_CURRENT" }))} />Giữ giá trị hiện có</label>
+          <label className="mt-2 flex gap-2"><input type="radio" name={`table-decision-${field.candidateFieldId}`}
+            disabled={field.reviewedValue === null} checked={decisions[field.candidateFieldId] === "APPLY_REVIEWED"}
+            onChange={() => setDecisions((current) => ({ ...current, [field.candidateFieldId]: "APPLY_REVIEWED" }))} />Áp dụng giá trị đã rà soát</label></td>
+      </tr>)}</tbody></Table></div>
       <div className="flex flex-wrap gap-2"><Button variant="secondary" onClick={onBack}>Quay lại rà soát</Button>
         <Button variant="primary" disabled={applied === 0} onClick={() => setConfirm(true)}>Áp dụng vào bản nháp</Button></div>
     </Panel>

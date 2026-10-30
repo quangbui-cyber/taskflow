@@ -30,21 +30,46 @@ test("review and conflict UI keep field provenance and an explicit apply boundar
   const review = source("components/ai/AiReviewWorkspace.tsx");
   const conflict = source("components/ai/AiApplyConflictReview.tsx");
   const receipt = source("components/ai/AiApplicationReceiptView.tsx");
-  assert.match(review, /AI trích xuất/);
+  assert.match(review, /AI đề xuất/);
   assert.match(review, /Người dùng sửa/);
   assert.match(review, /Người dùng nhập/);
-  assert.match(review, /Mở nguồn/);
+  assert.match(review, /Mở đúng nguồn/);
   assert.match(review, /Lý do chỉnh sửa/);
   assert.match(review, /isComposing/);
   assert.match(review, /pendingCount > 0 \|\| pending/);
+  assert.match(review, /lg:grid-cols-\[minmax\(300px,38%\)_minmax\(0,62%\)\]/);
+  for (const label of ["trường bắt buộc còn lại", "dòng chưa hoàn tất", "cảnh báo đang mở",
+    "Tất cả", "Cần xác nhận", "Đã sửa", "Nhập tay", "Có cảnh báo",
+    "Đánh dấu đã rà soát dữ liệu AI"]) assert.ok(review.includes(label), label);
+  assert.match(review, /Tìm trường, dòng, nguồn hoặc vị trí/);
   assert.match(conflict, /KEEP_CURRENT/);
   assert.match(conflict, /Giữ giá trị hiện có/);
   assert.match(conflict, /Áp dụng giá trị đã rà soát/);
   assert.match(conflict, /Áp dụng vào bản nháp/);
   assert.match(conflict, /prepareAiApplyConflicts/);
+  assert.match(conflict, /<Table caption="So sánh dữ liệu đã rà soát với bản nháp hiện tại"/);
+  assert.match(conflict, /md:hidden/);
+  assert.match(conflict, /hidden md:block/);
   assert.match(receipt, /targetVersionBefore/);
   assert.match(receipt, /targetVersionAfter/);
   assert.match(receipt, /field\.decision/);
+});
+
+test("assistant, navigation and history use shared accessible and dense UI primitives", () => {
+  const assistant = source("components/ai/AiAssistantWorkspace.tsx");
+  const workspace = source("components/ai/ProjectAiWorkspace.tsx");
+  const history = source("components/ai/AiRunHistory.tsx");
+  const dialog = source("components/ui/Dialog.tsx");
+  assert.match(assistant, /<Dialog open=\{citation !== null\}/);
+  assert.doesNotMatch(assistant, /bg-black\/40|event\.key === "Tab"/);
+  assert.match(assistant, /title="Chưa có câu hỏi"/);
+  assert.match(assistant, /câu trả lời sẽ kèm nguồn có thể mở/);
+  assert.match(workspace, /<ModuleTabs/);
+  assert.match(workspace, /Lịch sử AI/);
+  assert.match(history, /<Table caption="Lịch sử phân tích AI"/);
+  assert.match(history, /actorName/);
+  assert.doesNotMatch(history, /Người tạo: \{run\.actorId\}/);
+  assert.match(dialog, /openerRef\.current\?\.focus\(\)/);
 });
 
 test("source download rechecks run and source authority", () => {

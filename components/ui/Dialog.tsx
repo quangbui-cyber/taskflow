@@ -7,13 +7,21 @@ export function Dialog({ open, onClose, title, description, children, footer, cl
   { open: boolean; onClose: () => void; title: string; description?: string;
     children: ReactNode; footer?: ReactNode; className?: string }) {
   const dialogRef = useRef<HTMLDialogElement>(null);
+  const openerRef = useRef<HTMLElement | null>(null);
   const titleId = useId();
   const descriptionId = useId();
   useEffect(() => {
     const dialog = dialogRef.current;
     if (!dialog) return;
-    if (open && !dialog.open) dialog.showModal();
-    if (!open && dialog.open) dialog.close();
+    if (open && !dialog.open) {
+      openerRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      dialog.showModal();
+    }
+    if (!open && dialog.open) {
+      dialog.close();
+      openerRef.current?.focus();
+      openerRef.current = null;
+    }
     return () => { if (dialog.open) dialog.close(); };
   }, [open]);
 
