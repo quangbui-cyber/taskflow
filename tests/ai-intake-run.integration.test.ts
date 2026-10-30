@@ -19,6 +19,7 @@ import {
   claimIntakeJobs,
   redactExpiredIntakePayloads,
 } from "../lib/ai/intake/worker";
+import { GET as runIntakeCron } from "../app/api/cron/ai-intake/route";
 
 test("intake persistence is additive, scope-bound and redacts content without deleting lineage", async () => {
   assert.throws(
@@ -197,6 +198,10 @@ test("server-owned intake jobs require explicit reuse, lease once and reject lat
       assert.equal(display.canApply, false);
 
       await client.aiIntakePayload.update({
+        where: { runId_scopeKey: { runId: first.runId, scopeKey: `PROJECT:${projectId}` } },
+        data: { expiresAt: new Date(now.getTime() - 1_000) },
+      });
+      await client.aiIntakePayload.update({
         where: { runId_scopeKey: { runId: successor.runId, scopeKey: `PROJECT:${projectId}` } },
         data: {
           snapshot: { secret: "temporary" },
@@ -208,7 +213,7 @@ test("server-owned intake jobs require explicit reuse, lease once and reject lat
           leaseExpiresAt: null,
         },
       });
-      assert.equal(await redactExpiredIntakePayloads(client, now), 1);
+      assert.equal(await redactExpiredIntakePayloads(client, now), 2);
       const redacted = await client.aiIntakePayload.findUniqueOrThrow({
         where: { runId_scopeKey: { runId: successor.runId, scopeKey: `PROJECT:${projectId}` } },
       });
@@ -222,7 +227,18 @@ test("server-owned intake jobs require explicit reuse, lease once and reject lat
       });
       assert.equal(source.sourceRevision.snapshotBytes, null);
       assert.match(source.sourceRevision.sha256, /^[a-f0-9]{64}$/);
+
+      process.env.CRON_SECRET = "phase15-cron-secret";
+      const unauthorized = await runIntakeCron(new Request("http://localhost/api/cron/ai-intake"));
+      assert.equal(unauthorized.status, 401);
+      const authorized = await runIntakeCron(new Request("http://localhost/api/cron/ai-intake", {
+        headers: { authorization: "Bearer phase15-cron-secret" },
+      }));
+      assert.equal(authorized.status, 200);
+      const cronResult = await authorized.json() as { processed: number; redacted: number };
+      assert.ok(cronResult.processed <= 5);
     } finally {
+      delete process.env.CRON_SECRET;
       if (previousDatabaseUrl === undefined) delete process.env.DATABASE_URL;
       else process.env.DATABASE_URL = previousDatabaseUrl;
     }
