@@ -285,7 +285,8 @@ export async function loadFinance(projectId: string, actor: Actor) {
   const evidence = await prisma.costFlowEvidence.findMany({ where: { projectId, ...(!fullAccess ? { OR: [{ requestId: { in: visible.map(r => r.id) } }, { id: { in: linkedIds } }] } : {}) }, select: { id: true, name: true, kind: true, requestId: true, sha256: true, mimeType: true } });
   const visibleActors = new Set(visible.flatMap(r => [r.creatorId, r.cashAssigneeId, ...(r.steps as ApprovalStep[]).map(s => s.assigneeId), ...r.decisions.map(d => d.actorId)]));
   const users = await prisma.user.findMany({ where: fullAccess ? { isActive: true } : { id: { in: [...visibleActors] } }, select: { id: true, name: true, role: true, managerId: true }, orderBy: { name: "asc" } });
-  const files = fullAccess ? await prisma.projectFile.findMany({ where: { projectId }, select: { id: true, name: true }, orderBy: { createdAt: "desc" } }) : [];
+  const files = fullAccess ? (await prisma.projectFile.findMany({ where: { projectId }, select: { id: true, name: true, createdAt: true }, orderBy: { createdAt: "desc" } }))
+    .map(file => ({ ...file, createdAt: file.createdAt.toISOString() })) : [];
   const history = fullAccess ? await prisma.costFlowHistory.findMany({ where: { projectId }, select: { id: true, actorId: true, action: true, version: true, createdAt: true }, orderBy: { version: "desc" }, take: 50 }) : [];
   const clients = fullAccess ? await prisma.client.findMany({ select: { id: true, name: true }, orderBy: { name: "asc" } }) : [];
   const suppliers = fullAccess ? await listCompanySuppliers(prisma) : [];

@@ -57,7 +57,7 @@ export type Finance = {
   requests: Request[];
   cash: CashRow[];
   users: { id: string; name: string; role: string; managerId: string | null }[];
-  files: { id: string; name: string }[];
+  files: { id: string; name: string; createdAt?: string }[];
   evidence: { id: string; name: string; requestId: string | null; kind: string; mimeType?: string; sha256?: string }[];
   supplements?: import("@/lib/costflow/types").IcEvidenceSupplement[];
   history: { id: string; actorId: string; action: string; version: number; createdAt: string }[];

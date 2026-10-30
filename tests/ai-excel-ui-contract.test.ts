@@ -59,11 +59,11 @@ test("manual fallback keeps source state, and workbook scope remains opt in", as
   const route = await source("app/api/projects/[id]/costflow/excel-intake/preview/route.ts");
   assert.match(dialog, /mappingStage: action\.key === "resumeSessionId" \? state\.mappingStage : null/);
   assert.match(dialog, /const visiblePreview = state\.mappingStage \? null : authority\.currentProjection/);
-  assert.match(dialog, /loading=\{state\.pending\} disabled=\{!!state\.mappingStage\}/);
+  assert.match(dialog, /loading=\{state\.pending\} loadingLabel="Đang kiểm tra file…" disabled=\{state\.mode === "XLSX" \? !state\.file : !state\.paste\.trim\(\)\}/);
   assert.match(dialog, /onAnalyze=\{sourceId => void preview\(undefined, sourceId\)\}/);
   assert.match(dialog, /aiMappingIntent/);
   assert.match(dialog, /Chọn tệp XLSX/);
-  assert.match(dialog, /Chưa chọn tệp/);
+  assert.match(dialog, /excel-intake-dropzone/);
   assert.match(dialog, /editableFieldLabels/);
   assert.match(dialog, /tf-ai-tech/);
   assert.match(route, /try \{ preview = await previewWorkbookIntake/);
@@ -71,4 +71,18 @@ test("manual fallback keeps source state, and workbook scope remains opt in", as
   assert.match(route, /MANUAL_MAPPING/);
   assert.match(dialog, /Đã nhận diện bằng bộ đọc chuẩn — không gọi AI/);
   assert.match(dialog, /useEffect\(\(\) => \{ if \(!state\.open\) triggerRef\.current\?\.focus\(\)/);
+});
+
+test("recognized template formula issues stay in the focused repair flow", async () => {
+  const dialog = await source("components/ExcelIntakeDialog.tsx");
+  const route = await source("app/api/projects/[id]/costflow/excel-intake/preview/route.ts");
+
+  for (const label of ["Nhập Báo giá & IC từ Excel", "Tùy chọn nâng cao", "Chọn lại tệp đã sửa", "File đúng mẫu nhưng có ô công thức cần chuyển thành giá trị", "Không cần thiết lập lại 17 trường hoặc 203 dòng"]) {
+    assert.ok(dialog.includes(label), label);
+  }
+  assert.match(dialog, /const intakeStep = visiblePreview \? 3/);
+  assert.match(dialog, /state\.issue\?\.code === "FORMULA_INPUT"/);
+  assert.match(dialog, /sourceIssueRef\.current\?\.focus\(\)/);
+  assert.match(route, /knownError instanceof ExcelIntakeSourceIssueError/);
+  assert.match(route, /issue: error instanceof ExcelIntakeSourceIssueError \? error\.issue : undefined/);
 });

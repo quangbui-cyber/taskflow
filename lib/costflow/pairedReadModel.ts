@@ -22,7 +22,7 @@ export type PairedFinance = {
   version: number;
   data: FinanceData;
   requests: { id: string; state: string }[];
-  files: { id: string; name: string }[];
+  files: { id: string; name: string; createdAt?: string }[];
   evidence: {
     id: string;
     name: string;

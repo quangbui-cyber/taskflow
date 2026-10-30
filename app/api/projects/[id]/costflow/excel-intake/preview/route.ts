@@ -1,5 +1,5 @@
 import { getCurrentUser } from "@/lib/auth";
-import { previewPastedIntake, previewWorkbookIntake } from "@/lib/costflow/excelIntakeParser";
+import { ExcelIntakeSourceIssueError, previewPastedIntake, previewWorkbookIntake } from "@/lib/costflow/excelIntakeParser";
 import { createNewDraftExcelIntakePreview, reserveExcelIntakePreviewGeneration } from "@/lib/costflow/excelIntakeService";
 import { inventoryExcelWorkbook } from "@/lib/ai/excel/workbookInventory";
 import { buildMaskedStructurePayload } from "@/lib/ai/excel/masking";
@@ -36,6 +36,9 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       // Keep the known deterministic adapter first; AI-assisted mapping is only for unrecognized workbooks.
       try { preview = await previewWorkbookIntake(sourceBytes, { sheet, range }, workbookUpload); }
       catch (knownError) {
+        // A recognized workbook with an unsafe primitive-input formula needs a focused repair message,
+        // not the unfamiliar-workbook mapping flow.
+        if (knownError instanceof ExcelIntakeSourceIssueError) throw knownError;
         const inventory = await inventoryExcelWorkbook(sourceBytes, workbookUpload);
         if (typeof mappingJson !== "string" || mappingJson.length === 0) {
           const priorMappings = await listPriorExcelMappings(actor.id, id, inventory);
@@ -90,6 +93,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   } catch (error) {
     const message = error instanceof Error ? error.message.slice(0, 240) : "Không đọc được dữ liệu Excel.";
     const status = /không tìm thấy|không có quyền/i.test(message) ? 404 : 422;
-    return Response.json({ error: status === 404 ? "Not found" : message }, { status, headers: { "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff" } });
+    return Response.json({ error: status === 404 ? "Not found" : message,
+      issue: error instanceof ExcelIntakeSourceIssueError ? error.issue : undefined },
+    { status, headers: { "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff" } });
   }
 }

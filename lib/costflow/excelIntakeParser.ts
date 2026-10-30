@@ -4,6 +4,15 @@ import { EXCEL_INTAKE_SCHEMA_VERSION, normalizeExcelIntake, type ExcelIntakeInpu
 import { EXCEL_INTAKE_LIMITS, preflightExcelWorkbook, type ExcelWorkbookUpload } from "./excelIntakeSecurity";
 
 export type ExcelIntakeMapping = { sheet?: string; range?: string; headerRow?: number };
+export type ExcelIntakeSourceIssue = { code: "FORMULA_INPUT"; cell: string };
+export class ExcelIntakeSourceIssueError extends Error {
+  readonly issue: ExcelIntakeSourceIssue;
+  constructor(cell: string) {
+    super(`Ô ${cell} chứa công thức ở trường dữ liệu; máy chủ chỉ nhận giá trị nguyên thủy.`);
+    this.name = "ExcelIntakeSourceIssueError";
+    this.issue = { code: "FORMULA_INPUT", cell };
+  }
+}
 export type ExcelIntakePreview = NormalizedExcelIntake & { fingerprint: string; adapter: "PASTE" | "STANDARD_V4" | "FAMILIAR_THREE_LEVEL" | "AI_REVIEWED"; confidence: number;
   mappingProvenance?: { version: string; fingerprint: string; runId: string | null; adapterId: string | null; confirmedCriticalCells: string[]; reviewed: true };
   mappingProposal?: { sheet: string; range: string; headerRow: number; kind: "QUOTATION" | "IC" | "PAIRED"; columns: Record<string, number | undefined>; rows: { row: number; rowType: "GROUP" | "ITEM"; level: 1 | 2 | 3; parentRow: number | null }[]; confidence: number;
@@ -66,7 +75,7 @@ function buildInput(matrix: unknown[][], sheet: string, startRow: number, kind: 
   matrix.forEach((values, rowOffset) => values.forEach((value, column) => {
     if (!isFormulaMatrixCell(value)) return;
     if (rowOffset === 0 || !previewColumns.has(column)) {
-      throw new Error(`Ô ${columnName(column + 1)}${startRow + rowOffset} chứa công thức ở trường dữ liệu; máy chủ chỉ nhận giá trị nguyên thủy.`);
+      throw new ExcelIntakeSourceIssueError(`${columnName(column + 1)}${startRow + rowOffset}`);
     }
   }));
   if (matrix.length < 2) throw new Error("Vùng dữ liệu cần hàng tiêu đề và ít nhất một dòng.");

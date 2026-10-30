@@ -12,6 +12,7 @@ import { excelIntakeDiagnosticTargetId, type ExcelIntakeDiagnosticIdentity } fro
 import { createExcelPreviewState, reduceExcelPreviewState } from "@/lib/costflow/excelPreviewState";
 import AiExcelMappingReview, { type MappingStage } from "@/components/ai/AiExcelMappingReview";
 import type { ReviewedExcelMapping } from "@/lib/ai/excel/mapping";
+import type { ExcelIntakeSourceIssue } from "@/lib/costflow/excelIntakeParser";
 
 const editableFields = [
   "sell.quantity", "sell.days", "sell.unitPrice", "sell.vatPercent", "sell.basis", "sell.note",
@@ -30,6 +31,9 @@ const excelFieldLabels: Record<string, string> = {
   ...editableFieldLabels,
 };
 const excelFieldLabel = (field: string) => excelFieldLabels[field] ?? "Trường dữ liệu";
+const formatFileSize = (size: number) => size < 1024 * 1024
+  ? `${new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 0 }).format(size / 1024)} KB`
+  : `${new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 1 }).format(size / (1024 * 1024))} MB`;
 
 function editableValue(row: ExcelIntakePreview["rows"][number], field: EditableField) {
   if (field === "buy.supplier") return row.buy.supplier;
@@ -63,6 +67,7 @@ type IntakeState = {
   requestId: number;
   pending: boolean;
   error: string;
+  issue: ExcelIntakeSourceIssue | null;
   mappingStage: MappingStage | null;
 };
 type IntakeAction =
@@ -76,23 +81,23 @@ type IntakeAction =
   | { type: "REQUEST_STARTED"; requestId: number }
   | { type: "PREVIEW_OK"; requestId: number; session: SessionView | null }
   | { type: "MAPPING_READY"; requestId: number; stage: MappingStage }
-  | { type: "REQUEST_FAILED"; requestId: number; message: string };
+  | { type: "REQUEST_FAILED"; requestId: number; message: string; issue?: ExcelIntakeSourceIssue | null };
 
-export const initialExcelIntakeState: IntakeState = { open: false, mode: "PASTE", paste: "", file: null, sheet: "", range: "", corrections: {}, decimalResolutions: {}, preview: null, session: null, resumeSessionId: "", sourceRevision: 1, requestId: 0, pending: false, error: "", mappingStage: null };
+export const initialExcelIntakeState: IntakeState = { open: false, mode: "PASTE", paste: "", file: null, sheet: "", range: "", corrections: {}, decimalResolutions: {}, preview: null, session: null, resumeSessionId: "", sourceRevision: 1, requestId: 0, pending: false, error: "", issue: null, mappingStage: null };
 
 export function excelIntakeReducer(state: IntakeState, action: IntakeAction): IntakeState {
   if (action.type === "OPEN") return { ...state, open: true };
   if (action.type === "CLOSE") return { ...state, open: false };
-  if (action.type === "SET_MODE") return { ...state, mode: action.mode, mappingStage: null, error: "" };
-  if (action.type === "SET_SOURCE") return { ...state, [action.key]: action.value, mappingStage: action.key === "resumeSessionId" ? state.mappingStage : null, error: "" };
-  if (action.type === "SET_FILE") return { ...state, file: action.file, mappingStage: null, error: "" };
+  if (action.type === "SET_MODE") return { ...state, mode: action.mode, mappingStage: null, error: "", issue: null };
+  if (action.type === "SET_SOURCE") return { ...state, [action.key]: action.value, mappingStage: action.key === "resumeSessionId" ? state.mappingStage : null, error: "", issue: null };
+  if (action.type === "SET_FILE") return { ...state, file: action.file, mappingStage: null, error: "", issue: null };
   if (action.type === "CORRECT") return { ...state, corrections: { ...state.corrections, [action.key]: action.value } };
   if (action.type === "RESOLVE_DECIMAL") return { ...state, decimalResolutions: { ...state.decimalResolutions, [action.conflictId]: action.value } };
-  if (action.type === "REQUEST_STARTED") return { ...state, requestId: action.requestId, pending: true, error: "" };
+  if (action.type === "REQUEST_STARTED") return { ...state, requestId: action.requestId, pending: true, error: "", issue: null };
   if (action.requestId !== state.requestId) return state;
-  if (action.type === "MAPPING_READY") return { ...state, pending: false, session: null, preview: null, mappingStage: action.stage, error: "" };
-  if (action.type === "PREVIEW_OK") return { ...state, pending: false, session: action.session, preview: action.session?.display ?? null, mappingStage: null, resumeSessionId: action.session?.previewSessionId ?? state.resumeSessionId, corrections: {}, decimalResolutions: {}, error: "" };
-  return { ...state, pending: false, error: action.message };
+  if (action.type === "MAPPING_READY") return { ...state, pending: false, session: null, preview: null, mappingStage: action.stage, error: "", issue: null };
+  if (action.type === "PREVIEW_OK") return { ...state, pending: false, session: action.session, preview: action.session?.display ?? null, mappingStage: null, resumeSessionId: action.session?.previewSessionId ?? state.resumeSessionId, corrections: {}, decimalResolutions: {}, error: "", issue: null };
+  return { ...state, pending: false, error: action.message, issue: action.issue ?? null, mappingStage: null };
 }
 
 export default function ExcelIntakeDialog({ projectId, version, files = [], disabled = false }: { projectId: string; version: number; files?: { id: string; name: string; createdAt?: string }[]; disabled?: boolean }) {
@@ -108,6 +113,7 @@ export default function ExcelIntakeDialog({ projectId, version, files = [], disa
   const router = useRouter();
   const triggerRef = useRef<HTMLButtonElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const sourceIssueRef = useRef<HTMLDivElement>(null);
   const sequence = useRef(0);
   const visiblePreview = state.mappingStage ? null : authority.currentProjection ?? authority.staleProjection;
   const blocking = visiblePreview?.errors.length ?? 0;
@@ -130,14 +136,19 @@ export default function ExcelIntakeDialog({ projectId, version, files = [], disa
   async function requestSession(request: Promise<Response>, requestId: number, sourceRevision: number) {
     try {
       const response = await request;
-      const body = await response.json() as (SessionView & { error?: string }) | MappingStage;
+      const body = await response.json() as (SessionView & { error?: string; issue?: ExcelIntakeSourceIssue }) | MappingStage;
       if (requestId !== sequence.current) return;
       if (body.state === "MANUAL_MAPPING") {
         dispatch({ type: "MAPPING_READY", requestId, stage: body });
         authorityDispatch({ type: "MAPPING_READY", sourceRevision });
         return;
       }
-      if (!response.ok || body.error) throw new Error(body.error || "Không đọc được phiên xem trước.");
+      if (!response.ok || body.error) {
+        const message = body.error || "Không đọc được phiên xem trước.";
+        dispatch({ type: "REQUEST_FAILED", requestId, message, issue: body.issue });
+        authorityDispatch({ type: "RESPONSE_FAILED", sourceRevision, message });
+        return;
+      }
       if (body.operationKind !== "NEW_DRAFT") throw new Error("Phiên xem trước không thuộc luồng tạo nháp mới.");
       dispatch({ type: "PREVIEW_OK", requestId, session: body });
       if (body.state === "ACTIONABLE" && body.display) authorityDispatch({ type: "RESPONSE_SUCCEEDED", sourceRevision, sessionId: body.previewSessionId, projection: body.display });
@@ -233,34 +244,48 @@ export default function ExcelIntakeDialog({ projectId, version, files = [], disa
   };
 
   const readOnly = !!state.session && !actionable;
+  const intakeStep = visiblePreview ? 3 : state.pending || state.error || state.mappingStage ? 2 : 1;
+  const formulaIssue = state.issue?.code === "FORMULA_INPUT" ? state.issue : null;
+  useEffect(() => {
+    if (formulaIssue) sourceIssueRef.current?.focus();
+  }, [formulaIssue]);
   return <>
     <Button ref={triggerRef} variant="secondary" size="sm" disabled={disabled} onClick={() => dispatch({ type: "OPEN" })}>Nhập từ Excel</Button>
-    <Dialog open={state.open} onClose={() => dispatch({ type: "CLOSE" })} title="Nhập Báo giá & IC" description="Dán bảng hoặc tải XLSX để xem trước. Chưa có hồ sơ nào được ghi." className="excel-intake-dialog"
+    <Dialog open={state.open} onClose={() => dispatch({ type: "CLOSE" })} title="Nhập Báo giá & IC từ Excel" description="Kiểm tra nguồn, rà soát dữ liệu rồi mới tạo nháp. Chưa có hồ sơ nào được ghi." className="excel-intake-dialog"
       footer={<>
-        <Button variant="secondary" onClick={() => void preview()} loading={state.pending} disabled={!!state.mappingStage}>Xem trước dữ liệu</Button>
-        <Button onClick={confirm} loading={confirmPending} disabled={state.pending || confirmPending || blocking > 0 || unresolvedDecimals > 0 || !state.preview || !actionable}>Tạo nháp Báo giá &amp; IC</Button>
+        {formulaIssue ? <Button onClick={() => fileInputRef.current?.click()}>Chọn lại tệp đã sửa</Button> : state.mappingStage ? null : visiblePreview ? <>
+          <Button variant="secondary" onClick={() => void preview()} loading={state.pending}>Kiểm tra lại nguồn</Button>
+          <Button onClick={confirm} loading={confirmPending} disabled={state.pending || confirmPending || blocking > 0 || unresolvedDecimals > 0 || !state.preview || !actionable}>Tạo nháp Báo giá &amp; IC</Button>
+        </> : <Button onClick={() => void preview()} loading={state.pending} loadingLabel="Đang kiểm tra file…" disabled={state.mode === "XLSX" ? !state.file : !state.paste.trim()}>{state.mode === "XLSX" ? "Kiểm tra file" : "Xem trước dữ liệu"}</Button>}
       </>}>
-      <div className="excel-intake-source-grid">
+      <ol className="excel-intake-steps" aria-label="Tiến độ nhập Excel">
+        <li aria-current={intakeStep === 1 ? "step" : undefined} data-complete={intakeStep > 1}><span>1</span><div><strong>Chọn nguồn</strong><small>Tệp XLSX hoặc bảng dán</small></div></li>
+        <li aria-current={intakeStep === 2 ? "step" : undefined} data-complete={intakeStep > 2}><span>2</span><div><strong>Kiểm tra</strong><small>Cấu trúc và dữ liệu nguồn</small></div></li>
+        <li aria-current={intakeStep === 3 ? "step" : undefined}><span>3</span><div><strong>Rà soát</strong><small>Xác nhận trước khi tạo nháp</small></div></li>
+      </ol>
+      <section aria-labelledby="excel-intake-source-heading" className="excel-intake-source-card">
+      <div className="flex flex-wrap items-center justify-between gap-3"><div><h3 id="excel-intake-source-heading" className="font-semibold">Nguồn dữ liệu</h3><p className="tf-ui-help">Ưu tiên file XLSX theo mẫu; bảng dán phù hợp cho dữ liệu ngắn.</p></div><div className="excel-intake-mode-switch">
         <Button variant={state.mode === "PASTE" ? "primary" : "secondary"} onClick={() => proposeSourceChange({ type: "SET_MODE", mode: "PASTE" })}>Dán bảng</Button>
         <Button variant={state.mode === "XLSX" ? "primary" : "secondary"} onClick={() => proposeSourceChange({ type: "SET_MODE", mode: "XLSX" })}>Tải XLSX</Button>
-        <Field label="Sheet" value={state.sheet} onChange={event => proposeSourceChange({ type: "SET_SOURCE", key: "sheet", value: event.target.value })} placeholder="Tự nhận diện" />
-        <Field label="Vùng dữ liệu" value={state.range} onChange={event => proposeSourceChange({ type: "SET_SOURCE", key: "range", value: event.target.value })} placeholder="Ví dụ A6:Y40" />
-      </div>
+      </div></div>
       {state.mode === "PASTE" ? <Textarea label="Dữ liệu nhiều ô" value={state.paste} onChange={event => proposeSourceChange({ type: "SET_SOURCE", key: "paste", value: event.target.value })} /> :
         <div className="space-y-2"><label htmlFor="excel-intake-file" className="block font-semibold">Tệp XLSX</label>
           <input ref={fileInputRef} id="excel-intake-file" className="sr-only" type="file"
             accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
             onChange={(event: ChangeEvent<HTMLInputElement>) => proposeSourceChange({ type: "SET_FILE", file: event.target.files?.[0] ?? null })} />
-          <div className="flex min-w-0 flex-wrap items-center gap-2"><Button variant="secondary" onClick={() => fileInputRef.current?.click()}>Chọn tệp XLSX</Button>
-            <span className="min-w-0 break-words text-sm">{state.file?.name ?? "Chưa chọn tệp"}</span></div>
+          {state.file ? <div className="excel-intake-file-card"><div><strong className="break-words">{state.file.name}</strong><p className="tf-ui-help">{formatFileSize(state.file.size)} · File chỉ được đọc để tạo bản xem trước.</p></div><Button variant="secondary" onClick={() => fileInputRef.current?.click()}>Đổi tệp</Button></div> :
+            <button type="button" className="excel-intake-dropzone" onClick={() => fileInputRef.current?.click()}><strong>Chọn tệp XLSX</strong><span>File tối đa 4 MB · không ghi hồ sơ trước khi bạn xác nhận</span></button>}
         </div>}
-      <div className="excel-intake-source-grid">
-        <Field label="Mở lại phiên xem trước" hint="Dán mã phiên đã lưu để tiếp tục sửa hoặc xem lại dữ liệu trước đó." value={state.resumeSessionId} onChange={event => dispatch({ type: "SET_SOURCE", key: "resumeSessionId", value: event.target.value })} placeholder="Dán mã phiên" />
-        <Button variant="secondary" onClick={resume} disabled={!state.resumeSessionId.trim()} loading={state.pending}>Mở phiên đã lưu</Button>
-      </div>
+      </section>
+      <details className="excel-intake-advanced"><summary>Tùy chọn nâng cao</summary><div className="grid gap-4 pt-4 sm:grid-cols-2">
+        <Field label="Sheet" hint="Để trống để hệ thống tự nhận diện." value={state.sheet} onChange={event => proposeSourceChange({ type: "SET_SOURCE", key: "sheet", value: event.target.value })} placeholder="Tự nhận diện" />
+        <Field label="Vùng dữ liệu" hint="Chỉ dùng khi cần giới hạn một vùng cụ thể." value={state.range} onChange={event => proposeSourceChange({ type: "SET_SOURCE", key: "range", value: event.target.value })} placeholder="Ví dụ A6:Y40" />
+        <div className="sm:col-span-2 grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end"><Field label="Mở lại phiên xem trước" hint="Dán mã phiên đã lưu để tiếp tục rà soát." value={state.resumeSessionId} onChange={event => dispatch({ type: "SET_SOURCE", key: "resumeSessionId", value: event.target.value })} placeholder="Dán mã phiên" />
+          <Button variant="secondary" onClick={resume} disabled={!state.resumeSessionId.trim()} loading={state.pending}>Mở phiên đã lưu</Button></div>
+      </div></details>
       <p className="tf-ui-help" aria-live="polite">{authority.notice || (state.pending ? state.mappingStage ? "Đang xử lý cấu trúc Excel…" : "Đang kiểm tra dữ liệu…" : state.error || (visiblePreview ? visiblePreview.adapter === "AI_REVIEWED" ? `Đã rà soát ánh xạ · ${visiblePreview.rows.length} dòng.` : `Đã nhận diện bằng bộ đọc chuẩn — không gọi AI · ${visiblePreview.rows.length} dòng.` : "Chọn nguồn rồi xem trước dữ liệu."))}</p>
       {state.session && <p className="tf-ui-help"><span className="tf-ai-tech">Phiên {state.session.previewSessionId}</span> · hết hạn <span className="tf-ai-tech">{new Date(state.session.expiresAt).toLocaleString("vi-VN")}</span></p>}
-      {state.error && <Alert tone="danger" title="Chưa thể xem trước">{state.error} Dữ liệu và các ô đã sửa vẫn được giữ.</Alert>}
+      {formulaIssue ? <div ref={sourceIssueRef} tabIndex={-1}><Alert tone="warning" title="File đúng mẫu nhưng có ô công thức cần chuyển thành giá trị"><p>Ô <strong className="tf-ai-tech">{formulaIssue.cell}</strong> đang là công thức trong trường dữ liệu đầu vào. Để giữ số liệu có nguồn rõ ràng, hệ thống không lấy kết quả lưu tạm của công thức.</p><ol className="mt-3 list-decimal space-y-1 pl-5"><li>Mở file và chọn ô <span className="tf-ai-tech">{formulaIssue.cell}</span>.</li><li>Sao chép ô, rồi dán dưới dạng <strong>Giá trị</strong>.</li><li>Lưu thành một file mới và chọn lại file đó.</li></ol><p className="tf-ui-help mt-3">File gốc không bị thay đổi. Không cần thiết lập lại 17 trường hoặc 203 dòng.</p></Alert></div> : state.error && <Alert tone="danger" title="Chưa thể xem trước">{state.error} Dữ liệu và các ô đã sửa vẫn được giữ.</Alert>}
       {state.mappingStage && <>
         <p className="tf-ui-help">Để dùng AI hoặc ánh xạ đã lưu, <a className="tf-link" href={`/projects/${projectId}?tab=files`}>lưu XLSX vào Tài liệu dự án</a> rồi chọn đúng tệp bên dưới. Thiết lập thủ công dùng tệp đang tải trong hộp thoại.</p>
         <AiExcelMappingReview key={state.mappingStage.fingerprint} stage={state.mappingStage} files={files} pending={state.pending}

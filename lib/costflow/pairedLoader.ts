@@ -58,7 +58,7 @@ export async function loadPairedFinance(
     listCompanySuppliers(prisma),
     prisma.projectFile.findMany({
       where: { projectId },
-      select: { id: true, name: true },
+      select: { id: true, name: true, createdAt: true },
       orderBy: { createdAt: "desc" },
     }),
     prisma.costFlowEvidence.findMany({
@@ -89,7 +89,7 @@ export async function loadPairedFinance(
       version: workspace?.version ?? 0,
       data: selection.data,
       requests,
-      files,
+      files: files.map(file => ({ ...file, createdAt: file.createdAt.toISOString() })),
       evidence,
     },
     resolvedQuotationId: selection.resolvedQuotationId,

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import ExcelJS from "exceljs";
 import JSZip from "jszip";
-import { previewPastedIntake, previewWorkbookIntake } from "../lib/costflow/excelIntakeParser";
+import { ExcelIntakeSourceIssueError, previewPastedIntake, previewWorkbookIntake } from "../lib/costflow/excelIntakeParser";
 import { EXCEL_INTAKE_LIMITS, preflightExcelWorkbook } from "../lib/costflow/excelIntakeSecurity";
 import { createExcelIntakeTemplate } from "../lib/costflow/quotationExcel";
 import { createExcelRoundTripWorkbook } from "../lib/costflow/quotationExcel";
@@ -46,6 +46,27 @@ test("standard v4 workbook accepts preview formulas without executing them", asy
   assert.equal(parsed.errors.length, 0);
   assert.equal(parsed.observations.length, 18);
   assert.ok(parsed.warnings.every(warning => warning.code === "FORMULA_IGNORED" && !warning.blocking));
+});
+
+test("standard v4 workbook reports the exact primitive input formula cell", async () => {
+  const workbook = new ExcelJS.Workbook();
+  const sheet = workbook.addWorksheet("BAO_GIA_IC");
+  sheet.addRows([
+    ["EXCEL INTAKE v4 · BÁO GIÁ & IC"],
+    ["LEVEL", "ROW_TYPE", "PARENT_ROW", "NAME", "DESCRIPTION", "SELL_UNIT", "SELL_QUANTITY", "SELL_DAYS", "SELL_UNIT_PRICE", "SELL_VAT", "SELL_BASIS", "SELL_NOTE", "BUY_UNIT", "BUY_QUANTITY", "BUY_DAYS", "BUY_UNIT_PRICE", "BUY_VAT", "BUY_BASIS", "SUPPLIER", "BUY_NOTE"],
+    [1, "GROUP", "", "Nhóm A"],
+    [2, "ITEM", 3, "Hạng mục", "Mô tả", "ngày", 2, 1.5, { formula: "82000000/1.08-SUM(K8:K39)", result: 3751125.9259 }, 8, "NET"],
+  ]);
+  const bytes = Buffer.from(await workbook.xlsx.writeBuffer());
+
+  await assert.rejects(
+    () => previewWorkbookIntake(bytes, { sheet: "BAO_GIA_IC", range: "A2:T4" }),
+    (error: unknown) => {
+      assert.ok(error instanceof ExcelIntakeSourceIssueError);
+      assert.deepEqual(error.issue, { code: "FORMULA_INPUT", cell: "I4" });
+      return true;
+    },
+  );
 });
 
 test("standard v4 workbook infers familiar hierarchy and ignores default-only rows", async () => {
