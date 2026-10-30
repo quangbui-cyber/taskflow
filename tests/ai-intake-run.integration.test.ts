@@ -37,6 +37,27 @@ test("intake persistence is additive, scope-bound and redacts content without de
     assert.deepEqual(schema.missingUniqueIndexes, []);
     assert.deepEqual(schema.missingForeignKeys, []);
     assert.match(commandLog, new RegExp(`SCHEMA=${schemaName}`));
+    const exactConstraints = await client.$queryRaw<Array<{ constraint_name: string }>>`
+      SELECT constraint_name::text AS constraint_name
+      FROM information_schema.table_constraints
+      WHERE table_schema = current_schema()
+        AND constraint_name IN (
+          'AiIntakePayload_runId_scopeKey_fkey',
+          'AiRun_predecessorRunId_predecessorScopeKey_fkey'
+        )
+      ORDER BY constraint_name
+    `;
+    assert.deepEqual(exactConstraints.map((row) => row.constraint_name), [
+      "AiIntakePayload_runId_scopeKey_fkey",
+      "AiRun_predecessorRunId_predecessorScopeKey_fkey",
+    ]);
+    const predecessorIndexes = await client.$queryRaw<Array<{ indexname: string }>>`
+      SELECT indexname::text AS indexname
+      FROM pg_indexes
+      WHERE schemaname = current_schema()
+        AND indexname = 'AiRun_predecessorRunId_predecessorScopeKey_idx'
+    `;
+    assert.equal(predecessorIndexes.length, 1);
 
     const db = client as typeof client & {
       aiIntakePayload: {
