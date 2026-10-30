@@ -180,7 +180,11 @@ def extract_xlsx_bytes(source, filename="source.xlsx"):
                         result_kind = "SAFE_EVALUATED"
                     except (FormulaError, ArithmeticError, ValueError):
                         warnings.append("UNSUPPORTED_FORMULA")
-                    formula = {"formula": cell.value, "cachedValue": cached, "evaluatedValue": evaluated, "resultKind": result_kind}
+                    masked_formula, formula_tokens = mask_value(cell.value, source_hash, locator)
+                    masked_cached, cached_tokens = mask_value(cached, source_hash, locator)
+                    masked_tokens.extend(formula_tokens)
+                    masked_tokens.extend(cached_tokens)
+                    formula = {"formula": masked_formula, "cachedValue": masked_cached, "evaluatedValue": evaluated, "resultKind": result_kind}
                 masked_raw, tokens = mask_value(raw, source_hash, locator)
                 masked_tokens.extend(tokens)
                 display = str(cached if is_formula and cached is not None else masked_raw)

@@ -36,6 +36,7 @@ class ExtractorTests(unittest.TestCase):
         sheet["C1"] = "=A1*B1"
         sheet["D1"] = "=AVERAGE(A1:B1)"
         sheet["E1"] = "=[external.xlsx]Sheet1!A1"
+        sheet["F1"] = '=\"private@example.com\"'
         output = io.BytesIO()
         workbook.save(output)
         source = io.BytesIO(output.getvalue())
@@ -91,6 +92,8 @@ class ExtractorTests(unittest.TestCase):
         self.assertEqual(formulas["D1"]["resultKind"], "CACHED")
         self.assertEqual(formulas["D1"]["cachedValue"], 2.5)
         self.assertEqual(formulas["E1"]["resultKind"], "UNSUPPORTED")
+        self.assertNotIn("private@example.com", json.dumps(snapshot, sort_keys=True))
+        self.assertRegex(formulas["F1"]["formula"], r"\[\[PERSONAL_EMAIL:[A-F0-9]{12}\]\]")
 
     def test_source_limit_returns_typed_failure(self):
         with self.assertRaises(SourceLimitExceeded) as error:
