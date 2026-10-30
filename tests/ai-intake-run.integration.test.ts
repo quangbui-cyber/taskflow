@@ -9,6 +9,16 @@ import {
   inspectPhase15Schema,
   withPhase15TestSchema,
 } from "./phase15/fixture";
+import {
+  cancelIntakeRun,
+  createIntakeRun,
+  publishIntakeResult,
+  readIntakeRun,
+} from "../lib/ai/intake/runService";
+import {
+  claimIntakeJobs,
+  redactExpiredIntakePayloads,
+} from "../lib/ai/intake/worker";
 
 test("intake persistence is additive, scope-bound and redacts content without deleting lineage", async () => {
   assert.throws(
@@ -128,5 +138,93 @@ test("intake persistence is additive, scope-bound and redacts content without de
     assert.equal(redacted.unclassified, null);
     assert.deepEqual(redacted.summary, { warnings: 1 });
     assert.equal(redacted.runId, successorA.id);
+  });
+});
+
+test("server-owned intake jobs require explicit reuse, lease once and reject late cancellation results", async () => {
+  await withPhase15TestSchema("migrate", async ({ client, schemaName, databaseUrl }) => {
+    const previousDatabaseUrl = process.env.DATABASE_URL;
+    process.env.DATABASE_URL = databaseUrl;
+    try {
+      const actorId = `lifecycle-actor-${schemaName}`;
+      const projectId = `lifecycle-project-${schemaName}`;
+      await client.user.create({ data: {
+        id: actorId,
+        email: `${schemaName}-lifecycle@example.invalid`,
+        name: "Lifecycle actor",
+        passwordHash: "unused",
+        role: "ACCOUNT",
+      } });
+      await client.project.create({ data: { id: projectId, name: "Lifecycle project", ownerId: actorId } });
+
+      const command = { sourceKind: "TEXT", targetKind: "PAIRED", text: "Hạng mục\tSL\tĐơn giá\nÂm thanh\t1\t1000000" };
+      const first = await createIntakeRun(actorId, projectId, command, client);
+      assert.equal(first.disposition, "CREATED");
+      const duplicate = await createIntakeRun(actorId, projectId, command, client);
+      assert.equal(duplicate.disposition, "REUSE_AVAILABLE");
+      assert.equal(duplicate.runId, first.runId);
+      const reused = await createIntakeRun(actorId, projectId, { ...command, reuseRunId: first.runId }, client);
+      assert.equal(reused.disposition, "REUSED");
+      await assert.rejects(
+        () => createIntakeRun(actorId, projectId, { ...command, reanalyze: true }, client),
+        /reason/i,
+      );
+      const successor = await createIntakeRun(actorId, projectId, {
+        ...command,
+        reanalyze: true,
+        rerunReason: "Source interpretation changed",
+      }, client);
+      assert.equal(successor.disposition, "CREATED");
+      const successorRow = await client.aiRun.findUniqueOrThrow({ where: { id: successor.runId } });
+      assert.equal(successorRow.predecessorRunId, first.runId);
+      assert.equal(successorRow.rerunReason, "Source interpretation changed");
+
+      const now = new Date();
+      const firstClaim = await claimIntakeJobs(client, { owner: "worker-a", now, batchSize: 5 });
+      const secondClaim = await claimIntakeJobs(client, { owner: "worker-b", now, batchSize: 5 });
+      assert.equal(firstClaim.length, 2);
+      assert.equal(secondClaim.length, 0);
+
+      const cancelled = await cancelIntakeRun(actorId, projectId, first.runId, client);
+      assert.equal(cancelled.stage, "CANCELLED");
+      assert.equal(await publishIntakeResult(first.runId, `PROJECT:${projectId}`, "worker-a", {
+        stage: "READY_FOR_REVIEW",
+        snapshot: { shouldNotPublish: true },
+      }, client), false);
+      const display = await readIntakeRun(actorId, projectId, first.runId, client);
+      assert.equal(display.stage, "CANCELLED");
+      assert.equal(display.canReview, false);
+      assert.equal(display.canApply, false);
+
+      await client.aiIntakePayload.update({
+        where: { runId_scopeKey: { runId: successor.runId, scopeKey: `PROJECT:${projectId}` } },
+        data: {
+          snapshot: { secret: "temporary" },
+          candidate: { rows: [] },
+          unclassified: [{ value: "temporary" }],
+          summary: { retained: true },
+          expiresAt: new Date(now.getTime() - 1_000),
+          leaseOwner: null,
+          leaseExpiresAt: null,
+        },
+      });
+      assert.equal(await redactExpiredIntakePayloads(client, now), 1);
+      const redacted = await client.aiIntakePayload.findUniqueOrThrow({
+        where: { runId_scopeKey: { runId: successor.runId, scopeKey: `PROJECT:${projectId}` } },
+      });
+      assert.equal(redacted.snapshot, null);
+      assert.equal(redacted.candidate, null);
+      assert.equal(redacted.unclassified, null);
+      assert.deepEqual(redacted.summary, { retained: true });
+      const source = await client.aiRunSource.findFirstOrThrow({
+        where: { runId: successor.runId },
+        select: { sourceRevision: { select: { snapshotBytes: true, sha256: true } } },
+      });
+      assert.equal(source.sourceRevision.snapshotBytes, null);
+      assert.match(source.sourceRevision.sha256, /^[a-f0-9]{64}$/);
+    } finally {
+      if (previousDatabaseUrl === undefined) delete process.env.DATABASE_URL;
+      else process.env.DATABASE_URL = previousDatabaseUrl;
+    }
   });
 });
