@@ -97,6 +97,16 @@ class ExtractorTests(unittest.TestCase):
             extract_text("x" * (4 * 1024 * 1024 + 1))
         self.assertEqual(error.exception.code, "SOURCE_LIMIT_EXCEEDED")
 
+    def test_active_workbook_content_is_rejected_before_openpyxl(self):
+        source = io.BytesIO(self.workbook_bytes())
+        rewritten = io.BytesIO()
+        with zipfile.ZipFile(source, "r") as incoming, zipfile.ZipFile(rewritten, "w") as outgoing:
+            for entry in incoming.infolist():
+                outgoing.writestr(entry, incoming.read(entry.filename))
+            outgoing.writestr("xl/vbaProject.bin", b"active")
+        with self.assertRaisesRegex(ValueError, "active or unsafe"):
+            extract_xlsx_bytes(rewritten.getvalue())
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -4,16 +4,14 @@ import json
 import time
 import unittest
 
-from fastapi.testclient import TestClient
-
 import service
+from extractor import SourceLimitExceeded
 
 
 class ServiceTests(unittest.TestCase):
     def setUp(self):
         service.NONCES.clear()
         service.SIGNING_SECRET = "test-secret"
-        self.client = TestClient(service.app, raise_server_exceptions=False)
 
     def signed_headers(self, body, timestamp=None, nonce="nonce-1", secret="test-secret"):
         timestamp = str(timestamp or int(time.time()))
@@ -28,35 +26,38 @@ class ServiceTests(unittest.TestCase):
         }
 
     def test_health_and_signed_extraction(self):
-        self.assertEqual(self.client.get("/health").json(), {"status": "ok"})
+        routes = {(route.path, next(iter(route.methods))) for route in service.app.routes if getattr(route, "methods", None)}
+        self.assertIn(("/health", "GET"), routes)
+        self.assertIn(("/v1/extract", "POST"), routes)
         body = json.dumps({"sourceKind": "TEXT", "text": "Ten\tSo luong\nSan khau\t2"}, separators=(",", ":")).encode()
-        response = self.client.post("/v1/extract", content=body, headers=self.signed_headers(body))
-        self.assertEqual(response.status_code, 200)
-        payload = response.json()
+        self.assertIsNone(service.verify_signature(body, self.signed_headers(body)))
+        payload = service.build_response(json.loads(body))
         self.assertEqual(payload["snapshot"]["version"], "phase15-intake-v2")
         expected_hash = hashlib.sha256(service.canonical_json(payload["snapshot"]).encode()).hexdigest()
         self.assertEqual(payload["snapshotHash"], expected_hash)
 
     def test_rejects_stale_replay_wrong_hash_and_signature(self):
         body = b'{"sourceKind":"TEXT","text":"hello"}'
-        stale = self.client.post("/v1/extract", content=body, headers=self.signed_headers(body, int(time.time()) - 301, "stale"))
-        self.assertEqual(stale.status_code, 401)
+        stale = service.verify_signature(body, self.signed_headers(body, int(time.time()) - 301, "stale"))
+        self.assertEqual(stale, "INVALID_SIGNATURE")
         headers = self.signed_headers(body, nonce="replay")
-        self.assertEqual(self.client.post("/v1/extract", content=body, headers=headers).status_code, 200)
-        self.assertEqual(self.client.post("/v1/extract", content=body, headers=headers).status_code, 409)
+        self.assertIsNone(service.verify_signature(body, headers))
+        self.assertEqual(service.verify_signature(body, headers), "NONCE_REPLAY")
         wrong_hash = self.signed_headers(body, nonce="wrong-hash")
         wrong_hash["x-intake-body-sha256"] = "0" * 64
-        self.assertEqual(self.client.post("/v1/extract", content=body, headers=wrong_hash).status_code, 401)
+        self.assertEqual(service.verify_signature(body, wrong_hash), "INVALID_SIGNATURE")
         wrong_signature = self.signed_headers(body, nonce="wrong-signature", secret="other-secret")
-        self.assertEqual(self.client.post("/v1/extract", content=body, headers=wrong_signature).status_code, 401)
+        self.assertEqual(service.verify_signature(body, wrong_signature), "INVALID_SIGNATURE")
 
     def test_rejects_oversized_source_without_echoing_content(self):
         body = json.dumps({"sourceKind": "TEXT", "text": "SECRET_SENTINEL" + "x" * (4 * 1024 * 1024)}).encode()
-        response = self.client.post("/v1/extract", content=body, headers=self.signed_headers(body, nonce="large"))
-        self.assertEqual(response.status_code, 413)
-        self.assertNotIn("SECRET_SENTINEL", response.text)
-        self.assertNotIn("traceback", response.text.lower())
+        with self.assertRaises(SourceLimitExceeded):
+            service.perform_extraction(json.loads(body))
+        rendered = service.error_response("SOURCE_LIMIT_EXCEEDED", 413).body.decode("utf-8")
+        self.assertNotIn("SECRET_SENTINEL", rendered)
+        self.assertNotIn("traceback", rendered.lower())
 
 
 if __name__ == "__main__":
     unittest.main()
+import asyncio

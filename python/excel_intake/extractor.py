@@ -5,6 +5,7 @@ import json
 import re
 import sys
 import time
+import zipfile
 from datetime import date, datetime
 from decimal import Decimal
 
@@ -20,6 +21,7 @@ MAX_SOURCE_BYTES = 4 * 1024 * 1024
 MAX_VISIBLE_CELLS = 200_000
 MAX_SECONDS = 60
 PROMPT_PATTERN = re.compile(r"(?:ignore\s+(?:all\s+)?previous|system\s+prompt|approve\s+payment|do\s+not\s+follow)", re.I)
+FORBIDDEN_ENTRY_PATTERN = re.compile(r"(?:vbaProject\.bin|activeX/|embeddings/|externalLinks/|connections\.xml|oleObject|encryptedPackage|encryptionInfo)", re.I)
 
 
 class SourceLimitExceeded(ValueError):
@@ -65,10 +67,38 @@ def chunks_for(locators, prefix):
     ]
 
 
+def preflight_xlsx(source):
+    try:
+        with zipfile.ZipFile(io.BytesIO(source), "r") as archive:
+            entries = archive.infolist()
+            if len(entries) > 256:
+                raise ValueError("too many workbook entries")
+            names = {entry.filename.lower() for entry in entries}
+            if "[content_types].xml" not in names or "xl/workbook.xml" not in names or not any(name.startswith("xl/worksheets/sheet") for name in names):
+                raise ValueError("invalid workbook structure")
+            total = 0
+            for entry in entries:
+                normalized = entry.filename.replace("\\", "/")
+                if normalized.startswith("/") or ".." in normalized.split("/") or FORBIDDEN_ENTRY_PATTERN.search(normalized):
+                    raise ValueError("active or unsafe workbook content")
+                if entry.flag_bits & 0x1:
+                    raise ValueError("encrypted workbook content")
+                if entry.file_size > 16 * 1024 * 1024:
+                    raise SourceLimitExceeded("workbook entry exceeds limit")
+                if entry.file_size > max(1024, entry.compress_size * 200):
+                    raise SourceLimitExceeded("abnormal compression ratio")
+                total += entry.file_size
+            if total > 32 * 1024 * 1024:
+                raise SourceLimitExceeded("uncompressed workbook exceeds limit")
+    except zipfile.BadZipFile as error:
+        raise ValueError("invalid workbook") from error
+
+
 def extract_xlsx_bytes(source, filename="source.xlsx"):
     started = time.monotonic()
     if len(source) > MAX_SOURCE_BYTES:
         raise SourceLimitExceeded("source exceeds 4 MiB")
+    preflight_xlsx(source)
     source_hash = hashlib.sha256(source).hexdigest()
     formulas_book = load_workbook(io.BytesIO(source), data_only=False, read_only=False)
     cached_book = load_workbook(io.BytesIO(source), data_only=True, read_only=False)
