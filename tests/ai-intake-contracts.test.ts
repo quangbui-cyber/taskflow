@@ -9,6 +9,14 @@ import {
   IntakeReviewCommandSchema,
   IntakeSourceSnapshotSchema,
 } from "@/lib/ai/intake/contracts";
+import {
+  INTAKE_STAGE_LABELS,
+  INTAKE_STAGES,
+  IntakeFailureCodeSchema,
+  canTransitionIntakeStage,
+  intakeFailureStage,
+  transitionIntakeStage,
+} from "@/lib/ai/intake/status";
 
 const cellLocator = { sheet: "Bao gia", cellRange: "B2" };
 const textLocator = {
@@ -144,4 +152,65 @@ test("fixture manifest names all nine sanitized source families and stores hashe
     assert.match(String(fixture.sha256), /^[a-f0-9]{64}$/);
     assert.deepEqual(Object.keys(fixture).sort(), ["id", "sha256", "sourceKind"]);
   }
+});
+
+test("allows only the complete closed intake transition graph", () => {
+  const allowed = new Set([
+    "READING_SOURCE>STRUCTURING_DATA",
+    "READING_SOURCE>CANCELLED",
+    "READING_SOURCE>FAILED",
+    "STRUCTURING_DATA>VALIDATING",
+    "STRUCTURING_DATA>NEEDS_INPUT",
+    "STRUCTURING_DATA>CANCELLED",
+    "STRUCTURING_DATA>FAILED",
+    "VALIDATING>READY_FOR_REVIEW",
+    "VALIDATING>NEEDS_INPUT",
+    "VALIDATING>CANCELLED",
+    "VALIDATING>FAILED",
+    "READY_FOR_REVIEW>APPLIED",
+    "READY_FOR_REVIEW>NEEDS_INPUT",
+    "READY_FOR_REVIEW>CANCELLED",
+    "READY_FOR_REVIEW>FAILED",
+    "NEEDS_INPUT>READY_FOR_REVIEW",
+    "NEEDS_INPUT>CANCELLED",
+    "NEEDS_INPUT>FAILED",
+  ]);
+  for (const from of INTAKE_STAGES) {
+    for (const to of INTAKE_STAGES) {
+      assert.equal(canTransitionIntakeStage(from, to), allowed.has(`${from}>${to}`), `${from}>${to}`);
+    }
+  }
+  assert.equal(transitionIntakeStage("VALIDATING", "READY_FOR_REVIEW"), "READY_FOR_REVIEW");
+});
+
+test("terminal stages reject late, duplicate and unknown completion", () => {
+  assert.throws(() => transitionIntakeStage("CANCELLED", "READY_FOR_REVIEW"));
+  assert.throws(() => transitionIntakeStage("APPLIED", "RUNNING"));
+  assert.throws(() => transitionIntakeStage("APPLIED", "APPLIED"));
+  assert.throws(() => transitionIntakeStage("CANCELLED", "CANCELLED"));
+});
+
+test("maps exact Vietnamese stage labels and typed failure fallback", () => {
+  assert.deepEqual(INTAKE_STAGE_LABELS, {
+    READING_SOURCE: "Đang đọc nguồn",
+    STRUCTURING_DATA: "Đang sắp xếp dữ liệu",
+    VALIDATING: "Đang kiểm tra",
+    READY_FOR_REVIEW: "Sẵn sàng kiểm tra",
+    NEEDS_INPUT: "Cần bổ sung",
+    APPLIED: "Đã chuyển dữ liệu",
+    CANCELLED: "Đã hủy",
+    FAILED: "Không thể xử lý",
+  });
+  for (const code of [
+    "EXTRACTOR_UNAVAILABLE",
+    "PROVIDER_TIMEOUT",
+    "PROVIDER_SCHEMA",
+    "SOURCE_INVALID",
+    "SOURCE_LIMIT_EXCEEDED",
+    "CANCELLED",
+    "VALIDATION_BLOCKED",
+  ]) assert.equal(IntakeFailureCodeSchema.safeParse(code).success, true);
+  assert.equal(intakeFailureStage("PROVIDER_TIMEOUT", true), "NEEDS_INPUT");
+  assert.equal(intakeFailureStage("PROVIDER_SCHEMA", false), "FAILED");
+  assert.equal(intakeFailureStage("SOURCE_INVALID", true), "FAILED");
 });
