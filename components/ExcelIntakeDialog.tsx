@@ -6,6 +6,8 @@ import { Dialog } from "@/components/ui/Dialog";
 import { Select, Textarea } from "@/components/ui/Field";
 import { Alert, Panel } from "@/components/ui/Presentation";
 import AiIntakeRunCard, { type IntakeRunView } from "@/components/ai/intake/AiIntakeRunCard";
+import AiIntakeReview from "@/components/ai/intake/AiIntakeReview";
+import AiIntakeHistory from "@/components/ai/intake/AiIntakeHistory";
 
 type SourceFile = { id: string; name: string; createdAt?: string };
 type CreateResult = { disposition: "CREATED" | "REUSED" | "REUSE_AVAILABLE"; runId: string; status: string };
@@ -22,6 +24,7 @@ export default function ExcelIntakeDialog({ projectId, files = [], draftId, disa
   const [text, setText] = useState("");
   const [sourceRevisionId, setSourceRevisionId] = useState(files[0]?.id ?? "");
   const [runs, setRuns] = useState<IntakeRunView[]>([]);
+  const [reviewRunId, setReviewRunId] = useState<string | null>(null);
   const [reuseOffer, setReuseOffer] = useState<CreateResult | null>(null);
   const [rerunReason, setRerunReason] = useState("");
   const [pending, setPending] = useState(false);
@@ -35,7 +38,10 @@ export default function ExcelIntakeDialog({ projectId, files = [], draftId, disa
     setRuns(body.runs);
   }, [projectId]);
 
-  useEffect(() => { void refreshRuns(); }, [refreshRuns]);
+  useEffect(() => {
+    const timer = window.setTimeout(() => void refreshRuns(), 0);
+    return () => window.clearTimeout(timer);
+  }, [refreshRuns]);
   useEffect(() => {
     const active = runs.some((run) => ["READING_SOURCE", "STRUCTURING_DATA", "VALIDATING"].includes(run.stage));
     if (!active) return;
@@ -105,7 +111,9 @@ export default function ExcelIntakeDialog({ projectId, files = [], draftId, disa
       {error && <Alert tone="danger" title="Chưa thể đọc dữ liệu">{error}</Alert>}
     </Dialog>
     {runs.length > 0 && <section className="ai-intake-run-list" aria-label="Các lần đọc dữ liệu">
-      {runs.map((run) => <AiIntakeRunCard key={run.id} projectId={projectId} run={run} onRefresh={refreshRuns} onReview={() => undefined} />)}
+      {runs.map((run) => <AiIntakeRunCard key={run.id} projectId={projectId} run={run} onRefresh={refreshRuns} onReview={() => setReviewRunId(run.id)} />)}
     </section>}
+    {reviewRunId && <AiIntakeReview projectId={projectId} runId={reviewRunId} draftId={draftId} onClose={() => setReviewRunId(null)} onChanged={refreshRuns} />}
+    <AiIntakeHistory runs={runs} />
   </div>;
 }
