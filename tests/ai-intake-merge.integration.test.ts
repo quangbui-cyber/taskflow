@@ -136,3 +136,33 @@ test("fuzzy names never auto-match and locked or stale drafts have no partial ef
     assert.equal(await client.costFlowHistory.count({ where: { projectId: seeded.projectId } }), 0);
   });
 });
+
+test("populated drafts keep current values by default and bulk choices stay within one conflict group", async () => {
+  await withPhase15TestSchema("migrate", async ({ client, schemaName }) => {
+    const currentRow: PairedDraft["rows"][number] = {
+      itemId: "ITEM-001", parentItemId: null, rowType: "ITEM", name: "Current backdrop", description: "Keep this note",
+      pricingMode: "DETAIL", showChildren: true, showGroupSubtotal: true, packageChildDisplay: "CONTENT",
+      sell: { unit: "gói", quantity: "2", days: "1", unitPrice: "100", vatPercent: "8", basis: "NET", notes: "Current sell note" },
+      buy: { unit: "gói", quantity: "2", days: "1", unitPrice: "80", vatPercent: "8", basis: "NET", notes: "Current buy note", vendorId: "NCC current", evidenceIds: [], evidenceReason: "" },
+    };
+    const seeded = await seedMergeRun(client, schemaName, [currentRow]);
+    const prepared = await prepareIntakeMerge(seeded.actorId, seeded.projectId, seeded.runId, "draft-1", client);
+    assert.equal(prepared.unresolvedRows.length, 0);
+    assert.ok(prepared.conflicts.length > 0);
+    assert.ok(prepared.conflicts.every((conflict) => conflict.defaultDecision === "KEEP_CURRENT"));
+
+    await applyIntakeMerge(seeded.actorId, seeded.projectId, seeded.runId, "draft-1", {
+      expectedWorkspaceVersion: 3, expectedDraftVersion: 1, expectedReviewVersion: 0,
+      idempotencyKey: `group-${schemaName}`, rowResolutions: [],
+      groups: [{ group: "PRICE", decision: "USE_INCOMING", conflicts: [] }],
+    }, client);
+    const workspace = await client.costFlowWorkspace.findUniqueOrThrow({ where: { projectId: seeded.projectId } });
+    const saved = (workspace.data as { quotationDrafts: PairedDraft[] }).quotationDrafts[0]!.rows[0]!;
+    assert.equal(saved.name, "Current backdrop", "identity remains current");
+    assert.equal(saved.description, "Keep this note", "notes remain current");
+    assert.equal(saved.sell.quantity, "2", "quantity group remains current");
+    assert.equal(saved.sell.unitPrice, "150", "price group uses incoming");
+    assert.equal(saved.sell.unit, "bộ", "unit is part of the selected price group");
+    assert.equal(saved.buy.vendorId, "NCC current", "supplier identity remains current");
+  });
+});
