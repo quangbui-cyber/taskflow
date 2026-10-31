@@ -6,6 +6,7 @@ import type { PrismaClient } from "@prisma/client";
 
 import {
   INTAKE_SNAPSHOT_VERSION,
+  IntakeCandidateSchema,
   type IntakeSourceSnapshot,
 } from "../lib/ai/intake/contracts";
 import { applyIntakeMerge } from "../lib/ai/intake/mergeService";
@@ -157,7 +158,6 @@ test("immutable source flows through mock extraction/provider, review, successor
           parentCandidateRowId: null,
           rowType: "ITEM",
           level: 1,
-          durableIdentity: { lineageId: null, sourceRowId: "source-row-1", itemCode: "ITEM-001" },
           fields: {
             name: { value: "Backdrop", locators: [locator], confidence: 1 },
             description: { value: "In bạt", locators: [locator], confidence: 1 },
@@ -179,14 +179,21 @@ test("immutable source flows through mock extraction/provider, review, successor
       }),
     });
 
+    const processedPayload = await client.aiIntakePayload.findUniqueOrThrow({
+      where: { runId_scopeKey: { runId: created.runId, scopeKey: seeded.scopeKey } },
+      select: { candidate: true },
+    });
+    const processedCandidate = IntakeCandidateSchema.parse(processedPayload.candidate);
+    const processedRow = processedCandidate.rows[0]!;
+    const processedDescription = processedRow.fields.description!;
     const reviewed = await updateIntakeReview(seeded.actorId, seeded.projectId, created.runId, {
       expectedReviewVersion: 0,
       edits: [{
-        candidateRowId: "candidate-1",
+        candidateRowId: processedRow.candidateRowId,
         field: "description",
         value: "In bạt đã duyệt",
         reason: "Đối chiếu nguồn",
-        locators: [locator],
+        locators: processedDescription.locators,
       }],
       warningDecisions: [],
     }, client);

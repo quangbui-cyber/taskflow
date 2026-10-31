@@ -40,7 +40,7 @@ const phase12Suites = [
 ];
 const unitSuites = [
   "tests/ai-contracts.test.ts", "tests/ai-security.test.ts", "tests/ai-authority-boundary.test.ts", "tests/ai-observability.test.ts",
-  "tests/ai-intake-contracts.test.ts",
+  "tests/ai-intake-contracts.test.ts", "tests/ai-intake-extractor.test.ts", "tests/ai-intake-pipeline.test.ts", "tests/ai-intake-ui-contract.test.ts",
   "tests/ai-provider-smoke.test.ts", "tests/ai-provider-eval.test.ts", "tests/ai-run.test.ts", "tests/ai-review.test.ts",
   "tests/ai-review-ui-contract.test.ts", "tests/ai-retrieval.test.ts", "tests/ai-findings.test.ts",
   "tests/ai-findings-ui-contract.test.ts", "tests/ai-excel-adapter.test.ts",
@@ -65,6 +65,9 @@ const integrationSuites = integration ? [
   "tests/ai-review.integration.test.ts", "tests/ai-retrieval.integration.test.ts",
   "tests/ai-findings.integration.test.ts", "tests/ai-excel-adapter.integration.test.ts",
   "tests/ai-assistant.integration.test.ts",
+  "tests/ai-intake-run.integration.test.ts", "tests/ai-intake-pipeline.integration.test.ts",
+  "tests/ai-intake-review.integration.test.ts", "tests/ai-intake-merge.integration.test.ts",
+  "tests/ai-intake-e2e.integration.test.ts",
   "tests/costflow.integration.test.ts", "tests/quotation.integration.test.ts", "tests/quotation-reuse.integration.test.ts",
   "tests/quotation-parameters.integration.test.ts", "tests/workflow.integration.test.ts", "tests/budget.integration.test.ts",
   "tests/paired.integration.test.ts", "tests/payment.integration.test.ts", "tests/workflow-documents.integration.test.ts",

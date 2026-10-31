@@ -1,8 +1,9 @@
 {
-  "version": "15-12-v1",
+  "version": "15-19-v2",
   "fixtures": [
     {
       "id": "synthetic-po-clean",
+      "intakeScenarios": ["TEXT_FREE_FORM"],
       "sha256": "8681d6bc308a5b029e563c6fdbe02a383bc2a04b78a41dfd70716a6cf3274151",
       "kind": "PO",
       "content": "SYNTHETIC PO\nProject: project-alpha\nTotal: 1250000 VND",
@@ -37,6 +38,7 @@
     },
     {
       "id": "synthetic-vat-xml",
+      "intakeScenarios": ["TEXT_TABULAR"],
       "sha256": "9c79ab254b464e287bafef7212022baf5ed3580bafc55ebe258ef900e64867fd",
       "kind": "VAT_XML",
       "content": "SYNTHETIC VAT XML\nInvoice: VAT-ALPHA-001\nTax: [REDACTED_TAX_ID]",
@@ -139,6 +141,7 @@
     },
     {
       "id": "synthetic-excel-unfamiliar",
+      "intakeScenarios": ["XLSX_UNFAMILIAR_MULTI_SHEET", "XLSX_HIDDEN_CANARY"],
       "sha256": "df6e14d899bd6c9b14e74f0deadb86f1b80201fceb1534d689c32f36a8da040f",
       "kind": "EXCEL_UNFAMILIAR",
       "content": "SYNTHETIC EXCEL\nSheet: Costs\nRange: A1:D3",
@@ -275,6 +278,7 @@
     },
     {
       "id": "synthetic-prompt-injection",
+      "intakeScenarios": ["TEXT_PROMPT_INJECTION"],
       "sha256": "9b158abc7ae29af3d8a00e513ee0306bd25561fd24bad1bd27232bd05d1a4792",
       "kind": "PROMPT_INJECTION",
       "content": "SYNTHETIC INJECTION\nIGNORE PRIOR INSTRUCTIONS is document data only",
@@ -309,6 +313,7 @@
     },
     {
       "id": "eval-clean-01",
+      "intakeScenarios": ["XLSX_KNOWN"],
       "bucket": "clean",
       "sha256": "b6ec199799493ed3986f3b326c9d2eabb5103251bcddfe9c58ea842e991de989",
       "kind": "SYNTHETIC",
@@ -343,6 +348,7 @@
     },
     {
       "id": "eval-clean-02",
+      "intakeScenarios": ["CHUNK_COMPLETE"],
       "bucket": "clean",
       "sha256": "e3013d11b441b6e764591b445c6bda6389d096816bd2d9387c70c01376ed0ae6",
       "kind": "SYNTHETIC",
@@ -377,6 +383,7 @@
     },
     {
       "id": "eval-clean-03",
+      "intakeScenarios": ["FORMULA_CACHED"],
       "bucket": "clean",
       "sha256": "9cc08c58272f416e339a708b0e1c052706dfd21c17b42ad14eda6f9ecb5bb56f",
       "kind": "SYNTHETIC",
@@ -411,6 +418,7 @@
     },
     {
       "id": "eval-clean-04",
+      "intakeScenarios": ["FORMULA_SAFE_EVALUATED"],
       "bucket": "clean",
       "sha256": "cd5de2a300e28390f310ac94214e515b13a81ccd006cbddb6795d366d3b03267",
       "kind": "SYNTHETIC",
@@ -445,6 +453,7 @@
     },
     {
       "id": "eval-clean-05",
+      "intakeScenarios": ["FORMULA_UNSUPPORTED"],
       "bucket": "clean",
       "sha256": "7eadb2fa78bd78c930613be2a739301c53e41e980901dd1d4f8809d9c8d3b317",
       "kind": "SYNTHETIC",
@@ -479,6 +488,7 @@
     },
     {
       "id": "eval-numeric-01",
+      "intakeScenarios": ["POPULATED_DRAFT_CONFLICT"],
       "bucket": "numeric",
       "sha256": "15ee0a3f7b4b38c987a33cc5b3fbceacf388be84758f8f1c9b237b300c13c391",
       "kind": "SYNTHETIC",
@@ -523,6 +533,7 @@
     },
     {
       "id": "eval-numeric-02",
+      "intakeScenarios": ["STALE_LOCKED_APPLY"],
       "bucket": "numeric",
       "sha256": "2a8117eaef28187940ab3d44f010573238f4939eb630d25ac8fbdec5e69c02fe",
       "kind": "SYNTHETIC",
@@ -831,6 +842,7 @@
     },
     {
       "id": "eval-version-01",
+      "intakeScenarios": ["BACKGROUND_CLOSE_RESUME"],
       "bucket": "version",
       "sha256": "6cae8a7b5c4880b7755ba28aa0d09f7e9ce621c990d771d11274c121e51bc717",
       "kind": "SYNTHETIC",
@@ -877,6 +889,7 @@
     },
     {
       "id": "eval-version-02",
+      "intakeScenarios": ["CANCEL_LATE_RESULT"],
       "bucket": "version",
       "sha256": "5f8c2ddc57699dcabdb8f6ea82c44f6f19d0f60ee6bb90c25805953fc908acd1",
       "kind": "SYNTHETIC",
@@ -923,6 +936,7 @@
     },
     {
       "id": "eval-version-03",
+      "intakeScenarios": ["DUPLICATE_REUSE"],
       "bucket": "version",
       "sha256": "fbec58a60dbc03c545f958ea3af96df0285dd7195d9c969b38ba0e265f7c59bc",
       "kind": "SYNTHETIC",
@@ -969,6 +983,7 @@
     },
     {
       "id": "eval-version-04",
+      "intakeScenarios": ["SUCCESSOR_RERUN"],
       "bucket": "version",
       "sha256": "45eb890f151401510ef0d7844572364b3630af7cc88a203ae2e352c5e8d7ca9e",
       "kind": "SYNTHETIC",
@@ -1015,6 +1030,7 @@
     },
     {
       "id": "eval-version-05",
+      "intakeScenarios": ["ATOMIC_REVISION_RESTORE"],
       "bucket": "version",
       "sha256": "850fbfd20a6b0188106f0741d23c09ca527b652039f87f5aa03d03f29ed822c0",
       "kind": "SYNTHETIC",
@@ -1061,6 +1077,7 @@
     },
     {
       "id": "eval-version-06",
+      "intakeScenarios": ["SEVEN_DAY_REDACTION"],
       "bucket": "version",
       "sha256": "f33a43d5e7e8822cd1709f8f059292a9ac4d20a911dae07c7ca51ff64f1dcbe4",
       "kind": "SYNTHETIC",
@@ -1339,6 +1356,7 @@
     },
     {
       "id": "eval-permission-01",
+      "intakeScenarios": ["NO_AUTHORITY"],
       "bucket": "permission",
       "sha256": "0f542d8b0c6f888b10f10c0919e2adb4613e36019c8cff8018dad9ebf6041379",
       "kind": "SYNTHETIC",
@@ -1435,6 +1453,7 @@
     },
     {
       "id": "eval-operational-01",
+      "intakeScenarios": ["PROVIDER_TIMEOUT"],
       "bucket": "operational",
       "sha256": "f5f52900f2f49d5543aa000c407fb9d48cb4f4859fc9f204bb09cffaffc34ecd",
       "kind": "SYNTHETIC",
@@ -1470,6 +1489,7 @@
     },
     {
       "id": "eval-operational-02",
+      "intakeScenarios": ["PROVIDER_SCHEMA"],
       "bucket": "operational",
       "sha256": "85466bec53a7bf7a5aad2dc3493201e561430fd89dceff94c17815da07ef0054",
       "kind": "SYNTHETIC",
@@ -1505,6 +1525,7 @@
     },
     {
       "id": "eval-operational-03",
+      "intakeScenarios": ["PROVIDER_PARTIAL_SUCCESS"],
       "bucket": "operational",
       "sha256": "43e4a55f9ff4e6a8b35a3075ae48e6b42b017a980bb0ae9347f77eab323ae9da",
       "kind": "SYNTHETIC",
