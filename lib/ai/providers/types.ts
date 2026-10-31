@@ -6,6 +6,7 @@ import type {
   GenerationTask,
   Usage,
 } from "@/lib/ai/contracts";
+import type { IntakeProviderOutput, IntakeProviderPayload } from "@/lib/ai/intake/providerPayload";
 
 export type GenerationRequest = {
   task: GenerationTask;
@@ -21,6 +22,16 @@ export type GenerationResult = {
 
 export interface GenerationModel {
   extract(request: GenerationRequest, abort: AbortSignal): Promise<GenerationResult>;
+}
+
+export type IntakeGenerationResult = {
+  providerRequestId: string;
+  output: IntakeProviderOutput;
+  usage: Usage;
+};
+
+export interface IntakeGenerationModel {
+  extractIntake(payload: IntakeProviderPayload, abort: AbortSignal): Promise<IntakeGenerationResult>;
 }
 
 export type EmbeddingRequest = {

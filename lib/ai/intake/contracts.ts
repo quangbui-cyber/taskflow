@@ -239,6 +239,7 @@ export const IntakeApplicationReceiptSchema = z.object({
 // This alias makes the downstream authority boundary explicit: a reviewed
 // candidate must still be projected into and validated as ExcelIntakeInput.
 export type IntakeCanonicalExcelInput = ExcelIntakeInput;
+export type IntakeSourceLocator = z.infer<typeof IntakeSourceLocatorSchema>;
 export type IntakeSourceSnapshot = z.infer<typeof IntakeSourceSnapshotSchema>;
 export type IntakeCandidate = z.infer<typeof IntakeCandidateSchema>;
 export type IntakeReviewCommand = z.infer<typeof IntakeReviewCommandSchema>;
