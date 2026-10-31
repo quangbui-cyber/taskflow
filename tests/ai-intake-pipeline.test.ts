@@ -11,6 +11,7 @@ import {
   rehydrateIntakeToken,
   validateIntakeProviderOutput,
 } from "@/lib/ai/intake/providerPayload";
+import { runIntakeCandidatePipeline } from "@/lib/ai/intake/candidatePipeline";
 import { INTAKE_SNAPSHOT_VERSION, type IntakeSourceSnapshot } from "@/lib/ai/intake/contracts";
 
 function workbookSnapshot(): IntakeSourceSnapshot {
@@ -119,4 +120,116 @@ test("keeps prompt injection as source data and verifies tokens against a fresh 
     rehydrateIntakeToken(snapshot, "[[BANK_ACCOUNT:000000000000]]", token.locator, async () => "secret"),
     /token/i,
   );
+});
+
+function threeChunkTextSnapshot(): IntakeSourceSnapshot {
+  const blocks = ["Sân khấu", "Âm thanh", "Ánh sáng"].map((text, index) => ({
+    blockId: `block-${index + 1}`,
+    kind: "FREE_TEXT" as const,
+    text,
+    locator: {
+      blockId: `block-${index + 1}`,
+      lineStart: index + 1,
+      lineEnd: index + 1,
+      charStart: 0,
+      charEnd: text.length,
+    },
+    warnings: [],
+  }));
+  return {
+    version: INTAKE_SNAPSHOT_VERSION,
+    snapshotId: "snapshot-text",
+    sourceKind: "TEXT",
+    sourceHash: "b".repeat(64),
+    visibleCells: [],
+    textBlocks: blocks,
+    hiddenLocators: [],
+    mergedRanges: [],
+    maskedTokens: [],
+    chunks: blocks.map((block, order) => ({
+      chunkId: `chunk-${order + 1}`,
+      order,
+      primaryLocators: [block.locator],
+      overlapLocators: [],
+    })),
+    warnings: [],
+  };
+}
+
+test("keeps valid partial chunks and makes one bounded repair attempt", async () => {
+  const calls: string[] = [];
+  const result = await runIntakeCandidatePipeline(threeChunkTextSnapshot(), {
+    targetKind: "QUOTATION",
+    provider: async (payload, repair) => {
+      calls.push(`${payload.chunkId}:${repair ? "repair" : "first"}`);
+      if (payload.chunkId === "chunk-3") return { invalid: true };
+      const source = payload.primary[0]!;
+      return {
+        targetKind: "QUOTATION",
+        rows: [{
+          candidateRowId: payload.chunkId,
+          parentCandidateRowId: null,
+          rowType: "ITEM",
+          level: 1,
+          fields: {
+            name: { value: source.value, locators: [source.locator], confidence: 0.8 },
+          },
+        }],
+        warnings: [],
+      };
+    },
+  });
+  assert.deepEqual(calls, ["chunk-1:first", "chunk-2:first", "chunk-3:first", "chunk-3:repair"]);
+  assert.equal(result.candidate.rows.length, 2);
+  assert.equal(result.candidate.unclassified.length, 1);
+  assert.equal(result.stage, "NEEDS_INPUT");
+});
+
+test("provider-disabled fallback preserves every source locator as editable input", async () => {
+  const snapshot = threeChunkTextSnapshot();
+  const result = await runIntakeCandidatePipeline(snapshot, {
+    targetKind: "PAIRED",
+  });
+  assert.equal(result.stage, "NEEDS_INPUT");
+  assert.equal(result.candidate.unclassified.length, 3);
+  assert.equal(result.candidate.unclassified.flatMap((item) => item.locators).length, 3);
+  assert.equal(result.candidate.blockers.some((item) => item.code === "MISSING_REQUIRED"), true);
+});
+
+test("formula evidence never replaces canonical primitive calculations", async () => {
+  const snapshot = workbookSnapshot();
+  snapshot.visibleCells.push({
+    locator: { sheet: "Báo giá", cellRange: "E2" },
+    valueType: "FORMULA",
+    rawValue: "999999",
+    displayValue: "999999",
+    numberFormat: "0",
+    mergeAnchor: null,
+    formula: { formula: "=B2*C2", cachedValue: 999999, evaluatedValue: "999999", resultKind: "CACHED" },
+  });
+  snapshot.chunks[1]!.primaryLocators.push({ sheet: "Báo giá", cellRange: "E2" });
+  const result = await runIntakeCandidatePipeline(snapshot, {
+    targetKind: "QUOTATION",
+    provider: async (payload) => ({
+      targetKind: "QUOTATION",
+      rows: payload.chunkId === "source-2" ? [{
+        candidateRowId: "row-1",
+        parentCandidateRowId: null,
+        rowType: "ITEM",
+        level: 1,
+        fields: {
+          name: { value: "Sân khấu", locators: [{ sheet: "Báo giá", cellRange: "A2" }], confidence: 1 },
+          "sell.quantity": { value: "2", locators: [{ sheet: "Báo giá", cellRange: "B2" }], confidence: 1 },
+          "sell.days": { value: "1", locators: [{ sheet: "Báo giá", cellRange: "B2" }], confidence: 1 },
+          "sell.unitPrice": { value: "100", locators: [{ sheet: "Báo giá", cellRange: "B2" }], confidence: 1 },
+          "sell.vatPercent": { value: "8", locators: [{ sheet: "Báo giá", cellRange: "B2" }], confidence: 1 },
+          "sell.basis": { value: "NET", locators: [{ sheet: "Báo giá", cellRange: "B2" }], confidence: 1 },
+        },
+      }] : [],
+      warnings: [],
+    }),
+  });
+  assert.equal(result.canonical?.rows[0]?.sell.unitPrice, "100");
+  assert.equal(result.candidate.warnings.some((item) => item.code === "FORMULA_MISMATCH"), true);
+  assert.equal("grossTotal" in (result.candidate.rows[0]?.fields ?? {}), false);
 });
