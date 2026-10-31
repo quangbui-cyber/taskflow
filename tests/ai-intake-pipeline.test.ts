@@ -65,7 +65,10 @@ test("builds complete bounded provider chunks without hidden or reverse-token da
   assert.equal(INTAKE_PROVIDER_MAX_PRIMARY_CELLS, 1_500);
   assert.equal(INTAKE_PROVIDER_MAX_CHARACTERS, 60_000);
   const chunks = buildIntakeProviderChunks(workbookSnapshot());
-  const primary = chunks.flatMap((chunk) => chunk.primary.map((entry) => `${entry.locator.sheet}:${entry.locator.cellRange}`));
+  const primary = chunks.flatMap((chunk) => chunk.primary.map((entry) => {
+    assert.equal("sheet" in entry.locator, true);
+    return "sheet" in entry.locator ? `${entry.locator.sheet}:${entry.locator.cellRange}` : "unexpected-text";
+  }));
   assert.deepEqual(primary, ["Báo giá:A1", "Báo giá:B1", "Báo giá:A2", "Báo giá:B2"]);
   assert.equal(new Set(primary).size, primary.length);
   assert.equal(chunks[1]?.overlap.length, 2);

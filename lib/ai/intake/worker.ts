@@ -4,6 +4,8 @@ import { randomUUID } from "node:crypto";
 import { Prisma, type PrismaClient } from "@prisma/client";
 
 import { extractIntakeSource } from "./extractorClient";
+import { runIntakeCandidatePipeline, type IntakeCandidatePipelineOptions } from "./candidatePipeline";
+import { IntakeSourceSnapshotSchema, type IntakeSourceSnapshot } from "./contracts";
 import { publishIntakeResult } from "./runService";
 import { prisma } from "@/lib/prisma";
 
@@ -76,6 +78,10 @@ export async function processIntakeJobs(options: {
   owner?: string;
   now?: Date;
   processor?: (job: { runId: string; scopeKey: string; owner: string }, db: IntakeDb) => Promise<void>;
+  candidateProcessor?: (
+    snapshot: IntakeSourceSnapshot,
+    options: Pick<IntakeCandidatePipelineOptions, "targetKind">,
+  ) => ReturnType<typeof runIntakeCandidatePipeline>;
 } = {}) {
   const db = options.db ?? prisma;
   const jobs = await claimIntakeJobs(db, { owner: options.owner, now: options.now, batchSize: 5 });
@@ -85,15 +91,43 @@ export async function processIntakeJobs(options: {
         await options.processor(job, db);
         continue;
       }
-      const source = await db.aiRunSource.findFirstOrThrow({ where: { runId: job.runId, scopeKey: job.scopeKey }, select: {
-        sourceRevision: { select: { originKind: true, filename: true, snapshotBytes: true } },
-      } });
-      if (!source.sourceRevision.snapshotBytes) throw new Error("EXTRACTOR_UNAVAILABLE");
-      const input = source.sourceRevision.originKind === "EXCEL_INTAKE_TEXT"
-        ? { sourceKind: "TEXT" as const, text: Buffer.from(source.sourceRevision.snapshotBytes).toString("utf8") }
-        : { sourceKind: "XLSX" as const, source: new Uint8Array(source.sourceRevision.snapshotBytes), filename: source.sourceRevision.filename };
-      const snapshot = await extractIntakeSource(input);
-      await publishIntakeResult(job.runId, job.scopeKey, job.owner, { stage: "STRUCTURING_DATA", snapshot }, db);
+      const payload = await db.aiIntakePayload.findUniqueOrThrow({
+        where: { runId_scopeKey: { runId: job.runId, scopeKey: job.scopeKey } },
+        select: { stage: true, snapshot: true, targetKind: true },
+      });
+      if (payload.stage === "READING_SOURCE") {
+        const source = await db.aiRunSource.findFirstOrThrow({ where: { runId: job.runId, scopeKey: job.scopeKey }, select: {
+          sourceRevision: { select: { originKind: true, filename: true, snapshotBytes: true } },
+        } });
+        if (!source.sourceRevision.snapshotBytes) throw new Error("EXTRACTOR_UNAVAILABLE");
+        const input = source.sourceRevision.originKind === "EXCEL_INTAKE_TEXT"
+          ? { sourceKind: "TEXT" as const, text: Buffer.from(source.sourceRevision.snapshotBytes).toString("utf8") }
+          : { sourceKind: "XLSX" as const, source: new Uint8Array(source.sourceRevision.snapshotBytes), filename: source.sourceRevision.filename };
+        const snapshot = await extractIntakeSource(input);
+        await publishIntakeResult(job.runId, job.scopeKey, job.owner, { stage: "STRUCTURING_DATA", snapshot }, db);
+        continue;
+      }
+      const snapshot = IntakeSourceSnapshotSchema.parse(payload.snapshot);
+      await db.aiIntakePayload.updateMany({
+        where: { runId: job.runId, scopeKey: job.scopeKey, leaseOwner: job.owner },
+        data: { stage: "VALIDATING", progressCompleted: 2 },
+      });
+      const targetKind = payload.targetKind as IntakeCandidatePipelineOptions["targetKind"];
+      const processCandidate = options.candidateProcessor ?? runIntakeCandidatePipeline;
+      const result = await processCandidate(snapshot, { targetKind });
+      await publishIntakeResult(job.runId, job.scopeKey, job.owner, {
+        stage: result.stage,
+        snapshot,
+        candidate: result.candidate,
+        unclassified: result.candidate.unclassified,
+        summary: {
+          rows: result.candidate.rows.length,
+          blockers: result.candidate.blockers.length,
+          warnings: result.candidate.warnings.length,
+          unclassified: result.candidate.unclassified.length,
+        },
+        ...(result.stage === "NEEDS_INPUT" ? { errorCode: "VALIDATION_BLOCKED" } : {}),
+      }, db);
     } catch (error) {
       const code = error instanceof Error ? error.message : "EXTRACTOR_UNAVAILABLE";
       const payload = await db.aiIntakePayload.findUnique({ where: { runId_scopeKey: { runId: job.runId, scopeKey: job.scopeKey } }, select: { attemptCount: true } });
