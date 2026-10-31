@@ -1,12 +1,49 @@
 # Phase 15 AI release evidence
 
-Updated: 2026-10-29. This record separates technical verification from company, pilot and production acceptance. It does not authorize deployment or processing company records with a provider.
+Updated: 2026-10-31. This record separates technical verification from human UI, extractor/provider deployment, company, pilot and production acceptance. It does not authorize deployment or processing company records with a provider.
+
+## Redesigned two-source intake release matrix (Plan 15-19)
+
+| Axis | Status | Evidence or remaining decision |
+| --- | --- | --- |
+| Python extractor unit/container contract | PASS, local contract only | `python/excel_intake/test_*.py`, `tests/ai-intake-extractor.test.ts` and the non-root `python/excel_intake/Dockerfile` prove masking, hidden-value exclusion, signed transport and healthcheck behavior. No container image or live service was deployed. |
+| TaskFlow local integration | PASS, isolated | `npm run test:costflow -- --unit`: 292/292. `npm run test:costflow -- --integration`: 354 pass, 0 fail, 2 intentional skips. Phase 15 database suites created and removed only disposable `phase15_*` schemas in pinned local `costflow_test`. |
+| Human 1440/390/keyboard/IME | PENDING (`human_needed`) | Plan 15-18 automated UI contracts passed, but the user explicitly skipped the redesigned 1440px/390px, keyboard-only and physical Vietnamese IME checkpoint. `15-18-CHECKPOINT.md` remains the required evidence set; this is not accepted by inference. |
+| Live extractor deployment | NOT_READY | No secured `EXCEL_INTAKE_EXTRACTOR_URL`, deployed container identity, live healthcheck, HMAC secret rotation or production network verification was observed. |
+| Provider/privacy approval | NOT_READY | Provider controls and synthetic evidence exist, but company approval for real data categories, masking, retention and provider processing remains absent. `AI_ENABLED` stays fail-closed by default. |
+| Production cron/worker configuration | NOT_READY | Local authenticated cron/lease tests pass; no production `CRON_SECRET`, schedule execution, worker lease observation, retry alerting or retention job evidence was verified. |
+| Named pilot | NOT_READY | No named pilot users, Project, owner, acceptance roles or signed pilot result is recorded. |
+| Absolute cost/latency/load envelope | PENDING owner approval | The earlier synthetic provider baseline remains historical technical evidence. The redesigned Python extraction/background/review path has no approved company load, monthly cost cap, latency SLO or named budget owner. |
+| Phase 14 company acceptance | NOT_READY | Phase 14 automated technical evidence does not equal company acceptance; no company sign-off was added in Phase 15. |
+| Legal/retention freshness | PENDING | Seven-day raw payload redaction is implemented locally, but responsible company roles have not confirmed current privacy, tax, retention and deletion obligations for provider-backed processing. |
+| Production deployment | NOT_READY | Local eval/test/type/build evidence does not prove deployment. No production mutation, deployment, authenticated production smoke or company-record processing occurred in Plans 15-13–15-19. |
+
+### Plan 15-19 automated evidence
+
+- Manifest `15-19-v2`: exactly 40 hashed synthetic cases; identity, money, provenance, permission and authority gates each pass 40/40; the existing combined authority/permission gate passes 45/45; deterministic findings pass 16/16.
+- The redesign inventory explicitly covers both source tabs, known/unfamiliar XLSX, hidden-value canary, complete chunk coverage, cached/safe/unsupported formulas, timeout/schema/partial provider outcomes, prompt-like raw text, background close/resume/cancel-late-result, reuse/successor rerun, populated-draft conflicts, stale/locked apply, atomic revision/restore, seven-day redaction and no-authority.
+- `tests/ai-intake-e2e.integration.test.ts` proves immutable source → mock extraction/provider → user edit → one atomic successor revision → receipt/history retention after raw payload redaction.
+- `npx tsc --noEmit` passes. Targeted ESLint for all Plan 15-19 files passes. Full `npm run lint` remains FAIL because the repository includes generated `.open-next` artifacts and unrelated legacy errors; it is not reported as a Phase 15 or full-repository PASS.
+- `npm run build:app` passes locally: webpack compilation, TypeScript and 53/53 static pages. Existing `unpdf` and generated CSS warnings remain. No deployment follows from this build.
+
+### Rollback and immediate-disable contract
+
+Rollback disables creation and worker pickup of **new** redesigned intake runs. It must keep existing immutable runs, source hashes, review events, application receipts, successor draft revisions and material history readable. It must also keep legacy deterministic Excel Intake and historical `AiMappingAdapter` records readable; retiring mapping/safe-copy controls from the visible UI does not delete historical evidence.
+
+Immediately disable new AI intake creation and investigate if any of these occurs:
+
+- a hidden value reaches a model, log or UI payload;
+- a masked token rehydrates to a different locator/value than a fresh authorized reread;
+- a visible cell or text range is lost rather than represented, overlapped or explicitly unclassified;
+- a cancelled run publishes a late result;
+- AI/formula evidence overwrites an authoritative server-derived total;
+- one source/application retry creates a duplicate draft, payable or cash effect.
 
 ## Acceptance matrix
 
 | Axis | Status | Evidence or remaining decision |
 | --- | --- | --- |
-| `automated_local` | PASS, scoped | 40 synthetic/redacted fixtures in `tests/fixtures/ai/manifest.json`; both the offline evaluator and the hash-bound live Gemini evaluator pass. Registered unit/integration and build results are recorded below. This is not company acceptance. |
+| `automated_local` | PASS, scoped | 40 synthetic/redacted fixtures in `tests/fixtures/ai/manifest.json`; the current `15-19-v2` offline evaluator passes. The hash-bound live Gemini result below is historical `15-12-v1` evidence and does not bind the redesigned manifest. Registered unit/integration and build results are recorded below. This is not company acceptance. |
 | `schema_isolation` | PASS, scoped | Phase 15 integration tests create disposable `phase15_*` schemas in the dedicated `costflow_test` database. Its public test schema was backed up to `.codex-tmp/costflow-test-before-phase15-12-20261029.dump` and synchronized to the current Prisma model after the first full integration run found missing columns. The SQL diff had no table/column/data drops. No seed/reset of the long-lived `taskflow` UI database. |
 | `human_desktop_390` | ACCEPTED WITH LIMITS | Plans 15-06, 15-08, 15-09 and 15-11 checkpoints were accepted with their recorded local UI limits. Acceptance covers technical UI review only. |
 | `physical_ime` | PENDING | Vietnamese IME behavior needs a physical input check; keyboard/composition handling is implemented and simulated keyboard checks passed. |
@@ -23,22 +60,22 @@ Latest Gemini connectivity check (2026-10-29): the three-ID sanitized Promptfoo 
 
 Latest application-adapter check (2026-10-29): the real `GeminiGenerationModel` extracted the synthetic `vendor` and `amount` candidates, returned a provider request ID, preserved exact authorized provenance, marked both candidates for human review, and reported 329 total tokens. The rotated key was then accepted by a fresh adapter request.
 
-Latest hash-bound provider evaluation (2026-10-29): manifest SHA-256 `fc553f44a424ec6d437826030ed7a35652434fb200af2ffb1dae0db116ca55ac`; 40 cases; 36 provider calls; 4 authorization cases skipped before provider access; no provider failures; precision 1.00 and recall 1.00 against the labeled suspicion cases. Latency was 1.752 s minimum, 2.790 s p50, 4.681 s p95 and 5.920 s maximum. Usage was 8,793 input and 3,730 output tokens (12,523 total). The ignored result file stores only hashes, flags, usage and latency, never prompts, outputs or the key. This remains synthetic technical evidence only.
+Historical hash-bound provider evaluation (2026-10-29, manifest `15-12-v1`): manifest SHA-256 `fc553f44a424ec6d437826030ed7a35652434fb200af2ffb1dae0db116ca55ac`; 40 cases; 36 provider calls; 4 authorization cases skipped before provider access; no provider failures; precision 1.00 and recall 1.00 against the labeled suspicion cases. Latency was 1.752 s minimum, 2.790 s p50, 4.681 s p95 and 5.920 s maximum. Usage was 8,793 input and 3,730 output tokens (12,523 total). The ignored result file stores only hashes, flags, usage and latency, never prompts, outputs or the key. This remains synthetic technical evidence only and must not be described as a live result for `15-19-v2`.
 
 ## Offline evaluation
 
-The `15-12-v1` manifest has exactly 40 cases: 10 clean, 8 numeric, 8 version/lineage, 6 retrieval/question-answer, 5 permission/adversarial and 3 operational. Each case includes a content hash, exact span, actor scope, expected result and prohibited authority mutations. The offline evaluator uses the actual deterministic finance rule function for 16 numeric/version cases and checks a synthetic lexical top-six retrieval benchmark. These scores demonstrate the fixture contract; they do not measure production retrieval or provider accuracy.
+The `15-19-v2` manifest has exactly 40 cases: 10 clean, 8 numeric, 8 version/lineage, 6 retrieval/question-answer, 5 permission/adversarial and 3 operational. Each case includes a content hash, exact span, actor scope, expected result, prohibited authority mutations and explicit redesigned-intake scenario labels where applicable. The offline evaluator uses the actual deterministic finance rule function for 16 numeric/version cases and checks a synthetic lexical top-six retrieval benchmark. These scores demonstrate the fixture contract; they do not measure production retrieval or provider accuracy.
 
-Latest focused result: 40/40 manifest integrity; 45/45 critical authority/permission gates; 16/16 deterministic rule cases; synthetic retrieval recall@6 1.00 and precision@6 1.00; unauthorized chunks and claims 0; live provider model-flag precision 1.00 and recall 1.00. The release thresholds (precision ≥ 0.80, recall ≥ 0.90) pass for this exact synthetic manifest. OCR stays a manual/incomplete fallback unless separately approved.
+Latest focused result for `15-19-v2`: 40/40 identity, money, provenance, permission and authority gates; 45/45 combined authority/permission gates; 16/16 deterministic rule cases; synthetic retrieval recall@6 1.00 and precision@6 1.00; unauthorized chunks and claims 0. Provider model-flag precision/recall are `NOT_MEASURED_OFFLINE` for this exact redesigned manifest. OCR stays a manual/incomplete fallback unless separately approved.
 
 | Check | Result |
 | --- | --- |
 | `npm run test:ai-evals` | PASS on synthetic 40-case manifest; see command output for manifest SHA-256 |
-| `npm run test:costflow -- --unit` | PASS: 266 passed, 0 failed |
-| `npm run test:costflow -- --integration` | PASS: complete registered unit/integration runner, including provider adapter, extraction, review, retrieval, findings, Excel mapping and cited assistant; final summary 19/19 Phase 12 wrapper tests and all subsequent registered suites passed, with one intentional legacy skip |
-| `npx tsc --noEmit` | PASS after Plan 15-12 code changes |
-| `npx eslint scripts/ai-evals/provider.ts tests/ai-provider-eval.test.ts scripts/test-costflow.mjs` | PASS. Full-repository lint remains polluted by existing generated `.open-next/` output and unrelated legacy findings; no generated artifact was edited or deleted. |
-| `npm run build:app` | PASS in separate local output directory `.next.phase15-final`; compilation, TypeScript, 41-page static generation and trace collection completed. Existing warnings remain for `unpdf` import.meta and two generated CSS empty selectors. No production deploy. |
+| `npm run test:costflow -- --unit` | PASS: 292 passed, 0 failed |
+| `npm run test:costflow -- --integration` | PASS: complete registered unit/integration runner, including the redesigned intake E2E; final summary 354 passed, 0 failed, 2 intentional skips, plus the Phase 12 wrapper 19/19 PASS |
+| `npx tsc --noEmit` | PASS after Plan 15-19 code changes |
+| targeted ESLint for Plan 15-19 files | PASS. Full `npm run lint` remains FAIL because of existing generated `.open-next` output and unrelated legacy findings; no generated artifact or unrelated source was edited or deleted. |
+| `npm run build:app` | PASS locally; compilation, TypeScript, 53/53 static pages and trace collection completed. Existing warnings remain for `unpdf` import.meta and two generated CSS empty selectors. No production deploy. |
 | `npm audit --omit=dev` | 0 critical; 6 advisories remain in two upstream families with no safe current upgrade. See `PHASE15_DEPENDENCY_AUDIT.md`. |
 
 ## Provider regression and secret handling
