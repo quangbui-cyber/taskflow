@@ -7,6 +7,7 @@ const source = (name: string) => readFile(path.join(process.cwd(), name), "utf8"
 
 test("intake launcher exposes only the two business source choices", async () => {
   const dialog = await source("components/ExcelIntakeDialog.tsx");
+  const route = await source("app/api/projects/[id]/costflow/intake-runs/route.ts");
   assert.equal((dialog.match(/Dán dữ liệu/g) ?? []).length, 1);
   assert.equal((dialog.match(/Tải file Excel/g) ?? []).length, 1);
   assert.match(dialog, /Đọc và sắp xếp dữ liệu/);
@@ -16,6 +17,8 @@ test("intake launcher exposes only the two business source choices", async () =>
   assert.match(dialog, /rerunReason/);
   assert.doesNotMatch(dialog, /AiExcelMappingReview|safe-copy|reviewedMapping|aiMappingIntent/);
   assert.doesNotMatch(dialog, /label="(?:Sheet|Vùng dữ liệu|Hàng tiêu đề|Cột|Hierarchy|Mapping)"/i);
+  assert.match(dialog, /projectFileId/);
+  assert.match(route, /snapshotProjectFileForIntake/);
 });
 
 test("durable cards keep progress and cancellation outside the dialog", async () => {
@@ -27,7 +30,7 @@ test("durable cards keep progress and cancellation outside the dialog", async ()
   assert.match(dialog, /setInterval/);
   assert.doesNotMatch(dialog, /onClose=\{[^}]*cancel/i);
   assert.match(card, /canCancel[\s\S]*Dừng yêu cầu/);
-  assert.match(card, /stage === "CANCELLED"[\s\S]*return null/);
+  assert.match(card, /stage === "CANCELLED" \? null/);
 });
 
 test("review is exception-first and only server canApply controls the final action", async () => {
@@ -36,8 +39,8 @@ test("review is exception-first and only server canApply controls the final acti
   assert.match(review, /validRowsCollapsed/);
   assert.match(review, /review\.canApply/);
   assert.doesNotMatch(review, /confirm.*cell|perCell/i);
-  assert.match(review, /compositionstart/);
-  assert.match(review, /compositionend/);
+  assert.match(review, /onCompositionStart/);
+  assert.match(review, /onCompositionEnd/);
 });
 
 test("conflicts and history preserve grouped, immutable successor decisions", async () => {

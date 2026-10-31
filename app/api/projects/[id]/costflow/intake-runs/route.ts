@@ -4,6 +4,7 @@ import {
   IntakeRunInputError,
   IntakeRunNotFoundError,
   listIntakeRuns,
+  snapshotProjectFileForIntake,
 } from "@/lib/ai/intake/runService";
 
 export const runtime = "nodejs";
@@ -18,7 +19,17 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   try { body = await request.json(); }
   catch { return json({ code: "INVALID_INPUT" }, 422); }
   try {
-    const result = await createIntakeRun(actor.id, id, body);
+    const command: unknown = body && typeof body === "object" && !Array.isArray(body)
+      ? { ...(body as Record<string, unknown>) }
+      : body;
+    if (command && typeof command === "object" && !Array.isArray(command)) {
+      const input = command as Record<string, unknown>;
+      if (input.sourceKind === "XLSX" && typeof input.projectFileId === "string") {
+        input.sourceRevisionId = await snapshotProjectFileForIntake(actor.id, id, input.projectFileId);
+        delete input.projectFileId;
+      }
+    }
+    const result = await createIntakeRun(actor.id, id, command);
     return json(result, result.disposition === "CREATED" ? 201 : 200);
   } catch (error) {
     if (error instanceof IntakeRunInputError) return json({ code: error.code }, 422);

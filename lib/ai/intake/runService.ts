@@ -61,6 +61,36 @@ async function requireProjectAccess(db: IntakeDb, actorId: string, projectId: st
   return { scopeKey: `PROJECT:${projectId}` };
 }
 
+export async function snapshotProjectFileForIntake(
+  actorId: string,
+  projectId: string,
+  projectFileId: string,
+  db: IntakeDb = prisma,
+) {
+  const { scopeKey } = await requireProjectAccess(db, actorId, projectId);
+  const file = await db.projectFile.findFirst({ where: { id: projectFileId, projectId }, select: {
+    id: true, name: true, mimeType: true, data: true, size: true, createdAt: true,
+  } });
+  if (!file || !file.name.toLowerCase().endsWith(".xlsx") || !file.data?.byteLength || file.data.byteLength > 4 * 1024 * 1024) {
+    throw new IntakeRunNotFoundError();
+  }
+  const sha256 = digest(file.data);
+  const originVersion = file.createdAt.toISOString();
+  const existing = await db.aiSourceRevision.findUnique({ where: { originKind_originId_originVersion_sha256: {
+    originKind: "PROJECT_FILE", originId: file.id, originVersion, sha256,
+  } }, select: { id: true, projectId: true, scopeKey: true } });
+  if (existing) {
+    if (existing.projectId !== projectId || existing.scopeKey !== scopeKey) throw new IntakeRunNotFoundError();
+    return existing.id;
+  }
+  const revision = await db.aiSourceRevision.create({ data: {
+    projectId, scopeKey, originKind: "PROJECT_FILE", originId: file.id, originVersion, sha256,
+    filename: file.name, mimeType: file.mimeType, byteLength: file.size,
+    authorityStatus: "IMMUTABLE_SNAPSHOT", snapshotBytes: file.data, createdById: actorId,
+  }, select: { id: true } });
+  return revision.id;
+}
+
 function parseCommand(raw: unknown) {
   const parsed = IntakeRunCommandSchema.safeParse(raw);
   if (!parsed.success) {
