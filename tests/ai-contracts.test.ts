@@ -42,7 +42,7 @@ function successResult(): GenerationResult {
 }
 
 test("synthetic fixture manifest preserves immutable hashes, scope and citation identity", () => {
-  assert.equal(manifest.version, "15-12-v1");
+  assert.equal(manifest.version, "15-19-v2");
   assert.equal(manifest.fixtures.length, 40);
   const kinds = new Set(manifest.fixtures.map((fixture) => fixture.kind));
   for (const kind of [

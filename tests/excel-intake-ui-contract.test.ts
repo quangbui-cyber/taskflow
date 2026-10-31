@@ -39,13 +39,13 @@ test("shared preview state stages source changes and isolates every revision", (
   assert.deepEqual(state.staleProjection, projectionB);
 });
 
-test("Excel intake dialog exposes both sources, exact issue focus and Foundation primitives", async () => {
+test("redesigned intake dialog exposes only two business sources and durable review primitives", async () => {
   const source = await readFile(path.join(process.cwd(), "components/ExcelIntakeDialog.tsx"), "utf8");
-  for (const label of ["Dán bảng", "Tải XLSX", "Sheet", "Vùng dữ liệu", "Lỗi cần sửa", "Cảnh báo", "Sheet · dòng · ô", "Tạo nháp Báo giá &amp; IC"]) assert.ok(source.includes(label), label);
-  for (const primitive of ["Dialog", "Field", "Alert", "Table", "Button"]) assert.match(source, new RegExp(`\\b${primitive}\\b`));
-  assert.match(source, /excel-intake-row-/);
-  assert.match(source, /aria-live/);
-  assert.match(source, /disabled=[\s\S]*blocking|blocking[\s\S]*disabled/);
+  for (const label of ["Dán dữ liệu", "Tải file Excel", "Đọc và sắp xếp dữ liệu", "Tiếp tục kết quả này", "Phân tích lại"]) assert.ok(source.includes(label), label);
+  for (const primitive of ["Dialog", "Select", "Textarea", "Alert", "Panel", "Button"]) assert.match(source, new RegExp(`\\b${primitive}\\b`));
+  assert.match(source, /AiIntakeRunCard/);
+  assert.match(source, /AiIntakeReview/);
+  assert.doesNotMatch(source, /reviewedMapping|decimalResolutions|safe-copy|AiExcelMappingReview/);
 });
 
 test("duplicate fields and decimal conflicts target their exact owning controls", () => {
@@ -86,15 +86,15 @@ test("reducer preserves raw cells and corrections across stale or failed respons
   assert.match(source, /Dữ liệu và các ô đã sửa vẫn được giữ/);
 });
 
-test("intake dialog cancels exact authority before installing source and offers Stay", async () => {
+test("redesigned intake closes without cancellation and requires an explicit durable cancel action", async () => {
   const source = await readFile(path.join(process.cwd(), "components/ExcelIntakeDialog.tsx"), "utf8");
-  const reducer = await readFile(path.join(process.cwd(), "lib/costflow/excelPreviewState.ts"), "utf8");
-  assert.match(source, /reduceExcelPreviewState/);
-  assert.match(source, /method:\s*"DELETE"/);
-  assert.match(source, /Tiếp tục và bỏ lựa chọn/);
-  assert.match(source, /Ở lại/);
-  assert.match(source, /Không còn áp dụng/);
-  assert.match(`${source}\n${reducer}`, /Đã bỏ kết quả của nguồn cũ/);
+  const card = await readFile(path.join(process.cwd(), "components/ai/intake/AiIntakeRunCard.tsx"), "utf8");
+  assert.match(source, /onClose=\{\(\) => setOpen\(false\)\}/);
+  assert.doesNotMatch(source, /onClose=\{[^}]*cancel/i);
+  assert.match(card, /method:\s*"POST"/);
+  assert.match(card, /\/cancel/);
+  assert.match(card, /Dừng yêu cầu/);
+  assert.match(card, /canCancel/);
 });
 
 test("quotation panel opens the creator-only intake dialog and customer view remains private", async () => {
