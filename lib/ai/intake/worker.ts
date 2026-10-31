@@ -4,7 +4,11 @@ import { randomUUID } from "node:crypto";
 import { Prisma, type PrismaClient } from "@prisma/client";
 
 import { extractIntakeSource } from "./extractorClient";
-import { runIntakeCandidatePipeline, type IntakeCandidatePipelineOptions } from "./candidatePipeline";
+import {
+  runIntakeCandidatePipeline,
+  type IntakeCandidatePipelineOptions,
+  type IntakeCandidateProvider,
+} from "./candidatePipeline";
 import { IntakeSourceSnapshotSchema, type IntakeSourceSnapshot } from "./contracts";
 import { publishIntakeResult } from "./runService";
 import { prisma } from "@/lib/prisma";
@@ -82,6 +86,7 @@ export async function processIntakeJobs(options: {
     snapshot: IntakeSourceSnapshot,
     options: Pick<IntakeCandidatePipelineOptions, "targetKind">,
   ) => ReturnType<typeof runIntakeCandidatePipeline>;
+  provider?: IntakeCandidateProvider;
 } = {}) {
   const db = options.db ?? prisma;
   const jobs = await claimIntakeJobs(db, { owner: options.owner, now: options.now, batchSize: 5 });
@@ -114,7 +119,10 @@ export async function processIntakeJobs(options: {
       });
       const targetKind = payload.targetKind as IntakeCandidatePipelineOptions["targetKind"];
       const processCandidate = options.candidateProcessor ?? runIntakeCandidatePipeline;
-      const result = await processCandidate(snapshot, { targetKind });
+      const result = await processCandidate(snapshot, {
+        targetKind,
+        ...(options.provider ? { provider: options.provider } : {}),
+      });
       await publishIntakeResult(job.runId, job.scopeKey, job.owner, {
         stage: result.stage,
         snapshot,

@@ -25,11 +25,11 @@ import {
 } from "./providerPayload";
 
 type TargetKind = IntakeCandidate["targetKind"];
-type Provider = (payload: IntakeProviderPayload, repair: boolean) => Promise<unknown>;
+export type IntakeCandidateProvider = (payload: IntakeProviderPayload, repair: boolean) => Promise<unknown>;
 
 export type IntakeCandidatePipelineOptions = {
   targetKind: TargetKind;
-  provider?: Provider;
+  provider?: IntakeCandidateProvider;
   deterministicInput?: ExcelIntakeInput;
   abort?: AbortSignal;
 };
@@ -158,7 +158,7 @@ async function callProvider(
   snapshot: IntakeSourceSnapshot,
   chunk: IntakeProviderChunk,
   targetKind: TargetKind,
-  provider: Provider,
+  provider: IntakeCandidateProvider,
 ) {
   const payload = buildIntakeProviderPayload(snapshot, chunk, targetKind);
   try {
