@@ -37,3 +37,29 @@ test("spreadsheet retrieval excludes cached formula values", async () => {
   assert.deepEqual(spans.map((span) => span.cellRange), ["A1"]);
   assert.equal(JSON.stringify(spans).includes("999"), false);
 });
+
+test("spreadsheet retrieval excludes hidden sheets, rows, and columns", async () => {
+  const workbook = new ExcelJS.Workbook();
+  const sheet = workbook.addWorksheet("Visible");
+  sheet.getCell("A1").value = "Visible source";
+  sheet.getCell("A2").value = "HIDDEN_ROW_CANARY";
+  sheet.getRow(2).hidden = true;
+  sheet.getCell("B1").value = "HIDDEN_COLUMN_CANARY";
+  sheet.getColumn(2).hidden = true;
+  const hidden = workbook.addWorksheet("Hidden");
+  hidden.state = "hidden";
+  hidden.getCell("A1").value = "HIDDEN_SHEET_CANARY";
+  const veryHidden = workbook.addWorksheet("VeryHidden");
+  veryHidden.state = "veryHidden";
+  veryHidden.getCell("A1").value = "VERY_HIDDEN_SHEET_CANARY";
+  const bytes = new Uint8Array(await workbook.xlsx.writeBuffer());
+  const spans = await extractKnowledgeSpans(bytes,
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+  assert.deepEqual(spans, [{
+    text: "Visible source",
+    spanKind: "CELL",
+    sheetName: "Visible",
+    cellRange: "A1",
+  }]);
+  assert.doesNotMatch(JSON.stringify(spans), /HIDDEN_.*CANARY/);
+});

@@ -56,7 +56,11 @@ export async function extractKnowledgeSpans(bytes: Uint8Array, mimeType: string)
     await workbook.xlsx.load(copy.buffer.slice(copy.byteOffset, copy.byteOffset + copy.byteLength) as ArrayBuffer);
     const spans: ExtractedKnowledgeSpan[] = [];
     for (const sheet of workbook.worksheets.slice(0, 20)) {
-      sheet.eachRow((row) => row.eachCell((cell) => {
+      if (sheet.state !== "visible") continue;
+      sheet.eachRow((row) => {
+        if (row.hidden) return;
+        row.eachCell((cell) => {
+        if (sheet.getColumn(cell.col).hidden) return;
         // Cached formula output is an observation, never an authoritative source value.
         if (cell.type === ExcelJS.ValueType.Formula) return;
         const value = cell.text.trim();
@@ -64,7 +68,8 @@ export async function extractKnowledgeSpans(bytes: Uint8Array, mimeType: string)
           if (spans.length >= 2000) throw new Error("Too many source cells for knowledge ingestion.");
           spans.push({ text: value, spanKind: "CELL", sheetName: sheet.name, cellRange: cell.address });
         }
-      }));
+        });
+      });
     }
     return spans;
   }
