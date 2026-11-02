@@ -300,15 +300,51 @@ function applicationResult(receipt: { id: string; targetVersionAfter: string }, 
   return { receiptId: receipt.id, draftVersion: Number(receipt.targetVersionAfter), idempotent };
 }
 
+function replayFingerprint(input: {
+  actorId: string;
+  runId: string;
+  draftId: string;
+  operation: "APPLY" | "RESTORE";
+  command: ApplyCommand | RestoreCommand;
+}) {
+  return intakeHash(input);
+}
+
+function assertReplayIdentity(
+  receipt: {
+    runId: string;
+    targetId: string;
+    actorId: string;
+    operation: string | null;
+    commandHash: string | null;
+    sourceReceiptId: string | null;
+  },
+  expected: {
+    runId: string;
+    draftId: string;
+    actorId: string;
+    operation: "APPLY" | "RESTORE";
+    commandHash: string;
+    sourceReceiptId: string | null;
+  },
+) {
+  if (receipt.runId !== expected.runId || receipt.targetId !== expected.draftId ||
+      receipt.actorId !== expected.actorId || receipt.operation !== expected.operation ||
+      receipt.commandHash !== expected.commandHash || receipt.sourceReceiptId !== expected.sourceReceiptId) {
+    throw new IntakeMergeInputError("Idempotency key belongs to another application.");
+  }
+}
+
 export async function applyIntakeMerge(actorId: string, projectId: string, runId: string, draftId: string, rawCommand: unknown, db: IntakeDb = prisma) {
   const parsed = ApplyCommandSchema.safeParse(rawCommand);
   if (!parsed.success) throw new IntakeMergeInputError(parsed.error.issues[0]?.message ?? "Invalid merge request.");
   const command = parsed.data;
+  const commandHash = replayFingerprint({ actorId, runId, draftId, operation: "APPLY", command });
   return db.$transaction(async (tx) => {
     const run = await loadAuthorizedRun(tx, actorId, projectId, runId, false);
     const previous = await tx.aiApplicationReceipt.findUnique({ where: { scopeKey_idempotencyKey: { scopeKey: run.scopeKey, idempotencyKey: command.idempotencyKey } } });
     if (previous) {
-      if (previous.runId !== runId || previous.targetId !== draftId || previous.actorId !== actorId) throw new IntakeMergeInputError("Idempotency key belongs to another application.");
+      assertReplayIdentity(previous, { runId, draftId, actorId, operation: "APPLY", commandHash, sourceReceiptId: null });
       return applicationResult(previous, true);
     }
     if (run.payload.stage !== "READY_FOR_REVIEW" || run.payload.redactedAt || !run.payload.candidate) throw new IntakeMergeInputError("Review is not ready to apply.");
@@ -348,6 +384,7 @@ export async function applyIntakeMerge(actorId: string, projectId: string, runId
       runId, scopeKey: run.scopeKey, targetKind: candidate.targetKind, targetId: draftId,
       targetVersionBefore: String(before.version), targetVersionAfter: String(next.version), beforeHash, afterHash,
       fieldDecisions: json({ kind: "APPLY", mergeDecision: command, targetBefore: before, targetAfter: next, materialDiff, authorityReceiptId: authorityReceipt.id }),
+      operation: "APPLY", commandHash, sourceReceiptId: null,
       actorId, idempotencyKey: command.idempotencyKey,
     } });
     await consumeExcelIntakePreviewSession(tx, { sessionId: preview.id, receiptId: authorityReceipt.id, resultKind: "PAIRED_DRAFT", resultId: draftId });
@@ -372,10 +409,16 @@ export async function restoreIntakeMerge(actorId: string, projectId: string, run
   const parsed = RestoreCommandSchema.safeParse(rawCommand);
   if (!parsed.success) throw new IntakeMergeInputError(parsed.error.issues[0]?.message ?? "Invalid restore request.");
   const command = parsed.data;
+  const commandHash = replayFingerprint({ actorId, runId, draftId, operation: "RESTORE", command });
   return db.$transaction(async (tx) => {
     const run = await loadAuthorizedRun(tx, actorId, projectId, runId, false);
     const replay = await tx.aiApplicationReceipt.findUnique({ where: { scopeKey_idempotencyKey: { scopeKey: run.scopeKey, idempotencyKey: command.idempotencyKey } } });
-    if (replay) return applicationResult(replay, true);
+    if (replay) {
+      assertReplayIdentity(replay, {
+        runId, draftId, actorId, operation: "RESTORE", commandHash, sourceReceiptId: command.receiptId,
+      });
+      return applicationResult(replay, true);
+    }
     const sourceReceipt = await tx.aiApplicationReceipt.findFirst({ where: { id: command.receiptId, runId, scopeKey: run.scopeKey, targetId: draftId, actorId } });
     if (!sourceReceipt) throw new IntakeMergeNotFoundError();
     const payload = receiptPayload(sourceReceipt.fieldDecisions);
@@ -411,6 +454,7 @@ export async function restoreIntakeMerge(actorId: string, projectId: string, run
       runId, scopeKey: run.scopeKey, targetKind: "PAIRED", targetId: draftId,
       targetVersionBefore: String(current.version), targetVersionAfter: String(restored.version), beforeHash, afterHash,
       fieldDecisions: json({ kind: "RESTORE", sourceReceiptId: sourceReceipt.id, targetBefore: current, targetAfter: restored, materialDiff, authorityReceiptId: authorityReceipt.id }),
+      operation: "RESTORE", commandHash, sourceReceiptId: sourceReceipt.id,
       actorId, idempotencyKey: command.idempotencyKey,
     } });
     await consumeExcelIntakePreviewSession(tx, { sessionId: preview.id, receiptId: authorityReceipt.id, resultKind: "PAIRED_DRAFT", resultId: draftId });

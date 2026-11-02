@@ -2555,6 +2555,9 @@ model AiApplicationReceipt {
   beforeHash          String
   afterHash           String
   fieldDecisions      Json
+  operation           String?
+  commandHash         String?
+  sourceReceiptId     String?
   actorId             String
   actor               User     @relation("AiApplicationReceiptActor", fields: [actorId], references: [id], onDelete: Restrict)
   idempotencyKey      String
@@ -2562,6 +2565,7 @@ model AiApplicationReceipt {
 
   @@unique([scopeKey, idempotencyKey])
   @@index([runId, targetKind, targetId, createdAt])
+  @@index([sourceReceiptId])
   @@index([actorId, createdAt])
 }
 

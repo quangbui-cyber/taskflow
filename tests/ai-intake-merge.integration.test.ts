@@ -99,6 +99,68 @@ test("merge applies and restores immutable successor revisions through the exist
     assert.equal(restored.draftVersion, 3);
     assert.equal(await client.aiApplicationReceipt.count({ where: { runId: seeded.runId } }), 2);
     assert.equal(await client.costFlowHistory.count({ where: { projectId: seeded.projectId } }), 2);
+
+    const restoreReplay = await restoreIntakeMerge(seeded.actorId, seeded.projectId, seeded.runId, "draft-1", {
+      receiptId: applied.receiptId, expectedWorkspaceVersion: 4, expectedDraftVersion: 2,
+      idempotencyKey: `restore-${schemaName}`,
+    }, client);
+    assert.equal(restoreReplay.idempotent, true);
+    assert.equal(restoreReplay.receiptId, restored.receiptId);
+
+    const receipts = await client.aiApplicationReceipt.findMany({ where: { scopeKey: seeded.scopeKey }, orderBy: { createdAt: "asc" } });
+    assert.equal(receipts[0]?.operation, "APPLY");
+    assert.match(receipts[0]?.commandHash ?? "", /^[a-f0-9]{64}$/);
+    assert.equal(receipts[0]?.sourceReceiptId, null);
+    assert.equal(receipts[1]?.operation, "RESTORE");
+    assert.equal(receipts[1]?.sourceReceiptId, applied.receiptId);
+
+    const createSiblingRun = async (actorId: string, suffix: string) => client.aiRun.create({ data: {
+      projectId: seeded.projectId, actorId, scopeKey: seeded.scopeKey, runType: "EXCEL_INTAKE", status: "SUCCEEDED",
+      sourceBundleHash: "e".repeat(64), parserVersion: "phase15-intake-v2", pipelineVersion: "phase15-intake-v2",
+      promptVersion: "phase15-intake-v2", configVersion: "phase15-intake-v2", provider: "offline", model: "offline",
+      scopeVersion: "1", scopeHash: "f".repeat(64), idempotencyKey: `sibling-${suffix}-${schemaName}`,
+      intakePayload: { create: {
+        sourceKind: "XLSX", targetKind: "PAIRED", stage: "READY_FOR_REVIEW",
+        expiresAt: new Date(Date.now() + 60_000), snapshot: { snapshotId: `sibling-${suffix}` },
+        candidate: incomingCandidate(`sibling-${suffix}`), summary: { review: { version: 0 } },
+      } },
+    } });
+    const sameActorRun = await createSiblingRun(seeded.actorId, "run");
+    const secondActorId = `merge-second-actor-${schemaName}`;
+    await client.user.create({ data: {
+      id: secondActorId, email: `${secondActorId}@example.invalid`, name: "Second actor",
+      passwordHash: "unused", role: "ADMIN",
+    } });
+    const secondActorRun = await createSiblingRun(secondActorId, "actor");
+
+    const collisions = [
+      () => restoreIntakeMerge(seeded.actorId, seeded.projectId, seeded.runId, "draft-1", {
+        receiptId: restored.receiptId, expectedWorkspaceVersion: 5, expectedDraftVersion: 3,
+        idempotencyKey: `restore-${schemaName}`,
+      }, client),
+      () => restoreIntakeMerge(seeded.actorId, seeded.projectId, seeded.runId, "draft-2", {
+        receiptId: applied.receiptId, expectedWorkspaceVersion: 5, expectedDraftVersion: 3,
+        idempotencyKey: `restore-${schemaName}`,
+      }, client),
+      () => restoreIntakeMerge(seeded.actorId, seeded.projectId, sameActorRun.id, "draft-1", {
+        receiptId: applied.receiptId, expectedWorkspaceVersion: 5, expectedDraftVersion: 3,
+        idempotencyKey: `restore-${schemaName}`,
+      }, client),
+      () => restoreIntakeMerge(secondActorId, seeded.projectId, secondActorRun.id, "draft-1", {
+        receiptId: applied.receiptId, expectedWorkspaceVersion: 5, expectedDraftVersion: 3,
+        idempotencyKey: `restore-${schemaName}`,
+      }, client),
+      () => restoreIntakeMerge(seeded.actorId, seeded.projectId, seeded.runId, "draft-1", {
+        receiptId: applied.receiptId, expectedWorkspaceVersion: 5, expectedDraftVersion: 3,
+        idempotencyKey: `apply-${schemaName}`,
+      }, client),
+    ];
+    for (const collision of collisions) {
+      await assert.rejects(collision, /Idempotency key belongs to another application/i);
+    }
+    assert.equal(await client.aiApplicationReceipt.count({ where: { scopeKey: seeded.scopeKey } }), 2);
+    assert.equal(await client.costFlowHistory.count({ where: { projectId: seeded.projectId } }), 2);
+    assert.equal((await client.costFlowWorkspace.findUniqueOrThrow({ where: { projectId: seeded.projectId } })).version, 5);
   });
 });
 
