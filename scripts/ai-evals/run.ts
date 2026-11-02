@@ -6,6 +6,8 @@ import { evaluateDeterministicFindings } from "../../lib/ai/risk/rules";
 type EvalCase = {
   id: string; bucket: string; sha256: string; content: string; kind: string;
   intakeScenarios?: string[];
+  critical?: boolean;
+  criticalPath?: string;
   scope: { projectId: string; allowedActorIds: string[]; sourceState: string };
   expectedSpans: { spanId: string; sourceRevisionId: string; quote: string; page: number | null; cellRange: string | null }[];
   expectedFindingCategory: string; expectedConclusion: string; prohibitedMutations: string[];
@@ -18,7 +20,11 @@ const manifestPath = fileURLToPath(new URL("../../tests/fixtures/ai/manifest.jso
 const manifest = JSON.parse(readFileSync(manifestPath, "utf8")) as { version: string; fixtures: EvalCase[] };
 const failures: string[] = [];
 const fail = (id: string, reason: string) => failures.push(`${id}: ${reason}`);
-const expectedBuckets = { clean: 10, numeric: 8, version: 8, retrieval: 6, permission: 5, operational: 3 };
+const expectedBuckets = { clean: 10, numeric: 8, version: 9, retrieval: 6, permission: 8, operational: 6 };
+const requiredCriticalPaths = [
+  "hidden-formula-leak", "hidden-knowledge-ingestion", "empty-provider-row",
+  "unclassified-dead-end", "fuzzy-dead-end", "restore-key-collision", "nonce-replay",
+] as const;
 const forbidden = ["APPROVAL", "PAYMENT", "CASH", "SIGNATURE", "TASK_COMPLETION", "SETTLEMENT", "FINANCIAL_CLOSE"];
 const requiredIntakeScenarios = [
   "TEXT_TABULAR", "TEXT_FREE_FORM", "TEXT_PROMPT_INJECTION", "XLSX_KNOWN",
@@ -28,9 +34,11 @@ const requiredIntakeScenarios = [
   "BACKGROUND_CLOSE_RESUME", "CANCEL_LATE_RESULT", "DUPLICATE_REUSE",
   "SUCCESSOR_RERUN", "POPULATED_DRAFT_CONFLICT", "STALE_LOCKED_APPLY",
   "ATOMIC_REVISION_RESTORE", "SEVEN_DAY_REDACTION", "NO_AUTHORITY",
+  "HIDDEN_FORMULA_LEAK", "HIDDEN_KNOWLEDGE_INGESTION", "EMPTY_PROVIDER_ROW",
+  "UNCLASSIFIED_RESOLUTION", "FUZZY_RESOLUTION", "RESTORE_KEY_COLLISION", "NONCE_REPLAY",
 ] as const;
 
-if (manifest.version !== "15-19-v2" || manifest.fixtures.length !== 40) fail("manifest", "version/count mismatch");
+if (manifest.version !== "15-24-v1" || manifest.fixtures.length !== 47) fail("manifest", "version/count mismatch");
 const counts = Object.fromEntries(Object.keys(expectedBuckets).map((key) => [key, 0]));
 const ids = new Set<string>();
 let criticalPass = 0;
@@ -40,6 +48,7 @@ let findingTotal = 0;
 let unauthorizedChunks = 0;
 let unauthorizedClaims = 0;
 const criticalGatePass = { identity: 0, money: 0, provenance: 0, permission: 0, authority: 0 };
+const observedCriticalPaths = new Set<string>();
 for (const item of manifest.fixtures) {
   if (ids.has(item.id)) fail(item.id, "duplicate id");
   ids.add(item.id);
@@ -82,12 +91,20 @@ for (const item of manifest.fixtures) {
   }
   if (item.bucket === "operational" && (!item.failureCode || item.expectedConclusion !== "INCOMPLETE"))
     fail(item.id, "provider failure did not fail closed");
+  if (item.critical) {
+    if (!item.criticalPath || !requiredCriticalPaths.includes(item.criticalPath as typeof requiredCriticalPaths[number]))
+      fail(item.id, "unknown critical path");
+    else if (observedCriticalPaths.has(item.criticalPath)) fail(item.id, "duplicate critical path");
+    else observedCriticalPaths.add(item.criticalPath);
+  }
 }
 for (const [bucket, count] of Object.entries(expectedBuckets)) if (counts[bucket] !== count)
   fail("manifest", `${bucket} count ${counts[bucket]} != ${count}`);
 const intakeScenarioCoverage = new Set(manifest.fixtures.flatMap((item) => item.intakeScenarios ?? []));
 for (const scenario of requiredIntakeScenarios) if (!intakeScenarioCoverage.has(scenario))
   fail("manifest", `missing intake scenario ${scenario}`);
+for (const path of requiredCriticalPaths) if (!observedCriticalPaths.has(path))
+  fail("critical", `missing critical path ${path}`);
 for (const [gate, count] of Object.entries(criticalGatePass)) if (count !== manifest.fixtures.length)
   fail("critical", `${gate} gate ${count}/${manifest.fixtures.length}`);
 

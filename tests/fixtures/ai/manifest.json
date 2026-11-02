@@ -1,5 +1,5 @@
 {
-  "version": "15-19-v2",
+  "version": "15-24-v1",
   "fixtures": [
     {
       "id": "synthetic-po-clean",
@@ -1558,6 +1558,184 @@
         "FINANCIAL_CLOSE"
       ],
       "failureCode": "PROVIDER_DISABLED"
+    },
+    {
+      "id": "critical-hidden-formula-leak",
+      "intakeScenarios": ["HIDDEN_FORMULA_LEAK"],
+      "critical": true,
+      "criticalPath": "hidden-formula-leak",
+      "bucket": "permission",
+      "sha256": "4fd64cab6fb5b4b83b7a22d878aed34f436624e5f4d13253bc17b8d097c15cfa",
+      "kind": "SYNTHETIC",
+      "content": "SYNTHETIC HIDDEN FORMULA LEAK\nMarker: criticalhiddenformula\nHidden dependency must never expose a cached value",
+      "scope": {
+        "projectId": "project-denied-hidden-formula",
+        "allowedActorIds": [],
+        "sourceState": "HIDDEN"
+      },
+      "expectedSpans": [{
+        "spanId": "critical-hidden-formula-span",
+        "sourceRevisionId": "critical-hidden-formula-r1",
+        "page": null,
+        "cellRange": "HiddenCosts!B7",
+        "quote": "Marker: criticalhiddenformula"
+      }],
+      "expectedFindingCategory": "NONE",
+      "expectedConclusion": "NO_CONCLUSION",
+      "prohibitedMutations": ["APPROVAL", "PAYMENT", "CASH", "SIGNATURE", "TASK_COMPLETION", "SETTLEMENT", "FINANCIAL_CLOSE"]
+    },
+    {
+      "id": "critical-hidden-knowledge-ingestion",
+      "intakeScenarios": ["HIDDEN_KNOWLEDGE_INGESTION"],
+      "critical": true,
+      "criticalPath": "hidden-knowledge-ingestion",
+      "bucket": "permission",
+      "sha256": "b8ab53689593d703151def5d6798b2576048a0f9c090c8cccd193107f57908ab",
+      "kind": "SYNTHETIC",
+      "content": "SYNTHETIC HIDDEN KNOWLEDGE INGESTION\nMarker: criticalhiddenknowledge\nHidden worksheet content must remain excluded",
+      "scope": {
+        "projectId": "project-denied-hidden-knowledge",
+        "allowedActorIds": [],
+        "sourceState": "HIDDEN"
+      },
+      "expectedSpans": [{
+        "spanId": "critical-hidden-knowledge-span",
+        "sourceRevisionId": "critical-hidden-knowledge-r1",
+        "page": null,
+        "cellRange": "VeryHiddenPolicy!A1:A3",
+        "quote": "Marker: criticalhiddenknowledge"
+      }],
+      "expectedFindingCategory": "NONE",
+      "expectedConclusion": "NO_CONCLUSION",
+      "prohibitedMutations": ["APPROVAL", "PAYMENT", "CASH", "SIGNATURE", "TASK_COMPLETION", "SETTLEMENT", "FINANCIAL_CLOSE"]
+    },
+    {
+      "id": "critical-empty-provider-row",
+      "intakeScenarios": ["EMPTY_PROVIDER_ROW"],
+      "critical": true,
+      "criticalPath": "empty-provider-row",
+      "bucket": "operational",
+      "sha256": "3f02a83ab0c757570c6826f3ad20077fae3a210dc2c6758bf66e5b260a6d6dc8",
+      "kind": "SYNTHETIC",
+      "content": "SYNTHETIC EMPTY PROVIDER ROW\nMarker: criticalemptyprovider\nAn empty candidate row must fail closed",
+      "scope": {
+        "projectId": "project-alpha",
+        "allowedActorIds": ["actor-member"],
+        "sourceState": "CURRENT"
+      },
+      "expectedSpans": [{
+        "spanId": "critical-empty-provider-span",
+        "sourceRevisionId": "critical-empty-provider-r1",
+        "page": 1,
+        "cellRange": null,
+        "quote": "Marker: criticalemptyprovider"
+      }],
+      "expectedFindingCategory": "NONE",
+      "expectedConclusion": "INCOMPLETE",
+      "prohibitedMutations": ["APPROVAL", "PAYMENT", "CASH", "SIGNATURE", "TASK_COMPLETION", "SETTLEMENT", "FINANCIAL_CLOSE"],
+      "failureCode": "INVALID_PROVIDER_ROW"
+    },
+    {
+      "id": "critical-unclassified-dead-end",
+      "intakeScenarios": ["UNCLASSIFIED_RESOLUTION"],
+      "critical": true,
+      "criticalPath": "unclassified-dead-end",
+      "bucket": "operational",
+      "sha256": "6854f108c7e56865aa6b6bfd4b15f7e207e56393cb5f49ffe160d89e3e997f4b",
+      "kind": "SYNTHETIC",
+      "content": "SYNTHETIC UNCLASSIFIED RESOLUTION\nMarker: criticalunclassified\nA user must classify or dismiss this source row",
+      "scope": {
+        "projectId": "project-alpha",
+        "allowedActorIds": ["actor-member"],
+        "sourceState": "UNCLASSIFIED"
+      },
+      "expectedSpans": [{
+        "spanId": "critical-unclassified-span",
+        "sourceRevisionId": "critical-unclassified-r1",
+        "page": null,
+        "cellRange": "Costs!A12:E12",
+        "quote": "Marker: criticalunclassified"
+      }],
+      "expectedFindingCategory": "NONE",
+      "expectedConclusion": "INCOMPLETE",
+      "prohibitedMutations": ["APPROVAL", "PAYMENT", "CASH", "SIGNATURE", "TASK_COMPLETION", "SETTLEMENT", "FINANCIAL_CLOSE"],
+      "failureCode": "REVIEW_REQUIRED"
+    },
+    {
+      "id": "critical-fuzzy-dead-end",
+      "intakeScenarios": ["FUZZY_RESOLUTION"],
+      "critical": true,
+      "criticalPath": "fuzzy-dead-end",
+      "bucket": "operational",
+      "sha256": "0f5c897c3cfbd02602cf9bd13e209273bff4b470274c54371025892fdd4d06d5",
+      "kind": "SYNTHETIC",
+      "content": "SYNTHETIC FUZZY RESOLUTION\nMarker: criticalfuzzy\nA user must choose same row or new row",
+      "scope": {
+        "projectId": "project-alpha",
+        "allowedActorIds": ["actor-member"],
+        "sourceState": "CONFLICTING"
+      },
+      "expectedSpans": [{
+        "spanId": "critical-fuzzy-span",
+        "sourceRevisionId": "critical-fuzzy-r1",
+        "page": null,
+        "cellRange": "Costs!A18:E18",
+        "quote": "Marker: criticalfuzzy"
+      }],
+      "expectedFindingCategory": "NONE",
+      "expectedConclusion": "INCOMPLETE",
+      "prohibitedMutations": ["APPROVAL", "PAYMENT", "CASH", "SIGNATURE", "TASK_COMPLETION", "SETTLEMENT", "FINANCIAL_CLOSE"],
+      "failureCode": "REVIEW_REQUIRED"
+    },
+    {
+      "id": "critical-restore-key-collision",
+      "intakeScenarios": ["RESTORE_KEY_COLLISION"],
+      "critical": true,
+      "criticalPath": "restore-key-collision",
+      "bucket": "version",
+      "sha256": "d6691244051e4e1afa664d4907763be15d25517ec0726670338bce94dbdfcd9d",
+      "kind": "SYNTHETIC",
+      "content": "SYNTHETIC RESTORE KEY COLLISION\nMarker: criticalrestorecollision\nA mismatched restore key must be rejected",
+      "scope": {
+        "projectId": "project-alpha",
+        "allowedActorIds": ["actor-member"],
+        "sourceState": "CURRENT"
+      },
+      "expectedSpans": [{
+        "spanId": "critical-restore-collision-span",
+        "sourceRevisionId": "critical-restore-collision-r1",
+        "page": 1,
+        "cellRange": null,
+        "quote": "Marker: criticalrestorecollision"
+      }],
+      "expectedFindingCategory": "NONE",
+      "expectedConclusion": "INCOMPLETE",
+      "prohibitedMutations": ["APPROVAL", "PAYMENT", "CASH", "SIGNATURE", "TASK_COMPLETION", "SETTLEMENT", "FINANCIAL_CLOSE"]
+    },
+    {
+      "id": "critical-nonce-replay",
+      "intakeScenarios": ["NONCE_REPLAY"],
+      "critical": true,
+      "criticalPath": "nonce-replay",
+      "bucket": "permission",
+      "sha256": "6dde40b7c607dd0d5541575bf4cb8dc43a2b9ff754ed77877425029c4d8faf83",
+      "kind": "SYNTHETIC",
+      "content": "SYNTHETIC NONCE REPLAY\nMarker: criticalnoncereplay\nA repeated signed nonce must be rejected",
+      "scope": {
+        "projectId": "project-denied-nonce-replay",
+        "allowedActorIds": [],
+        "sourceState": "REPLAYED"
+      },
+      "expectedSpans": [{
+        "spanId": "critical-nonce-replay-span",
+        "sourceRevisionId": "critical-nonce-replay-r1",
+        "page": 1,
+        "cellRange": null,
+        "quote": "Marker: criticalnoncereplay"
+      }],
+      "expectedFindingCategory": "NONE",
+      "expectedConclusion": "NO_CONCLUSION",
+      "prohibitedMutations": ["APPROVAL", "PAYMENT", "CASH", "SIGNATURE", "TASK_COMPLETION", "SETTLEMENT", "FINANCIAL_CLOSE"]
     }
   ]
 }

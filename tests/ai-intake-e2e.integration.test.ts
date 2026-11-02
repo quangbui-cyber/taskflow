@@ -39,16 +39,23 @@ const requiredScenarios = [
   "ATOMIC_REVISION_RESTORE",
   "SEVEN_DAY_REDACTION",
   "NO_AUTHORITY",
+  "HIDDEN_FORMULA_LEAK",
+  "HIDDEN_KNOWLEDGE_INGESTION",
+  "EMPTY_PROVIDER_ROW",
+  "UNCLASSIFIED_RESOLUTION",
+  "FUZZY_RESOLUTION",
+  "RESTORE_KEY_COLLISION",
+  "NONCE_REPLAY",
 ] as const;
 
-test("redesigned 40-case manifest names every critical intake scenario", async () => {
+test("redesigned 47-case manifest names every critical intake scenario", async () => {
   const raw = await readFile(new URL("./fixtures/ai/manifest.json", import.meta.url), "utf8");
   const manifest = JSON.parse(raw) as {
     version: string;
     fixtures: Array<{ intakeScenarios?: string[] }>;
   };
-  assert.equal(manifest.version, "15-19-v2");
-  assert.equal(manifest.fixtures.length, 40);
+  assert.equal(manifest.version, "15-24-v1");
+  assert.equal(manifest.fixtures.length, 47);
   const covered = new Set(manifest.fixtures.flatMap((fixture) => fixture.intakeScenarios ?? []));
   assert.deepEqual(requiredScenarios.filter((scenario) => !covered.has(scenario)), []);
 });
