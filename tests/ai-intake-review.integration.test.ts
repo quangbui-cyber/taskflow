@@ -135,3 +135,79 @@ test("legacy empty-field candidates open as blocked review instead of crashing",
     assert.deepEqual(review.blockers[0]?.locators, [locator]);
   });
 });
+
+test("unclassified blocks can become user rows or audited non-data decisions", async () => {
+  await withPhase15TestSchema("migrate", async ({ client, schemaName }) => {
+    const addBlock = async (suffix: string) => {
+      const seeded = await seedReviewRun(client, `${schemaName}-${suffix}`);
+      const payload = await client.aiIntakePayload.findUniqueOrThrow({
+        where: { runId_scopeKey: { runId: seeded.runId, scopeKey: seeded.scopeKey } },
+      });
+      const candidate = payload.candidate as Record<string, unknown>;
+      candidate.blockers = [];
+      candidate.unclassified = [{
+        unclassifiedId: `block-${suffix}`,
+        reason: "NO_MATCH",
+        locators: [locator],
+        maskedContent: `Nội dung ${suffix}`,
+      }];
+      await client.aiIntakePayload.update({
+        where: { runId_scopeKey: { runId: seeded.runId, scopeKey: seeded.scopeKey } },
+        data: {
+          stage: "NEEDS_INPUT",
+          snapshot: {
+            snapshotId: `snapshot-${suffix}`,
+            chunks: [{ chunkId: "chunk-1", order: 0, primaryLocators: [locator], overlapLocators: [] }],
+          },
+          candidate: candidate as never,
+        },
+      });
+      return seeded;
+    };
+
+    const classifiedSeed = await addBlock("classify");
+    await assert.rejects(() => updateIntakeReview(classifiedSeed.actorId, classifiedSeed.projectId, classifiedSeed.runId, {
+      type: "CLASSIFY_AS_ROW", expectedReviewVersion: 0, unclassifiedId: "unknown",
+      row: { name: "Backdrop mới", level: 1, rowType: "ITEM", fields: { description: "Người dùng nhập" } },
+    }, client), /not part|invalid/i);
+    await assert.rejects(() => updateIntakeReview(classifiedSeed.outsiderId, classifiedSeed.projectId, classifiedSeed.runId, {
+      type: "CLASSIFY_AS_ROW", expectedReviewVersion: 0, unclassifiedId: "block-classify",
+      row: { name: "Backdrop mới", level: 1, rowType: "ITEM", fields: {} },
+    }, client), /not found/i);
+
+    const classified = await updateIntakeReview(classifiedSeed.actorId, classifiedSeed.projectId, classifiedSeed.runId, {
+      type: "CLASSIFY_AS_ROW", expectedReviewVersion: 0, unclassifiedId: "block-classify",
+      row: { name: "Backdrop mới", level: 1, rowType: "ITEM", fields: { description: "Người dùng nhập" } },
+    }, client);
+    assert.equal(classified.canApply, true);
+    assert.equal(classified.unclassified.length, 0);
+    const userRow = classified.rows.find((row) => row.fields.name?.value === "Backdrop mới");
+    assert.equal(userRow?.fields.name?.origin, "USER");
+    assert.deepEqual(userRow?.fields.name?.locators, [locator]);
+    await assert.rejects(() => updateIntakeReview(classifiedSeed.actorId, classifiedSeed.projectId, classifiedSeed.runId, {
+      type: "CLASSIFY_AS_ROW", expectedReviewVersion: 0, unclassifiedId: "block-classify",
+      row: { name: "Stale", level: 1, rowType: "ITEM", fields: {} },
+    }, client), /version|changed|stale/i);
+
+    const dismissedSeed = await addBlock("dismiss");
+    await assert.rejects(() => updateIntakeReview(dismissedSeed.actorId, dismissedSeed.projectId, dismissedSeed.runId, {
+      type: "MARK_NOT_DATA", expectedReviewVersion: 0, unclassifiedId: "block-dismiss", reason: "no",
+    }, client), /too small|invalid|characters/i);
+    const dismissed = await updateIntakeReview(dismissedSeed.actorId, dismissedSeed.projectId, dismissedSeed.runId, {
+      type: "MARK_NOT_DATA", expectedReviewVersion: 0, unclassifiedId: "block-dismiss",
+      reason: "Không phải dòng dữ liệu tài chính.",
+    }, client);
+    assert.equal(dismissed.canApply, true);
+    assert.equal(dismissed.unclassified.length, 0);
+
+    const events = await client.aiReviewEvent.findMany({
+      where: { runId: { in: [classifiedSeed.runId, dismissedSeed.runId] }, targetKind: "AI_INTAKE_UNCLASSIFIED" },
+      orderBy: { createdAt: "asc" },
+    });
+    assert.equal(events.length, 2);
+    assert.deepEqual((events[0]?.beforeValue as { locators: unknown }).locators, [locator]);
+    assert.match(String((events[0]?.beforeValue as { contentHash: string }).contentHash), /^[a-f0-9]{64}$/);
+    assert.equal(events[1]?.action, "MARK_NOT_DATA");
+    assert.equal(await client.aiReviewEvent.count({ where: { runId: classifiedSeed.runId } }), 1);
+  });
+});

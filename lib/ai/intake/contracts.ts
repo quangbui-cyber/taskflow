@@ -186,7 +186,7 @@ export const IntakeUserEditSchema = z.object({
   locators: z.array(IntakeSourceLocatorSchema).min(1),
 }).strict();
 
-export const IntakeReviewCommandSchema = z.object({
+const IntakeReviewEditBatchSchema = z.object({
   expectedReviewVersion: z.number().int().nonnegative(),
   edits: z.array(IntakeUserEditSchema).max(10_000),
   warningDecisions: z.array(z.object({
@@ -196,6 +196,32 @@ export const IntakeReviewCommandSchema = z.object({
   }).strict()).max(10_000),
   targetKind: IntakeTargetKindSchema.optional(),
 }).strict();
+
+const IntakeClassifyAsRowCommandSchema = z.object({
+  type: z.literal("CLASSIFY_AS_ROW"),
+  expectedReviewVersion: z.number().int().nonnegative(),
+  unclassifiedId: z.string().min(1).max(200),
+  row: z.object({
+    name: z.string().min(1).max(2_000),
+    level: z.number().int().min(1).max(3),
+    rowType: z.enum(["GROUP", "ITEM"]),
+    parentCandidateRowId: z.string().min(1).max(200).nullable().optional(),
+    fields: z.record(z.string().min(1).max(200), z.string().max(100_000).nullable()),
+  }).strict(),
+}).strict();
+
+const IntakeMarkNotDataCommandSchema = z.object({
+  type: z.literal("MARK_NOT_DATA"),
+  expectedReviewVersion: z.number().int().nonnegative(),
+  unclassifiedId: z.string().min(1).max(200),
+  reason: z.string().trim().min(5).max(2_000),
+}).strict();
+
+export const IntakeReviewCommandSchema = z.union([
+  IntakeReviewEditBatchSchema,
+  IntakeClassifyAsRowCommandSchema,
+  IntakeMarkNotDataCommandSchema,
+]);
 
 export const IntakeConflictGroupSchema = z.enum(["IDENTITY", "STRUCTURE", "QUANTITY_DAYS", "PRICE", "VAT", "NOTES"]);
 export const IntakeMergeChoiceSchema = z.enum(["KEEP_CURRENT", "USE_INCOMING"]);

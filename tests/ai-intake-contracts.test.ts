@@ -130,6 +130,16 @@ test("review and grouped merge commands cannot carry server authority", () => {
     warningDecisions: [{ warningId: "warning-1", decision: "ACCEPT", reason: "Đã đối chiếu" }],
   }).success, true);
   assert.equal(IntakeReviewCommandSchema.safeParse({ expectedReviewVersion: 3, edits: [], warningDecisions: [], canApply: true }).success, false);
+  assert.equal(IntakeReviewCommandSchema.safeParse({
+    type: "CLASSIFY_AS_ROW", expectedReviewVersion: 3, unclassifiedId: "block-1",
+    row: { name: "Âm thanh", level: 1, rowType: "ITEM", fields: { description: "Người dùng nhập" } },
+  }).success, true);
+  assert.equal(IntakeReviewCommandSchema.safeParse({
+    type: "MARK_NOT_DATA", expectedReviewVersion: 3, unclassifiedId: "block-1", reason: "Không phải dữ liệu",
+  }).success, true);
+  assert.equal(IntakeReviewCommandSchema.safeParse({
+    type: "MARK_NOT_DATA", expectedReviewVersion: 3, unclassifiedId: "block-1", reason: "no",
+  }).success, false);
 
   assert.equal(IntakeMergeDecisionSchema.safeParse({
     expectedDraftVersion: 2,

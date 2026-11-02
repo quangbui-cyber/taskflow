@@ -1,5 +1,6 @@
 import "server-only";
 
+import { createHash } from "node:crypto";
 import { Prisma, type PrismaClient } from "@prisma/client";
 
 import { prisma } from "@/lib/prisma";
@@ -153,6 +154,9 @@ function reviewCandidate(raw: Prisma.JsonValue, snapshot: Prisma.JsonValue | nul
 
 function revalidate(candidate: IntakeCandidate, fallbackLocator?: IntakeCandidate["rows"][number]["fields"][string]["locators"][number] | null) {
   const blockers = candidate.blockers.filter((blocker) => {
+    if (!blocker.candidateRowId && blocker.code === "MISSING_REQUIRED" && blocker.field === "rows") {
+      return candidate.rows.length === 0;
+    }
     if (!blocker.candidateRowId || !blocker.field) return true;
     const row = candidate.rows.find((item) => item.candidateRowId === blocker.candidateRowId);
     const value = row?.fields[blocker.field]?.value ?? null;
@@ -231,6 +235,68 @@ export async function updateIntakeReview(
     const edits = [...state.edits];
     const warningDecisions = [...state.warningDecisions];
     const events: Array<Prisma.AiReviewEventCreateManyInput> = [];
+
+    if ("type" in parsed.data) {
+      const resolutionCommand = parsed.data;
+      const blockIndex = candidate.unclassified.findIndex((item) => item.unclassifiedId === resolutionCommand.unclassifiedId);
+      if (blockIndex < 0) throw new IntakeReviewInputError("Unclassified block is not part of this candidate.");
+      const block = candidate.unclassified[blockIndex]!;
+      const contentHash = createHash("sha256").update(JSON.stringify({
+        locators: block.locators,
+        maskedContent: block.maskedContent,
+      })).digest("hex");
+      if (resolutionCommand.type === "CLASSIFY_AS_ROW") {
+        const parentId = resolutionCommand.row.parentCandidateRowId ?? null;
+        if (parentId && !candidate.rows.some((row) => row.candidateRowId === parentId)) {
+          throw new IntakeReviewInputError("Parent row is not part of this candidate.");
+        }
+        const candidateRowId = `user-${contentHash.slice(0, 24)}-${state.version + 1}`;
+        const values = { ...resolutionCommand.row.fields, name: resolutionCommand.row.name };
+        candidate.rows.push({
+          candidateRowId,
+          parentCandidateRowId: parentId,
+          rowType: resolutionCommand.row.rowType,
+          level: resolutionCommand.row.level,
+          durableIdentity: { lineageId: null, sourceRowId: null, itemCode: null },
+          fields: Object.fromEntries(Object.entries(values).map(([field, value]) => [field, {
+            value,
+            locators: block.locators,
+            confidence: 1,
+            origin: "USER" as const,
+          }])),
+        });
+        events.push({
+          runId, scopeKey: run.scopeKey, targetKind: "AI_INTAKE_UNCLASSIFIED",
+          targetId: block.unclassifiedId, action: "CLASSIFY_AS_ROW",
+          beforeValue: json({ unclassifiedId: block.unclassifiedId, reason: block.reason, locators: block.locators, contentHash }),
+          afterValue: json({ candidateRowId, reviewVersion: state.version + 1 }), actorId,
+          reason: "Người dùng phân loại nội dung thành dòng dữ liệu.",
+        });
+      } else {
+        events.push({
+          runId, scopeKey: run.scopeKey, targetKind: "AI_INTAKE_UNCLASSIFIED",
+          targetId: block.unclassifiedId, action: "MARK_NOT_DATA",
+          beforeValue: json({ unclassifiedId: block.unclassifiedId, reason: block.reason, locators: block.locators, contentHash }),
+          afterValue: json({ disposition: "NOT_DATA", reviewVersion: state.version + 1 }), actorId,
+          reason: resolutionCommand.reason,
+        });
+      }
+      candidate.unclassified.splice(blockIndex, 1);
+      const validated = revalidate(candidate, fallbackLocator);
+      const nextState = { version: state.version + 1, edits, warningDecisions } satisfies ReviewState;
+      const baseSummary = objectValue(run.payload.summary);
+      const changed = await tx.aiIntakePayload.updateMany({
+        where: { runId, scopeKey: run.scopeKey, stage: run.payload.stage, redactedAt: null },
+        data: {
+          candidate: json(validated),
+          summary: json({ ...baseSummary, review: nextState }),
+          stage: validated.blockers.length || validated.unclassified.length ? "NEEDS_INPUT" : "READY_FOR_REVIEW",
+        },
+      });
+      if (changed.count !== 1) throw new IntakeReviewStaleError();
+      await tx.aiReviewEvent.createMany({ data: events });
+      return projectReview(validated, nextState);
+    }
 
     for (const edit of parsed.data.edits) {
       const row = candidate.rows.find((item) => item.candidateRowId === edit.candidateRowId);
