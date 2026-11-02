@@ -51,6 +51,47 @@ class ExtractorTests(unittest.TestCase):
                 outgoing.writestr(entry, data)
         return rewritten.getvalue()
 
+    def hidden_formula_workbook_bytes(self):
+        workbook = Workbook()
+        sheet = workbook.active
+        sheet.title = "Visible"
+        sheet["B2"] = 1
+        sheet["B3"] = 8844221100
+        sheet["B4"] = 3
+        sheet.row_dimensions[3].hidden = True
+        sheet["C2"] = 7711339900
+        sheet.column_dimensions["C"].hidden = True
+        sheet["D2"] = "=SUM(B2:B4)"
+        sheet["E2"] = "=C2"
+        hidden = workbook.create_sheet("Hidden")
+        hidden.sheet_state = "hidden"
+        hidden["A1"] = 6622448800
+        sheet["F2"] = "=Hidden!A1"
+        workbook.create_named_range("SecretRange", hidden, "A1")
+        sheet["G2"] = "=SecretRange"
+        sheet["H2"] = "=INDIRECT(\"B2\")"
+        output = io.BytesIO()
+        workbook.save(output)
+        source = io.BytesIO(output.getvalue())
+        rewritten = io.BytesIO()
+        caches = {
+            "<f>SUM(B2:B4)</f><v></v>": "<f>SUM(B2:B4)</f><v>8844221104</v>",
+            "<f>C2</f><v></v>": "<f>C2</f><v>7711339900</v>",
+            "<f>Hidden!A1</f><v></v>": "<f>Hidden!A1</f><v>6622448800</v>",
+            "<f>SecretRange</f><v></v>": "<f>SecretRange</f><v>6622448800</v>",
+            '<f>INDIRECT("B2")</f><v></v>': '<f>INDIRECT("B2")</f><v>8844221100</v>',
+        }
+        with zipfile.ZipFile(source, "r") as incoming, zipfile.ZipFile(rewritten, "w") as outgoing:
+            for entry in incoming.infolist():
+                data = incoming.read(entry.filename)
+                if entry.filename == "xl/worksheets/sheet1.xml":
+                    xml = data.decode("utf-8")
+                    for before, after in caches.items():
+                        xml = xml.replace(before, after)
+                    data = xml.encode("utf-8")
+                outgoing.writestr(entry, data)
+        return rewritten.getvalue()
+
     def test_xlsx_snapshot_is_complete_masked_and_excludes_hidden_values(self):
         snapshot = extract_xlsx_bytes(self.workbook_bytes(), filename="fixture.xlsx")
         serialized = json.dumps(snapshot, ensure_ascii=False, sort_keys=True)
@@ -91,9 +132,26 @@ class ExtractorTests(unittest.TestCase):
         self.assertEqual(formulas["C1"]["resultKind"], "SAFE_EVALUATED")
         self.assertEqual(formulas["D1"]["resultKind"], "CACHED")
         self.assertEqual(formulas["D1"]["cachedValue"], 2.5)
-        self.assertEqual(formulas["E1"]["resultKind"], "UNSUPPORTED")
+        self.assertEqual(formulas["E1"]["resultKind"], "HIDDEN_DEPENDENCY")
+        self.assertIsNone(formulas["E1"]["cachedValue"])
         self.assertNotIn("private@example.com", json.dumps(snapshot, sort_keys=True))
         self.assertRegex(formulas["F1"]["formula"], r"\[\[PERSONAL_EMAIL:[A-F0-9]{12}\]\]")
+
+    def test_formula_dependencies_must_be_proven_visible(self):
+        snapshot = extract_xlsx_bytes(self.hidden_formula_workbook_bytes())
+        serialized = json.dumps(snapshot, ensure_ascii=False, sort_keys=True)
+        for canary in ("8844221100", "8844221104", "7711339900", "6622448800"):
+            self.assertNotIn(canary, serialized)
+        formulas = {
+            cell["locator"]["cellRange"]: cell["formula"]
+            for cell in snapshot["visibleCells"]
+            if cell["formula"] is not None
+        }
+        for address in ("D2", "E2", "F2", "G2", "H2"):
+            self.assertEqual(formulas[address]["resultKind"], "HIDDEN_DEPENDENCY")
+            self.assertIsNone(formulas[address]["cachedValue"])
+            self.assertIsNone(formulas[address]["evaluatedValue"])
+        self.assertIn("HIDDEN_FORMULA_DEPENDENCY", snapshot["warnings"])
 
     def test_source_limit_returns_typed_failure(self):
         with self.assertRaises(SourceLimitExceeded) as error:

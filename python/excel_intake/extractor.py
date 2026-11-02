@@ -28,6 +28,10 @@ class SourceLimitExceeded(ValueError):
     code = "SOURCE_LIMIT_EXCEEDED"
 
 
+class HiddenDependency(FormulaError):
+    pass
+
+
 def canonical_json(value):
     return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
 
@@ -136,6 +140,12 @@ def extract_xlsx_bytes(source, filename="source.xlsx"):
 
         def resolve(reference, stack):
             def one(address, active):
+                if not re.fullmatch(r"[A-Z]{1,3}[1-9]\d*", address, re.I):
+                    raise HiddenDependency("formula reference cannot be visibility-verified")
+                column_letter = re.match(r"[A-Z]{1,3}", address, re.I).group(0).upper()
+                row_index = int(re.search(r"\d+$", address).group(0))
+                if row_index in hidden_rows or column_letter in hidden_columns:
+                    raise HiddenDependency("formula depends on hidden content")
                 if address in active:
                     raise FormulaError("formula cycle")
                 cell = sheet[address]
@@ -150,9 +160,26 @@ def extract_xlsx_bytes(source, filename="source.xlsx"):
                     return value
                 return Decimal(str(value))
             if isinstance(reference, tuple):
+                if len(reference) != 2 or not all(re.fullmatch(r"[A-Z]{1,3}[1-9]\d*", address, re.I) for address in reference):
+                    raise HiddenDependency("formula range cannot be visibility-verified")
                 min_column, min_row, max_column, max_row = range_boundaries(f"{reference[0]}:{reference[1]}")
                 return [one(f"{get_column_letter(column)}{row}", stack) for row in range(min_row, max_row + 1) for column in range(min_column, max_column + 1)]
             return one(reference, stack)
+
+        def assert_formula_visibility(formula):
+            expression = formula.lstrip("=")
+            if any(marker in expression for marker in ("!", "[", "]", "$", "'")):
+                raise HiddenDependency("formula dependency cannot be visibility-verified")
+            identifiers = re.findall(r"\b[A-Z_][A-Z0-9_]*\b", expression, re.I)
+            for identifier in identifiers:
+                if re.fullmatch(r"[A-Z]{1,3}[1-9]\d*", identifier, re.I):
+                    continue
+                tail = expression[expression.upper().find(identifier.upper()) + len(identifier):]
+                if tail.lstrip().startswith("("):
+                    if identifier.upper() in {"INDIRECT", "OFFSET", "WEBSERVICE", "HYPERLINK"}:
+                        raise HiddenDependency("formula function cannot be visibility-verified")
+                    continue
+                raise HiddenDependency("formula name cannot be visibility-verified")
 
         for row in sheet.iter_rows():
             if row[0].row in hidden_rows:
@@ -172,22 +199,30 @@ def extract_xlsx_bytes(source, filename="source.xlsx"):
                     evaluated = None
                     result_kind = "CACHED" if cached is not None else "UNSUPPORTED"
                     try:
+                        assert_formula_visibility(cell.value)
                         result = evaluate_formula(cell.value, resolve, {cell.coordinate})
                         if isinstance(result, bool):
                             evaluated = "1" if result else "0"
                         else:
                             evaluated = canonical_decimal(result)
                         result_kind = "SAFE_EVALUATED"
+                    except HiddenDependency:
+                        cached = None
+                        evaluated = None
+                        result_kind = "HIDDEN_DEPENDENCY"
+                        warnings.append("HIDDEN_FORMULA_DEPENDENCY")
                     except (FormulaError, ArithmeticError, ValueError):
                         warnings.append("UNSUPPORTED_FORMULA")
                     masked_formula, formula_tokens = mask_value(cell.value, source_hash, locator)
                     masked_cached, cached_tokens = mask_value(cached, source_hash, locator)
+                    masked_evaluated, evaluated_tokens = mask_value(evaluated, source_hash, locator)
                     masked_tokens.extend(formula_tokens)
                     masked_tokens.extend(cached_tokens)
-                    formula = {"formula": masked_formula, "cachedValue": masked_cached, "evaluatedValue": evaluated, "resultKind": result_kind}
+                    masked_tokens.extend(evaluated_tokens)
+                    formula = {"formula": masked_formula, "cachedValue": masked_cached, "evaluatedValue": masked_evaluated, "resultKind": result_kind}
                 masked_raw, tokens = mask_value(raw, source_hash, locator)
                 masked_tokens.extend(tokens)
-                display = str(cached if is_formula and cached is not None else masked_raw)
+                display = str(masked_formula if is_formula and result_kind == "HIDDEN_DEPENDENCY" else cached if is_formula and cached is not None else masked_raw)
                 masked_display, display_tokens = mask_value(display, source_hash, locator)
                 known = {item["token"] for item in masked_tokens}
                 masked_tokens.extend(item for item in display_tokens if item["token"] not in known)
