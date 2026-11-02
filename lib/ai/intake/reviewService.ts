@@ -7,6 +7,7 @@ import {
   CanonicalIntakeDecimalSchema,
   IntakeCandidateSchema,
   IntakeReviewCommandSchema,
+  IntakeSourceLocatorSchema,
   type IntakeCandidate,
   type IntakeReviewCommand,
 } from "./contracts";
@@ -106,7 +107,51 @@ function financialField(field: string) {
   return /(?:^|\.)(?:quantity|days|unitPrice|vatPercent|amount|net|vat|gross)$/i.test(field);
 }
 
-function revalidate(candidate: IntakeCandidate) {
+function firstSnapshotLocator(snapshot: Prisma.JsonValue | null) {
+  const value = objectValue(snapshot);
+  const chunks = Array.isArray(value.chunks) ? value.chunks : [];
+  for (const rawChunk of chunks) {
+    const chunk = rawChunk && typeof rawChunk === "object" && !Array.isArray(rawChunk)
+      ? rawChunk as Record<string, unknown>
+      : {};
+    const locators = Array.isArray(chunk.primaryLocators) ? chunk.primaryLocators : [];
+    for (const locator of locators) {
+      const parsed = IntakeSourceLocatorSchema.safeParse(locator);
+      if (parsed.success) return parsed.data;
+    }
+  }
+  return null;
+}
+
+function reviewCandidate(raw: Prisma.JsonValue, snapshot: Prisma.JsonValue | null): IntakeCandidate {
+  const current = IntakeCandidateSchema.safeParse(raw);
+  if (current.success) return current.data;
+  const fallbackLocator = firstSnapshotLocator(snapshot);
+  if (!fallbackLocator || !raw || typeof raw !== "object" || Array.isArray(raw)) {
+    throw new IntakeReviewInputError("Review candidate has no authorized source locator.");
+  }
+  const candidate = structuredClone(raw) as Record<string, unknown>;
+  if (!Array.isArray(candidate.rows)) throw new IntakeReviewInputError("Review candidate is invalid.");
+  candidate.rows = candidate.rows.map((rawRow) => {
+    if (!rawRow || typeof rawRow !== "object" || Array.isArray(rawRow)) return rawRow;
+    const row = rawRow as Record<string, unknown>;
+    const fields = row.fields && typeof row.fields === "object" && !Array.isArray(row.fields)
+      ? row.fields as Record<string, unknown>
+      : {};
+    if (Object.keys(fields).length > 0) return row;
+    return {
+      ...row,
+      fields: {
+        name: { value: null, locators: [fallbackLocator], confidence: 0, origin: "FALLBACK" },
+      },
+    };
+  });
+  const parsed = IntakeCandidateSchema.safeParse(candidate);
+  if (!parsed.success) throw new IntakeReviewInputError("Review candidate is invalid.");
+  return parsed.data;
+}
+
+function revalidate(candidate: IntakeCandidate, fallbackLocator?: IntakeCandidate["rows"][number]["fields"][string]["locators"][number] | null) {
   const blockers = candidate.blockers.filter((blocker) => {
     if (!blocker.candidateRowId || !blocker.field) return true;
     const row = candidate.rows.find((item) => item.candidateRowId === blocker.candidateRowId);
@@ -126,7 +171,7 @@ function revalidate(candidate: IntakeCandidate) {
         candidateRowId: row.candidateRowId,
         field: "name",
         message: "Tên hạng mục là bắt buộc.",
-        locators: name?.locators ?? Object.values(row.fields)[0]!.locators,
+        locators: name?.locators ?? Object.values(row.fields)[0]?.locators ?? (fallbackLocator ? [fallbackLocator] : []),
       });
     }
   }
@@ -162,7 +207,8 @@ export async function readIntakeReview(
   db: IntakeDb = prisma,
 ) {
   const run = await loadReviewableRun(db, actorId, projectId, runId);
-  const candidate = revalidate(IntakeCandidateSchema.parse(run.payload.candidate));
+  const fallbackLocator = firstSnapshotLocator(run.payload.snapshot);
+  const candidate = revalidate(reviewCandidate(run.payload.candidate, run.payload.snapshot), fallbackLocator);
   return projectReview(candidate, reviewState(run.payload.summary));
 }
 
@@ -179,7 +225,8 @@ export async function updateIntakeReview(
     const run = await loadReviewableRun(tx, actorId, projectId, runId);
     const state = reviewState(run.payload.summary);
     if (state.version !== parsed.data.expectedReviewVersion) throw new IntakeReviewStaleError();
-    const candidate = IntakeCandidateSchema.parse(run.payload.candidate);
+    const fallbackLocator = firstSnapshotLocator(run.payload.snapshot);
+    const candidate = reviewCandidate(run.payload.candidate, run.payload.snapshot);
     const now = new Date().toISOString();
     const edits = [...state.edits];
     const warningDecisions = [...state.warningDecisions];
@@ -214,7 +261,7 @@ export async function updateIntakeReview(
         afterValue: json({ decision: decision.decision, reviewVersion: state.version + 1 }), actorId, reason: decision.reason });
     }
 
-    const validated = revalidate(candidate);
+    const validated = revalidate(candidate, fallbackLocator);
     const nextState = { version: state.version + 1, edits, warningDecisions } satisfies ReviewState;
     const baseSummary = objectValue(run.payload.summary);
     const changed = await tx.aiIntakePayload.updateMany({

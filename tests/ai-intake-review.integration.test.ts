@@ -101,3 +101,37 @@ test("review persists edits and warning decisions while deterministic blockers a
     await assert.rejects(() => readIntakeReview(seeded.actorId, seeded.projectId, seeded.runId, client), /redacted|not available/i);
   });
 });
+
+test("legacy empty-field candidates open as blocked review instead of crashing", async () => {
+  await withPhase15TestSchema("migrate", async ({ client, schemaName }) => {
+    const seeded = await seedReviewRun(client, `${schemaName}-legacy`);
+    await client.aiIntakePayload.update({
+      where: { runId_scopeKey: { runId: seeded.runId, scopeKey: seeded.scopeKey } },
+      data: {
+        snapshot: {
+          snapshotId: `snapshot-${schemaName}`,
+          chunks: [{ chunkId: "chunk-1", order: 0, primaryLocators: [locator], overlapLocators: [] }],
+        },
+        candidate: {
+          version: "phase15-intake-v2",
+          snapshotId: `snapshot-${schemaName}`,
+          targetKind: "PAIRED",
+          rows: [{
+            candidateRowId: "legacy-row",
+            parentCandidateRowId: null,
+            rowType: "ITEM",
+            level: 1,
+            fields: {},
+          }],
+          blockers: [],
+          warnings: [],
+          unclassified: [],
+        },
+      },
+    });
+    const review = await readIntakeReview(seeded.actorId, seeded.projectId, seeded.runId, client);
+    assert.equal(review.canApply, false);
+    assert.equal(review.blockers.some((blocker) => blocker.code === "MISSING_REQUIRED"), true);
+    assert.deepEqual(review.blockers[0]?.locators, [locator]);
+  });
+});
