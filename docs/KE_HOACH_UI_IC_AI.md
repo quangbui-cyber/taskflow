@@ -269,7 +269,7 @@ Trích từ `docs/COSTFLOW_WORKFLOW_ARCHITECTURE.md` — mọi WP phải giữ:
 npm ci
 npx tsc --noEmit
 npx eslint <các file đã sửa>
-npm test                      # unit (tests/*.test.ts)
+npm test                      # unit đã đăng ký (= test:costflow -- --unit)
 npm run test:costflow         # bộ CostFlow
 # Tích hợp DB (chỉ database test riêng):
 COSTFLOW_TEST_DATABASE_URL=postgresql://postgres@127.0.0.1:55439/costflow_test npm run test:costflow -- --integration
