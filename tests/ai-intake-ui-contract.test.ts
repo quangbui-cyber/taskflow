@@ -41,6 +41,14 @@ test("review is exception-first and only server canApply controls the final acti
   assert.doesNotMatch(review, /confirm.*cell|perCell/i);
   assert.match(review, /onCompositionStart/);
   assert.match(review, /onCompositionEnd/);
+  for (const label of ["Tạo dòng", "Không phải dòng dữ liệu", "Người dùng nhập", "Cùng dòng", "Dòng mới"]) {
+    assert.ok(review.includes(label), label);
+  }
+  assert.match(review, /CLASSIFY_AS_ROW/);
+  assert.match(review, /MARK_NOT_DATA/);
+  assert.match(review, /Object\.values\(rowResolutions\)/);
+  assert.doesNotMatch(review, /rowResolutions:\s*\[\]/);
+  assert.doesNotMatch(review, /body:\s*JSON\.stringify\(\{\s*canApply/, "client must not submit canApply");
 });
 
 test("conflicts and history preserve grouped, immutable successor decisions", async () => {

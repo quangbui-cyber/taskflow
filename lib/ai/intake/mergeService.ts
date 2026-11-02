@@ -258,7 +258,11 @@ function mergeRows(candidate: IntakeCandidate, draft: PairedDraft, command: Appl
   const resolutionByCandidate = new Map(command.rowResolutions.map((item) => [item.candidateRowId, item]));
   const prepared = prepare(candidate, draft);
   for (const unresolved of prepared.unresolvedRows) {
-    if (!resolutionByCandidate.has(unresolved.candidateRowId)) throw new IntakeMergeInputError("Unresolved row must be explicitly selected as same or new.");
+    const resolution = resolutionByCandidate.get(unresolved.candidateRowId);
+    if (!resolution) throw new IntakeMergeInputError("Unresolved row must be explicitly selected as same or new.");
+    if (resolution.resolution === "SAME" && resolution.currentRowId !== unresolved.suggestedCurrentRowId) {
+      throw new IntakeMergeInputError("Selected current row does not match the server suggestion.");
+    }
   }
   const next = structuredClone(draft);
   const mappedIds = new Map<string, string>();
