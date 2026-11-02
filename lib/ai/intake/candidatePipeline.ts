@@ -10,6 +10,7 @@ import {
 import { buildIntakeProviderChunks, type IntakeProviderChunk } from "./chunking";
 import {
   INTAKE_SNAPSHOT_VERSION,
+  IntakeCandidateRowSchema,
   IntakeCandidateSchema,
   type IntakeCandidate,
   type IntakeSourceLocator,
@@ -200,8 +201,12 @@ export async function runIntakeCandidatePipeline(
     try {
       if (options.abort?.aborted) throw new Error("CANCELLED");
       const output = await callProvider(snapshot, chunk, options.targetKind, options.provider);
+      const chunkRows = providerRows(output);
+      if (chunkRows.some((row) => !IntakeCandidateRowSchema.safeParse(row).success)) {
+        throw new Error("INVALID_PROVIDER_OUTPUT");
+      }
       warnings.push(...providerWarnings(output, index));
-      if (!deterministic) rows.push(...providerRows(output));
+      if (!deterministic) rows.push(...chunkRows);
     } catch {
       unclassified.push(fallbackForProviderChunk(chunk, "INVALID_PROVIDER_OUTPUT"));
     }
@@ -229,14 +234,17 @@ export async function runIntakeCandidatePipeline(
       canonical = normalizeExcelIntake(candidateToInput(candidate));
       candidate.blockers.push(...normalizedToCandidate(snapshot, options.targetKind, canonical).blockers);
     } catch {
-      const locator = candidate.rows[0] ? Object.values(candidate.rows[0].fields)[0]?.locators[0] : undefined;
-      if (locator) candidate.blockers.push({
+      const locator = candidate.rows[0]
+        ? Object.values(candidate.rows[0].fields)[0]?.locators[0]
+        : undefined;
+      const authorizedLocator = locator ?? chunks.flatMap((chunk) => chunk.primary)[0]?.locator;
+      if (authorizedLocator) candidate.blockers.push({
         blockerId: "candidate-normalization",
         code: "INVALID_TYPE",
         candidateRowId: candidate.rows[0]?.candidateRowId ?? null,
         field: null,
         message: "Dữ liệu cần được chỉnh sửa trước khi kiểm tra tài chính.",
-        locators: [locator],
+        locators: [authorizedLocator],
       });
     }
   }

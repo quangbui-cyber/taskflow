@@ -188,6 +188,30 @@ test("keeps valid partial chunks and makes one bounded repair attempt", async ()
   assert.equal(result.stage, "NEEDS_INPUT");
 });
 
+test("malformed provider rows fail the whole chunk into locator-backed fallback", async () => {
+  const result = await runIntakeCandidatePipeline(threeChunkTextSnapshot(), {
+    targetKind: "QUOTATION",
+    provider: async (payload) => ({
+      targetKind: "QUOTATION",
+      rows: [{
+        candidateRowId: payload.chunkId,
+        parentCandidateRowId: null,
+        rowType: "ITEM",
+        level: 1,
+        fields: payload.chunkId === "chunk-1"
+          ? {}
+          : { name: { value: "Malformed", locators: [], confidence: 0.5 } },
+      }],
+      warnings: [],
+    }),
+  });
+  assert.equal(result.stage, "NEEDS_INPUT");
+  assert.equal(result.candidate.rows.length, 0);
+  assert.equal(result.candidate.unclassified.length, 3);
+  assert.equal(result.candidate.unclassified.every((item) => item.reason === "INVALID_PROVIDER_OUTPUT"), true);
+  assert.equal(result.candidate.blockers.every((item) => item.locators.length > 0), true);
+});
+
 test("provider-disabled fallback preserves every source locator as editable input", async () => {
   const snapshot = threeChunkTextSnapshot();
   const result = await runIntakeCandidatePipeline(snapshot, {

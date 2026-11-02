@@ -13,7 +13,7 @@ export type IntakeProviderSourceEntry = {
     formula: string;
     cachedValue: string | number | boolean | null;
     evaluatedValue: string | null;
-    resultKind: "CACHED" | "SAFE_EVALUATED" | "UNSUPPORTED";
+    resultKind: "CACHED" | "SAFE_EVALUATED" | "UNSUPPORTED" | "HIDDEN_DEPENDENCY";
   };
 };
 

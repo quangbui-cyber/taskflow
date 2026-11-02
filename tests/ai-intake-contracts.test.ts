@@ -117,6 +117,10 @@ test("candidate financial primitives require canonical decimal strings and sourc
     ...candidate,
     rows: [{ ...candidate.rows[0], fields: { ...candidate.rows[0].fields, unitPrice: { value: "1500000", locators: [], confidence: 0.9 } } }],
   }).success, false);
+  assert.equal(IntakeCandidateSchema.safeParse({
+    ...candidate,
+    rows: [{ ...candidate.rows[0], fields: {} }],
+  }).success, false);
 });
 
 test("review and grouped merge commands cannot carry server authority", () => {

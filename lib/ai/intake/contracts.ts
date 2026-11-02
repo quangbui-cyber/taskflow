@@ -37,7 +37,7 @@ export const IntakeFormulaObservationSchema = z.object({
   formula: z.string().min(1).max(10_000),
   cachedValue: z.union([z.string(), z.number(), z.boolean(), z.null()]),
   evaluatedValue: CanonicalIntakeDecimalSchema.nullable(),
-  resultKind: z.enum(["CACHED", "SAFE_EVALUATED", "UNSUPPORTED"]),
+  resultKind: z.enum(["CACHED", "SAFE_EVALUATED", "UNSUPPORTED", "HIDDEN_DEPENDENCY"]),
 }).strict();
 
 export const IntakeVisibleCellSchema = z.object({
@@ -98,6 +98,7 @@ export const IntakeSourceSnapshotSchema = z.object({
   chunks: z.array(IntakeChunkSchema).min(1).max(10_000),
   warnings: z.array(z.enum([
     "HIDDEN_CONTENT_EXCLUDED",
+    "HIDDEN_FORMULA_DEPENDENCY",
     "PROMPT_INJECTION_SUSPECTED",
     "UNSUPPORTED_FORMULA",
   ])).max(10_000),
@@ -130,7 +131,8 @@ export const IntakeCandidateRowSchema = z.object({
     sourceRowId: z.string().min(1).nullable(),
     itemCode: z.string().min(1).nullable(),
   }).strict().optional(),
-  fields: z.record(z.string().min(1).max(200), IntakeCandidateFieldSchema),
+  fields: z.record(z.string().min(1).max(200), IntakeCandidateFieldSchema)
+    .refine((fields) => Object.keys(fields).length > 0, "Candidate rows require at least one source field"),
 }).strict().superRefine((row, context) => {
   for (const [field, candidate] of Object.entries(row.fields)) {
     if (FINANCIAL_FIELD_PATTERN.test(field) && candidate.value !== null) {
