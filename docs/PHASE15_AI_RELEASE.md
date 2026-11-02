@@ -1,15 +1,15 @@
 # Phase 15 AI release evidence
 
-Updated: 2026-10-31. This record separates technical verification from human UI, extractor/provider deployment, company, pilot and production acceptance. It does not authorize deployment or processing company records with a provider.
+Updated: 2026-11-02. This record separates technical verification from human UI, extractor/provider deployment, company, pilot and production acceptance. It does not authorize deployment or processing company records with a provider.
 
 ## Redesigned two-source intake release matrix (Plan 15-19)
 
 | Axis | Status | Evidence or remaining decision |
 | --- | --- | --- |
-| Python extractor unit/container contract | PASS, local contract only | `python/excel_intake/test_*.py`, `tests/ai-intake-extractor.test.ts` and the non-root `python/excel_intake/Dockerfile` prove masking, hidden-value exclusion, signed transport and healthcheck behavior. No container image or live service was deployed. |
+| Python extractor unit/container contract | PASS, local contract only | `python/excel_intake/test_*.py`, `tests/ai-intake-extractor.test.ts` and the non-root `python/excel_intake/Dockerfile` prove masking, hidden-value exclusion, signed transport, durable nonce replay rejection and healthcheck behavior. File-backed SQLite mode survives restart and is pinned to one Uvicorn worker; multi-instance deployment requires `redis:<url>` mode using atomic `SET NX EX`. Missing or unknown `EXCEL_INTAKE_REPLAY_STORE` fails startup. No container image, replay store or live service was deployed. |
 | TaskFlow local integration | PASS, isolated | `npm run test:costflow -- --unit`: 292/292. `npm run test:costflow -- --integration`: 354 pass, 0 fail, 2 intentional skips. Phase 15 database suites created and removed only disposable `phase15_*` schemas in pinned local `costflow_test`. |
 | Human 1440/390/keyboard/IME | PENDING (`human_needed`) | Plan 15-18 automated UI contracts passed, but the user explicitly skipped the redesigned 1440px/390px, keyboard-only and physical Vietnamese IME checkpoint. `15-18-CHECKPOINT.md` remains the required evidence set; this is not accepted by inference. |
-| Live extractor deployment | NOT_READY | No secured `EXCEL_INTAKE_EXTRACTOR_URL`, deployed container identity, live healthcheck, HMAC secret rotation or production network verification was observed. |
+| Live extractor deployment | NOT_READY | No secured `EXCEL_INTAKE_EXTRACTOR_URL`, deployed container identity, provisioned `EXCEL_INTAKE_REPLAY_STORE`, live healthcheck, HMAC secret rotation or production network verification was observed. A single-instance deployment may use an exclusive persistent `file:<path>` store; any multi-instance deployment must provision shared `redis:<url>`/`rediss:<url>` mode. |
 | Provider/privacy approval | NOT_READY | Provider controls and synthetic evidence exist, but company approval for real data categories, masking, retention and provider processing remains absent. `AI_ENABLED` stays fail-closed by default. |
 | Production cron/worker configuration | NOT_READY | Local authenticated cron/lease tests pass; no production `CRON_SECRET`, schedule execution, worker lease observation, retry alerting or retention job evidence was verified. |
 | Named pilot | NOT_READY | No named pilot users, Project, owner, acceptance roles or signed pilot result is recorded. |

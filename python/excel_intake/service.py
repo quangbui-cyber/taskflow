@@ -2,7 +2,11 @@ import hashlib
 import hmac
 import json
 import os
+import sqlite3
 import time
+from contextlib import asynccontextmanager
+from pathlib import Path
+from typing import Protocol
 
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
@@ -13,21 +17,90 @@ from extractor import SourceLimitExceeded, canonical_json, extract_text, extract
 SIGNING_SECRET = os.environ.get("EXCEL_INTAKE_EXTRACTOR_SECRET", "")
 SIGNATURE_WINDOW_SECONDS = 300
 MAX_HTTP_BODY_BYTES = 6 * 1024 * 1024
-NONCES = {}
-app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+
+
+class ReplayStore(Protocol):
+    def claim(self, nonce: str, now: int, ttl_seconds: int) -> bool: ...
+    def close(self) -> None: ...
+
+
+class FileReplayStore:
+    def __init__(self, path: str):
+        if not path:
+            raise RuntimeError("EXCEL_INTAKE_REPLAY_STORE file path is required")
+        self.path = str(Path(path).resolve())
+        connection = sqlite3.connect(self.path, timeout=10)
+        try:
+            connection.execute("PRAGMA journal_mode=WAL")
+            connection.execute(
+                "CREATE TABLE IF NOT EXISTS intake_nonce (nonce TEXT PRIMARY KEY, seen_at INTEGER NOT NULL)"
+            )
+            connection.commit()
+        finally:
+            connection.close()
+
+    def claim(self, nonce: str, now: int, ttl_seconds: int) -> bool:
+        connection = sqlite3.connect(self.path, timeout=10, isolation_level=None)
+        try:
+            connection.execute("BEGIN IMMEDIATE")
+            connection.execute("DELETE FROM intake_nonce WHERE seen_at < ?", (now - ttl_seconds,))
+            connection.execute("INSERT INTO intake_nonce (nonce, seen_at) VALUES (?, ?)", (nonce, now))
+            connection.execute("COMMIT")
+            return True
+        except sqlite3.IntegrityError:
+            connection.execute("ROLLBACK")
+            return False
+        finally:
+            connection.close()
+
+    def close(self):
+        return None
+
+
+class RedisReplayStore:
+    def __init__(self, url: str):
+        if not url:
+            raise RuntimeError("EXCEL_INTAKE_REPLAY_STORE redis URL is required")
+        try:
+            import redis
+        except ImportError as error:
+            raise RuntimeError("redis package is required for redis replay store") from error
+        self.client = redis.from_url(url, decode_responses=True)
+
+    def claim(self, nonce: str, now: int, ttl_seconds: int) -> bool:
+        return bool(self.client.set(f"excel-intake:nonce:{nonce}", str(now), nx=True, ex=ttl_seconds))
+
+    def close(self):
+        self.client.close()
+
+
+def build_replay_store(value=None):
+    setting = value if value is not None else os.environ.get("EXCEL_INTAKE_REPLAY_STORE", "")
+    if setting.startswith("file:"):
+        return FileReplayStore(setting.removeprefix("file:"))
+    if setting.startswith("redis:") or setting.startswith("rediss:"):
+        return RedisReplayStore(setting)
+    raise RuntimeError("EXCEL_INTAKE_REPLAY_STORE must use file:<path> or redis:<url>")
+
+
+@asynccontextmanager
+async def lifespan(application):
+    store = build_replay_store()
+    application.state.replay_store = store
+    try:
+        yield
+    finally:
+        store.close()
+
+
+app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
 
 
 def error_response(code, status):
     return JSONResponse({"error": {"code": code}}, status_code=status)
 
 
-def prune_nonces(now):
-    expired = [nonce for nonce, seen_at in NONCES.items() if now - seen_at > SIGNATURE_WINDOW_SECONDS]
-    for nonce in expired:
-        NONCES.pop(nonce, None)
-
-
-def verify_signature(body, headers, now=None):
+def verify_signature(body, headers, now=None, replay_store=None):
     now = int(now or time.time())
     try:
         timestamp = int(headers.get("x-intake-timestamp", ""))
@@ -48,11 +121,10 @@ def verify_signature(body, headers, now=None):
     ).hexdigest()
     if not hmac.compare_digest(signature, expected):
         return "INVALID_SIGNATURE"
-    prune_nonces(now)
-    if nonce in NONCES:
-        return "NONCE_REPLAY"
-    NONCES[nonce] = now
-    return None
+    store = replay_store or getattr(app.state, "replay_store", None)
+    if store is None:
+        raise RuntimeError("Replay store is not initialized")
+    return None if store.claim(nonce, now, SIGNATURE_WINDOW_SECONDS) else "NONCE_REPLAY"
 
 
 def perform_extraction(payload):
