@@ -371,5 +371,7 @@ export async function loadActualCosts(projectId: string, actor: Actor, paymentLe
   const removedLines = removed
     .filter(line => capabilities.account || line.createdById === activeActor.id)
     .map(line => ({ id: line.id, description: line.versions[0]?.description ?? "Khoản thực chi", createdById: line.createdById }));
-  return { lines, removedLines, evidenceVault, comparisons: scopedComparisons, summary, canDecide: capabilities.canDecide, controlCenter, sheet };
+  // Báo sớm khi công ty chưa có DD, thay vì chỉ báo lỗi ở bước gửi Bảng AC.
+  const ddConfigured = (await prisma.workflowRoleGrant.count({ where: { role: "AC_DD", revokedAt: null, user: { isActive: true } } })) > 0;
+  return { lines, removedLines, evidenceVault, comparisons: scopedComparisons, summary, canDecide: capabilities.canDecide, controlCenter, sheet, ddConfigured };
 }

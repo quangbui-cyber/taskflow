@@ -75,10 +75,16 @@ export async function loadPairedFinance(
     selection.requestIds.length
       ? prisma.workflowRequest.findMany({
           where: { id: { in: selection.requestIds }, projectId, module: "COSTFLOW" },
-          select: { id: true, state: true },
+          select: { id: true, state: true, creatorId: true },
         })
       : Promise.resolve([]),
   ]);
+
+  // Tên người lập để worksheet báo rõ ai đang giữ nháp IC, thay vì chỉ báo lỗi khi lưu.
+  const creatorNames = new Map((await prisma.user.findMany({
+    where: { id: { in: [...new Set(requests.map(request => request.creatorId))] } },
+    select: { id: true, name: true },
+  })).map(user => [user.id, user.name]));
 
   return {
     finance: {
@@ -88,7 +94,7 @@ export async function loadPairedFinance(
       fullAccess: true,
       version: workspace?.version ?? 0,
       data: selection.data,
-      requests,
+      requests: requests.map(request => ({ ...request, creatorName: creatorNames.get(request.creatorId) ?? "người khác" })),
       files: files.map(file => ({ ...file, createdAt: file.createdAt.toISOString() })),
       evidence,
     },

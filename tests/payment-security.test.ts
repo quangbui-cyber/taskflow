@@ -47,6 +47,12 @@ test("payment security: public errors redact account-like values and stay bounde
   assert.ok(message.length <= 500);
 });
 
+test("payment security: redaction keeps role names such as Account and Accountant readable", () => {
+  assert.equal(publicPaymentErrorMessage(new Error("Chuỗi duyệt cần Accountant và CEO.")), "Chuỗi duyệt cần Accountant và CEO.");
+  assert.equal(publicPaymentErrorMessage(new Error("Chỉ Account dự án được chốt Bảng AC.")), "Chỉ Account dự án được chốt Bảng AC.");
+  assert.doesNotMatch(publicPaymentErrorMessage(new Error("Account: 0123-4567 sai")), /0123-4567/);
+});
+
 test("payment security: Server Action takes actor from session and never browser role", () => {
   const action = source("app/actions/costflow.ts");
   assert.match(action, /const actor = await requireUser\(\)/);

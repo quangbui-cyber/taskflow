@@ -21,7 +21,9 @@ export type PairedFinance = {
   fullAccess: true;
   version: number;
   data: FinanceData;
-  requests: { id: string; state: string }[];
+  requests: { id: string; state: string; creatorId?: string; creatorName?: string }[];
+  // Trang IC từ báo giá dùng loadFinance đầy đủ, có danh sách người dùng thay cho creatorName.
+  users?: { id: string; name: string }[];
   files: { id: string; name: string; createdAt?: string }[];
   evidence: {
     id: string;

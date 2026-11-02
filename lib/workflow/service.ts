@@ -56,7 +56,10 @@ export async function loadWorkflow(actor: Actor) {
   };
   const visibleActorIds = [...new Set([...templates.flatMap(t => [t.ownerId, t.accountantId, t.ceoId]), ...summaries.flatMap(request => [request.creatorId, ...request.steps.map(step => step.assigneeId)])])];
   const users = await prisma.user.findMany({ where: admin ? { isActive: true } : { id: { in: visibleActorIds } }, select: { id: true, name: true }, orderBy: { name: "asc" } });
-  return { templates, managedTemplates, projects, requests: summaries, views, users, admin };
+  // Chỉ Admin cần biết DD hiện tại để cấu hình; người duyệt AC là cấu hình toàn công ty.
+  const acDdGrant = admin ? await prisma.workflowRoleGrant.findFirst({ where: { role: "AC_DD", revokedAt: null, user: { isActive: true } }, select: { userId: true, user: { select: { name: true } } } }) : null;
+  const acDd = acDdGrant ? { userId: acDdGrant.userId, name: acDdGrant.user.name } : null;
+  return { templates, managedTemplates, projects, requests: summaries, views, users, admin, acDd };
 }
 export async function loadDocument(id: string, actor: Actor) {
   const user = await activeActor(actor);

@@ -14,7 +14,7 @@ import FinancialLifecycleBar from "@/components/costflow/navigation/FinancialLif
 import CostFlowActionBanner from "@/components/costflow/navigation/CostFlowActionBanner";
 import { Button } from "@/components/ui/Button";
 import { Select } from "@/components/ui/Field";
-import { Badge, Panel, Table } from "@/components/ui/Presentation";
+import { Alert, Badge, Panel, Table } from "@/components/ui/Presentation";
 import { ModuleTabs } from "@/components/ui/ModuleUI";
 import { completeIcLines } from "@/lib/costflow/budgetDraft";
 import { workingIcRevision } from "@/lib/costflow/budgetRevisions";
@@ -99,6 +99,7 @@ export type Finance = {
     canDecide: boolean;
     controlCenter: import("@/lib/costflow/actualCostControlCenter").ActualCostControlCenter;
     sheet?: import("@/lib/costflow/actualCostReadModel").ActualCostSheet;
+    ddConfigured?: boolean;
   } | null;
   customerAccounting: CustomerAccountingReadModel;
   customerAcceptanceSnapshots: {
@@ -142,6 +143,60 @@ function resolveTab(t: string | null | undefined): CostFlowTabId | null {
 
 function PersonSelect({ finance, name, label, defaultValue }: { finance: Finance; name: string; label: string; defaultValue?: string }) {
   return <Select name={name} label={label} required defaultValue={defaultValue}><option value="">Chọn người xử lý</option>{finance.users.map(person => <option key={person.id} value={person.id}>{person.name}</option>)}</Select>;
+}
+
+type ReadinessItem = { label: string; ok: boolean; detail: string };
+
+// Chỉ phản ánh các chuỗi duyệt đã có trong máy chủ, không thêm điều kiện mới:
+// hồ sơ IC/chi (Quản lý trực tiếp người lập → Kế toán → CEO), quyết toán
+// (Quản lý trực tiếp của Project Owner → Kế toán → CEO), Bảng AC (DD toàn công ty).
+function approvalReadiness(finance: Finance): ReadinessItem[] {
+  const people = new Map(finance.users.map(person => [person.id, person]));
+  const config = finance.data.config;
+  const owner = finance.project.ownerId ? people.get(finance.project.ownerId) : undefined;
+  const creatorsWithoutManager = finance.project.members
+    .map(member => people.get(member.userId))
+    .filter((person): person is Finance["users"][number] => !!person && ["ACCOUNT", "ADMIN"].includes(person.role) && !person.managerId);
+  return [
+    {
+      label: "Quản lý duyệt hồ sơ IC và hồ sơ chi",
+      ok: creatorsWithoutManager.length === 0,
+      detail: creatorsWithoutManager.length
+        ? `Lấy theo Quản lý trực tiếp của người lập. Chưa có Quản lý trực tiếp: ${creatorsWithoutManager.map(person => person.name).join(", ")}. Hồ sơ do những người này lập chưa gửi duyệt được.`
+        : "Lấy theo Quản lý trực tiếp của người lập.",
+    },
+    { label: "Kế toán", ok: !!config.accountantId, detail: config.accountantId ? people.get(config.accountantId)?.name ?? "Đã phân công" : "Chưa phân công. Hồ sơ IC, hồ sơ chi và quyết toán đều cần bước này." },
+    { label: "CEO", ok: !!config.ceoId, detail: config.ceoId ? people.get(config.ceoId)?.name ?? "Đã phân công" : "Chưa phân công. Hồ sơ IC, hồ sơ chi và quyết toán đều cần bước này." },
+    {
+      label: "Quản lý duyệt quyết toán",
+      ok: !!owner?.managerId,
+      detail: !owner
+        ? "Chưa xác định Project Owner."
+        : owner.managerId
+          ? `Quản lý trực tiếp của Project Owner (${owner.name}): ${people.get(owner.managerId)?.name ?? "đã có"}.`
+          : `Project Owner ${owner.name} chưa có Quản lý trực tiếp, nên chưa tạo được hồ sơ quyết toán.`,
+    },
+    {
+      label: "Người duyệt Bảng AC (DD)",
+      ok: finance.actualCosts?.ddConfigured !== false,
+      detail: finance.actualCosts?.ddConfigured === false ? "Công ty chưa có DD, Bảng AC chưa gửi duyệt được." : "Đã cấu hình cho toàn công ty.",
+    },
+  ];
+}
+
+function ApprovalReadiness({ finance, isAdmin, onlyProblems = false }: { finance: Finance; isAdmin: boolean; onlyProblems?: boolean }) {
+  const items = approvalReadiness(finance);
+  const problems = items.filter(item => !item.ok);
+  if (onlyProblems && !problems.length) return null;
+  return <div className="space-y-3">
+    {problems.length > 0 && <Alert tone="warning" title={`Còn ${problems.length} bước duyệt chưa đủ người`}>
+      Sửa trước khi lập hồ sơ để không bị chặn ở bước gửi.
+      {isAdmin && <span className="mt-2 flex flex-wrap gap-x-4 gap-y-1"><Link className="tf-link" href="/admin?tab=users">Bổ sung Quản lý trực tiếp</Link><Link className="tf-link" href="/workflow?tab=templates">Cấu hình người duyệt AC</Link></span>}
+    </Alert>}
+    <ul className="space-y-2" aria-label="Kiểm tra chuỗi duyệt">
+      {(onlyProblems ? problems : items).map(item => <li key={item.label} className="text-sm"><span className="flex flex-wrap items-center gap-2"><Badge tone={item.ok ? "success" : "warning"}>{item.ok ? "Đủ" : "Thiếu"}</Badge><span className="font-medium">{item.label}</span></span><span className="tf-ui-help mt-1 block">{item.detail}</span></li>)}
+    </ul>
+  </div>;
 }
 
 function SummaryItem({ label, value, hint, accent }: { label: string; value: string; hint: string; accent?: boolean }) {
@@ -287,6 +342,13 @@ export default function CostFlowPanel({ finance, user, projectHeading, initialTa
       />
     </section>
 
+    {canCreate && !finance.data.closed && ["scope", "ic", "approvals"].includes(activeTab) && !finance.users.find(person => person.id === user.id)?.managerId && (
+      <Alert tone="warning" title="Tài khoản của bạn chưa có Quản lý trực tiếp">
+        Bạn vẫn lập và lưu nháp được, nhưng IC và hồ sơ chi do bạn lập chưa gửi duyệt được, vì bước Quản lý lấy theo Quản lý trực tiếp của người lập.
+        {user.role === "ADMIN" && <span className="mt-2 block"><Link className="tf-link" href="/admin?tab=users">Bổ sung Quản lý trực tiếp</Link></span>}
+      </Alert>
+    )}
+
     {finance.fullAccess && (
       <FinancialLifecycleBar
         finance={finance}
@@ -334,7 +396,7 @@ export default function CostFlowPanel({ finance, user, projectHeading, initialTa
       <Panel><div className="tf-section-heading"><div><h2>{finance.data.revisions.length ? "Hồ sơ gần đây" : "Bắt đầu ngân sách dự án"}</h2><p>Theo dõi dự toán, hồ sơ chi và tiền thực tế trong cùng project.</p></div></div>
         {finance.requests.length ? <Table caption="Các hồ sơ cập nhật gần đây" hideCaption className="tf-overview-request-table"><thead><tr><th scope="col">Hồ sơ</th><th scope="col">Loại</th><th scope="col">Trạng thái</th></tr></thead><tbody>{finance.requests.slice(0, 5).map(request => <tr key={request.id}><td><button type="button" className="tf-inbox-row-title text-left" onClick={() => openApproval(request.id)}>{request.title}</button></td><td>{KIND_LABELS[request.kind] ?? request.kind}</td><td><Badge tone={STATE_TONES[request.state] ?? "neutral"}>{STATE_LABELS[request.state] ?? request.state}</Badge></td></tr>)}</tbody></Table> : <div className="py-8"><p className="mb-2 text-lg font-semibold">Project chưa có IC</p><p className="mb-6 max-w-lg text-sm text-[var(--text-secondary)]">Tạo dự toán đầu tiên, chọn nguồn và nhập chi phí theo từng hạng mục.</p>{canCreate && !finance.data.closed && <Link className="tf-button-primary" href={worksheetHref()}><Plus size={16} aria-hidden="true" />Tạo IC đầu tiên</Link>}</div>}
       </Panel>
-      <aside className="tf-summary-card"><h3>Thiết lập project</h3><div className="mt-4 space-y-4">{[["Kế toán", finance.data.config.accountantId], ["CEO", finance.data.config.ceoId], ["Quản lý đóng/mở", finance.data.config.managerId]].map(([label, id]) => <div key={label}><p className="tf-list-meta">{label}</p><p className={`mt-1 text-sm font-medium${!id ? " text-[var(--warning)]" : ""}`}>{users.get(id) ?? "Chưa phân công"}</p></div>)}{user.role === "ADMIN" && <Button variant="secondary" size="sm" onClick={() => setTab("settings")}>Cập nhật phân công<ArrowRight size={14} aria-hidden="true" /></Button>}<div className="border-t border-[var(--border)] pt-4"><Link className="tf-link inline-flex items-center gap-2 text-sm" href={`/projects/${finance.project.id}?tab=files`}><FileText size={15} aria-hidden="true" />Tài liệu project</Link><p className="tf-ui-help">Chứng từ đã lưu được dùng cho hồ sơ chi.</p></div></div></aside>
+      <aside className="tf-summary-card"><h3>Thiết lập project</h3><div className="mt-4 space-y-4"><ApprovalReadiness finance={finance} isAdmin={user.role === "ADMIN"} onlyProblems />{[["Kế toán", finance.data.config.accountantId], ["CEO", finance.data.config.ceoId], ["Quản lý đóng/mở", finance.data.config.managerId]].map(([label, id]) => <div key={label}><p className="tf-list-meta">{label}</p><p className={`mt-1 text-sm font-medium${!id ? " text-[var(--warning)]" : ""}`}>{users.get(id) ?? "Chưa phân công"}</p></div>)}{user.role === "ADMIN" && <Button variant="secondary" size="sm" onClick={() => setTab("settings")}>Cập nhật phân công<ArrowRight size={14} aria-hidden="true" /></Button>}<div className="border-t border-[var(--border)] pt-4"><Link className="tf-link inline-flex items-center gap-2 text-sm" href={`/projects/${finance.project.id}?tab=files`}><FileText size={15} aria-hidden="true" />Tài liệu project</Link><p className="tf-ui-help">Chứng từ đã lưu được dùng cho hồ sơ chi.</p></div></div></aside>
     </div>}
 
     {activeTab === "scope" && (
@@ -391,7 +453,7 @@ export default function CostFlowPanel({ finance, user, projectHeading, initialTa
         )}
       </div>
     )}
-    {activeTab === "settings" && <Panel><h2 className="mb-4 font-semibold">Phân công tài chính</h2><ActionForm finance={finance} command="CONFIGURE" label="Lưu phân công"><PersonSelect finance={finance} label="Kế toán" name="accountantId" defaultValue={finance.data.config.accountantId} /><PersonSelect finance={finance} label="CEO" name="ceoId" defaultValue={finance.data.config.ceoId} /><PersonSelect finance={finance} label="Quản lý phụ trách project (đóng/mở tài chính)" name="managerId" defaultValue={finance.data.config.managerId} /><fieldset className="space-y-2 rounded-lg border border-[var(--border)] p-3"><legend className="px-1 text-sm font-semibold">Operations theo dõi thanh toán NCC</legend><p className="tf-ui-help">Chỉ thành viên đang hoạt động của Project. Phân công này không cấp quyền DD, Kế toán, xác nhận tiền hoặc đóng tài chính.</p>{finance.project.members.map(member => { const person = finance.users.find(item => item.id === member.userId); return person ? <label key={person.id} className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" name="operationUserIds" value={person.id} defaultChecked={(finance.data.config.operationUserIds ?? []).includes(person.id)} /><span>{person.name}</span></label> : null; })}</fieldset><p className="tf-ui-help">Bước Quản lý khi trình IC/hồ sơ chi lấy theo quản lý trực tiếp của người lập.</p></ActionForm></Panel>}
+    {activeTab === "settings" && <Panel><h2 className="mb-4 font-semibold">Phân công tài chính</h2><section className="mb-6" aria-label="Kiểm tra chuỗi duyệt"><h3 className="mb-3 text-sm font-semibold">Kiểm tra chuỗi duyệt</h3><ApprovalReadiness finance={finance} isAdmin={user.role === "ADMIN"} /></section><ActionForm finance={finance} command="CONFIGURE" label="Lưu phân công"><PersonSelect finance={finance} label="Kế toán" name="accountantId" defaultValue={finance.data.config.accountantId} /><PersonSelect finance={finance} label="CEO" name="ceoId" defaultValue={finance.data.config.ceoId} /><PersonSelect finance={finance} label="Quản lý phụ trách project (đóng/mở tài chính)" name="managerId" defaultValue={finance.data.config.managerId} /><fieldset className="space-y-2 rounded-lg border border-[var(--border)] p-3"><legend className="px-1 text-sm font-semibold">Operations theo dõi thanh toán NCC</legend><p className="tf-ui-help">Chỉ thành viên đang hoạt động của Project. Phân công này không cấp quyền DD, Kế toán, xác nhận tiền hoặc đóng tài chính.</p>{finance.project.members.map(member => { const person = finance.users.find(item => item.id === member.userId); return person ? <label key={person.id} className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" name="operationUserIds" value={person.id} defaultChecked={(finance.data.config.operationUserIds ?? []).includes(person.id)} /><span>{person.name}</span></label> : null; })}</fieldset><p className="tf-ui-help">Bước Quản lý khi trình IC/hồ sơ chi lấy theo quản lý trực tiếp của người lập.</p></ActionForm></Panel>}
     {activeTab === "ic" && <InternalCostPanel finance={finance} user={user} canCreate={canCreate && !finance.data.closed} working={working} workingError={workingError} onOpenApproval={openApproval} onOpenAdvance={openAdvance} />}
     {activeTab === "expense" && <ActualCostPanel finance={finance} user={user} canCreate={canCreate} onSelectTab={setTab} />}
     {activeTab === "approvals" && <ApprovalRequestsPanel finance={finance} user={user} canCreate={canCreate} />}

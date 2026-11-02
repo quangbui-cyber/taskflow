@@ -128,7 +128,10 @@ export async function savePairedDraft(store: PairedPersistence, projectId: strin
   const request = requests.find(r => r.id === revision?.requestId);
   const editable = !revision || (request?.state === "DRAFT" && request.creatorId === actorId && !revision.effective);
   if (editable && revision && working && working.id !== revision.id) throw new Error("Tiếp tục revision đang xử lý trước.");
-  if (saveScope === "IC" && !editable) throw new Error("IC đã khóa hoặc không còn ở trạng thái nháp để lưu.");
+  if (saveScope === "IC" && !editable) {
+    if (request?.state === "DRAFT" && request.creatorId !== actorId && !revision?.effective) throw new Error("Bản nháp IC này do người khác lập. Chỉ người lập được lưu và gửi. Liên hệ người lập để hoàn tất.");
+    throw new Error("IC đã khóa hoặc không còn ở trạng thái nháp để lưu.");
+  }
   const globalIds = form.has("globalEvidenceIds") ? JSON.parse(String(form.get("globalEvidenceIds"))) as string[] : previous?.globalEvidenceIds ?? [];
   if (!Array.isArray(globalIds) || globalIds.some(id => typeof id !== "string")) throw new Error("Minh chứng toàn IC không hợp lệ.");
   const parameterConfig = icOnlyPaired

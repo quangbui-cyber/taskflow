@@ -102,10 +102,19 @@ function assertExpectedVersion(record: SettlementLifecycle, expectedVersion: num
   }
 }
 
+const MISSING_STEP_LABELS: Record<(typeof REQUIRED_ROLES)[number], string> = {
+  MANAGER: "Quản lý (lấy theo Quản lý trực tiếp của Project Owner)",
+  ACCOUNTANT: "Kế toán (tab Phân công)",
+  CEO: "CEO (tab Phân công)",
+};
+
 function assertSteps(steps: SettlementApprovalStep[]) {
-  if (steps.length !== REQUIRED_ROLES.length
-    || steps.some((step, index) => step.role !== REQUIRED_ROLES[index] || !step.assigneeId.trim())) {
-    throw new SettlementDomainError("Chuỗi duyệt quyết toán phải là Manager -> Accountant -> CEO và đủ người được phân công.");
+  if (steps.length !== REQUIRED_ROLES.length || steps.some((step, index) => step.role !== REQUIRED_ROLES[index])) {
+    throw new SettlementDomainError("Chuỗi duyệt quyết toán phải gồm Quản lý, Kế toán rồi CEO theo đúng thứ tự.");
+  }
+  const missing = REQUIRED_ROLES.filter((_, index) => !steps[index].assigneeId.trim());
+  if (missing.length) {
+    throw new SettlementDomainError(`Chưa tạo được hồ sơ quyết toán vì thiếu người duyệt: ${missing.map(role => MISSING_STEP_LABELS[role]).join(", ")}.`);
   }
 }
 

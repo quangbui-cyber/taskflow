@@ -72,7 +72,8 @@ export default function PairedQuotationIcEditor({
   embedded = false,
   versionAction,
   targetRevenue,
-  revisionId
+  revisionId,
+  userId
 }: {
   mode?: "quote" | "paired" | "ic";
   finance: PairedFinance;
@@ -83,6 +84,7 @@ export default function PairedQuotationIcEditor({
   versionAction?: ReactNode;
   targetRevenue?: number;
   revisionId?: string;
+  userId?: string;
 }) {
   const router = useRouter();
   const capabilities = WORKSPACE_CAPABILITIES[mode];
@@ -98,7 +100,10 @@ export default function PairedQuotationIcEditor({
                 : finance.data.workingRevisionId))
         );
   const request = finance.requests.find(r => r.id === revision?.requestId);
-  const locked = !!revision && (request?.state !== "DRAFT" || revision.effective);
+  // Máy chủ chỉ cho người lập lưu nháp IC; khóa sẵn phần vốn để không sửa rồi mới bị từ chối khi lưu.
+  const heldByOther = !!revision && request?.state === "DRAFT" && !revision.effective && !!userId && !!request.creatorId && request.creatorId !== userId;
+  const locked = !!revision && (request?.state !== "DRAFT" || revision.effective || heldByOther);
+  const draftHolderName = request?.creatorName ?? finance.users?.find(person => person.id === request?.creatorId)?.name;
   const [rows, setRows] = useState<PairedRow[]>(() =>
     hydratePairedEditorDefaults(normalizePairedRows(initial?.rows ?? pairedFromLegacy(source, revision)))
   );
@@ -655,7 +660,12 @@ export default function PairedQuotationIcEditor({
         </Alert>
       )}
 
-      {locked && (
+      {heldByOther && (
+        <Alert tone="warning" title={`IC-R${revision?.number ?? ""} đang là bản nháp của ${draftHolderName ?? "người khác"} · chỉ đọc phần vốn`}>
+          Chỉ người lập được sửa và gửi bản nháp IC này. Liên hệ {draftHolderName ?? "người lập"} để hoàn tất và gửi duyệt trước khi lập revision tiếp theo.
+        </Alert>
+      )}
+      {locked && !heldByOther && (
         <Alert title="IC đã gửi · chỉ đọc phần vốn">
           Bạn vẫn có thể sửa báo giá. Rút hồ sơ tại tab Trình duyệt hoặc lập revision để sửa IC.
         </Alert>
@@ -666,7 +676,7 @@ export default function PairedQuotationIcEditor({
         </Alert>
       )}
 
-      {locked && revision && (
+      {locked && !heldByOther && revision && (
         <details className="tf-paired-revision">
           <summary>Điều chỉnh IC đã gửi</summary>
           <ActionForm finance={{ ...finance, version }} command="COPY_IC" label="Tạo revision IC điều chỉnh" onSuccess={onClose}>

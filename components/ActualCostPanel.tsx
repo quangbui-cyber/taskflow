@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useActionState, useMemo, useState } from "react";
 import { actualCostAction, type ActualCostActionState } from "@/app/actions/costflow";
 import {
@@ -83,6 +84,16 @@ export default function ActualCostPanel({ finance, user, onSelectTab }: Props) {
 
   return (
     <div className="space-y-6">
+      {actualCosts?.ddConfigured === false && (
+        <Alert tone="warning" title="Chưa có người duyệt Bảng AC (DD)">
+          Vẫn nhập và kiểm tra được các khoản chi, nhưng chưa gửi duyệt Bảng AC được cho tới khi Admin chọn người duyệt.
+          {user.role === "ADMIN" && (
+            <span className="mt-2 block">
+              <Link className="tf-link" href="/workflow?tab=templates">Cấu hình người duyệt AC tại Workflow · Mẫu & phân công</Link>
+            </span>
+          )}
+        </Alert>
+      )}
       {/* 1. TOP HEADER & WORKSPACE HERO */}
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>

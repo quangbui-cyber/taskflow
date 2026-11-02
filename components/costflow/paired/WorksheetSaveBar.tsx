@@ -124,7 +124,7 @@ export default function WorksheetSaveBar({
               </div>
             </div>
           ) : (
-            <Button size="sm" onClick={() => runSave(defaultScope)} loading={pending} loadingLabel="Đang lưu…">
+            <Button size="sm" onClick={() => runSave(defaultScope)} loading={pending} loadingLabel="Đang lưu…" disabled={mode === "ic" && locked} title={mode === "ic" && locked ? "IC đang chỉ đọc, không có gì để lưu ở trang này." : undefined}>
               {workspaceSaveLabel(mode, defaultScope)}
             </Button>
           )}
