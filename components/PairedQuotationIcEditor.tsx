@@ -662,7 +662,7 @@ export default function PairedQuotationIcEditor({
 
       {heldByOther && (
         <Alert tone="warning" title={`IC-R${revision?.number ?? ""} đang là bản nháp của ${draftHolderName ?? "người khác"} · chỉ đọc phần vốn`}>
-          Chỉ người lập được sửa và gửi bản nháp IC này. Liên hệ {draftHolderName ?? "người lập"} để hoàn tất và gửi duyệt trước khi lập revision tiếp theo.
+          Chỉ người lập được sửa, gửi duyệt hoặc hủy bản nháp IC này. Liên hệ {draftHolderName ?? "người lập"} để gửi duyệt, hoặc hủy nháp tại tab Hồ sơ & Trình duyệt nếu không dùng nữa.
         </Alert>
       )}
       {locked && !heldByOther && (

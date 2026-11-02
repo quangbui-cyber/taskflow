@@ -711,6 +711,7 @@ function RequestInspectionModal({
   projectedSteps: { role: string; assigneeId?: string }[];
 }) {
   const [withdrawOpen, setWithdrawOpen] = useState(false);
+  const [discardOpen, setDiscardOpen] = useState(false);
   const [decision, setDecision] = useState("APPROVE");
   const [corrections, setCorrections] = useState([""]);
   const [signPadOpen, setSignPadOpen] = useState(false);
@@ -1499,6 +1500,33 @@ function RequestInspectionModal({
               </Alert>
             )}
           </ActionForm>
+          {request.kind === "IC" && !revision?.effective && (
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border)] pt-3">
+              <span className="text-xs text-[var(--text-secondary)]">
+                Không dùng bản nháp này nữa? Hủy để bạn hoặc người khác lập IC mới cho project.
+              </span>
+              <Button variant="danger" size="sm" onClick={() => setDiscardOpen(true)}>
+                Hủy bản nháp IC
+              </Button>
+              <Dialog
+                open={discardOpen}
+                onClose={() => setDiscardOpen(false)}
+                title={`Hủy bản nháp IC${revision ? `-R${revision.number}` : ""}?`}
+                description="Bản nháp chưa gửi duyệt nên chưa có hiệu lực ngân sách hay tiền. Hồ sơ chuyển sang Đã rút và lịch sử vẫn được giữ. Worksheet nháp liên quan vẫn còn để lập IC mới."
+              >
+                <ActionForm
+                  finance={finance}
+                  command="DISCARD_IC_DRAFT"
+                  requestId={request.id}
+                  label="Hủy bản nháp IC"
+                  danger
+                  onSuccess={() => setDiscardOpen(false)}
+                >
+                  <Textarea name="reason" label="Lý do hủy bản nháp" required />
+                </ActionForm>
+              </Dialog>
+            </div>
+          )}
         </div>
       )}
 

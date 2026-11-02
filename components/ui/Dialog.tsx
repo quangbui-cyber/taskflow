@@ -22,7 +22,12 @@ export function Dialog({ open, onClose, title, description, children, footer, cl
       openerRef.current?.focus();
       openerRef.current = null;
     }
-    return () => { if (dialog.open) dialog.close(); };
+    return () => {
+      const opener = openerRef.current;
+      if (dialog.open) dialog.close();
+      openerRef.current = null;
+      requestAnimationFrame(() => opener?.focus());
+    };
   }, [open]);
 
   return <dialog ref={dialogRef} className={`tf-ui-dialog ${className ?? ""}`.trim()} aria-labelledby={titleId}
@@ -41,7 +46,13 @@ export function Dialog({ open, onClose, title, description, children, footer, cl
         event.preventDefault(); first?.focus();
       }
     }}
-    onCancel={(event) => { event.preventDefault(); onClose(); }}>
+    onCancel={(event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      const openDialogs = Array.from(document.querySelectorAll<HTMLDialogElement>("dialog[open]"));
+      if (openDialogs.at(-1) !== event.currentTarget) return;
+      onClose();
+    }}>
     <div className="tf-ui-dialog-header">
       <h2 id={titleId} className="tf-ui-heading">{title}</h2>
       <Button variant="ghost" size="sm" onClick={onClose} autoFocus>Đóng</Button>

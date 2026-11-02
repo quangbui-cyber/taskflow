@@ -172,6 +172,29 @@ test("scope quotation drafts expose an owner-scoped delete confirmation", () => 
   assert.match(service, /deleteOwnedQuotationDraft\(data, requireValue\(text\(form, "draftId"\), "bản nháp"\), actor\.id\)/);
 });
 
+test("IC drafts expose a creator-only discard confirmation without weakening normal withdrawal", () => {
+  const panel = source("components/ApprovalRequestsPanel.tsx");
+  const editor = source("components/PairedQuotationIcEditor.tsx");
+  const dialog = source("components/ui/Dialog.tsx");
+  const service = source("lib/costflow/service.ts");
+
+  assert.match(panel, /request\.state === "DRAFT" && isCreator/);
+  assert.match(panel, /command="DISCARD_IC_DRAFT"/);
+  assert.match(panel, /Hủy bản nháp IC/);
+  assert.match(panel, /name="reason" label="Lý do hủy bản nháp" required/);
+  assert.match(editor, /hủy nháp tại tab Hồ sơ & Trình duyệt/);
+  assert.match(service, /case "DISCARD_IC_DRAFT"/);
+  assert.match(service, /request\.creatorId !== actor\.id/);
+  assert.match(service, /request\.state !== "DRAFT"/);
+  assert.match(service, /workflowApprovalEvent\.findFirst/);
+  assert.match(service, /revision\.effective/);
+  assert.match(service, /action: "WITHDRAW"/);
+  assert.match(service, /delete draft\.icRevisionId/);
+  assert.match(dialog, /event\.stopPropagation\(\)/);
+  assert.match(dialog, /openDialogs\.at\(-1\) !== event\.currentTarget/);
+  assert.match(dialog, /requestAnimationFrame\(\(\) => opener\?\.focus\(\)\)/);
+});
+
 test("paired UI contract: supplier reference files are optional pending accountant verification", () => {
   const editor = source("components/PairedQuotationIcEditor.tsx");
   assert.match(editor, /File tham chiếu NCC đã có \(không bắt buộc\)/);

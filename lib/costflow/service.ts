@@ -1322,6 +1322,26 @@ export async function executeFinance(projectId: string, expectedVersion: number,
         successMessage = "Đã xóa bản nháp.";
         break;
       }
+      case "DISCARD_IC_DRAFT": {
+        // Đã xác nhận 2026-11-02: người lập được hủy hồ sơ IC nháp chưa từng gửi duyệt.
+        // Không chạm ngân sách hay tiền vì nháp chưa có hiệu lực; lịch sử quyết định vẫn được giữ.
+        needCreator();
+        if (!request || request.kind !== "IC") throw new Error("Không tìm thấy hồ sơ IC nháp.");
+        if (request.creatorId !== actor.id) throw new Error("Chỉ người lập được hủy bản nháp IC này.");
+        if (request.state !== "DRAFT") throw new Error("Chỉ hủy được bản nháp IC chưa gửi duyệt. Hồ sơ đã gửi dùng Rút hồ sơ hoặc lập revision.");
+        const everSubmitted = await tx.workflowApprovalEvent.findFirst({ where: { requestId: request.id, action: { contains: "SUBMIT" } }, select: { id: true } });
+        if (everSubmitted) throw new Error("Bản IC này đã từng gửi duyệt nên không hủy nháp được. Dùng Rút hồ sơ hoặc lập revision.");
+        const revision = data.revisions.find(r => r.requestId === request.id);
+        if (!revision) throw new Error("Không tìm thấy phiên bản IC của hồ sơ nháp.");
+        if (revision?.effective) throw new Error("IC đang hiệu lực không hủy được.");
+        const reason = bounded(text(form, "reason"), "lý do hủy bản nháp IC", 5000);
+        await tx.workflowRequest.update({ where: { id: request.id }, data: { state: "WITHDRAWN", version: { increment: 1 } } });
+        await tx.workflowDecision.create({ data: { requestId: request.id, version: request.version + 1, step: request.currentStep, actorId: actor.id, action: "WITHDRAW", reason: `Hủy nháp chưa gửi: ${reason}` } });
+        // Worksheet nháp đang trỏ tới revision này được tách ra để người lập lập IC mới từ cùng nội dung.
+        for (const draft of data.quotationDrafts ?? []) if (draft.icRevisionId === revision.id) delete draft.icRevisionId;
+        successMessage = `Đã hủy bản nháp IC-R${revision.number}. Có thể lập IC mới.`;
+        break;
+      }
       case "CONFIGURE": {
         if (!isAdmin) throw new Error("Chỉ Admin được cấu hình phân công.");
         const requestedOperationIds = form.getAll("operationUserIds").map(String);
