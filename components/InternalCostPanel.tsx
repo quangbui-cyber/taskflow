@@ -33,7 +33,7 @@ import EditIcLineModal from "@/components/EditIcLineModal";
 import IcEvidencePanel from "@/components/IcEvidencePanel";
 import { workingIcRevision } from "@/lib/costflow/budgetRevisions";
 import { icStatusProjection, effectiveBaseline } from "@/lib/costflow/icEffectiveness";
-import { calculateLineCost, calculateMargin, displayMoney, totals, type CalculatedCost } from "@/lib/costflow/money";
+import { calculateLineCost, calculateMargin, displayMoney, displayNumber, displayPercent, totals, type CalculatedCost } from "@/lib/costflow/money";
 import { matchIcLineToQuotation } from "@/lib/costflow/budgetQuotation";
 import type { IcLine, IcRevision } from "@/lib/costflow/types";
 
@@ -225,7 +225,7 @@ export default function InternalCostPanel({
             days: line.days,
             unitPrice: line.unitPrice,
             basis: line.basis || "NET",
-            vatPercent: line.vatPercent || "8",
+            vatPercent: line.vatPercent,
           });
         } catch {
           effectiveCost = null;
@@ -248,17 +248,11 @@ export default function InternalCostPanel({
     return resolvedLines.filter(l => l.isAutoQty || l.isAutoUnit).length;
   }, [resolvedLines]);
 
-  // Calculate totals for visible revision using resolvedLines
-  const visibleTotals = useMemo(() => {
-    if (!visibleRevision) return null;
-    const validCosts = resolvedLines.flatMap(l => (l.cost ? [l.cost] : []));
-    return totals(validCosts);
-  }, [visibleRevision, resolvedLines]);
-
-  // Project totals come from the server projection. Detailed matched-line
-  // margins below are worksheet estimates, separate from incurred-AC profit.
+  // Saved revision totals come from the server; matched line margins below
+  // remain separate worksheet estimates rather than incurred-AC profit.
   const effectiveMargin = finance.financialSummary?.budgetEstimate;
   const budgetSummary = visibleRevision ? finance.financialSummary?.budgets[visibleRevision.id] : undefined;
+  const visibleTotals = budgetSummary?.amount ?? null;
   const vendorStats = {
     uniqueVendors: budgetSummary?.suppliers ?? 0,
     assignedLines: budgetSummary?.assignedLines ?? 0,
@@ -581,11 +575,11 @@ export default function InternalCostPanel({
             <div className="tf-summary-item">
               <span className="tf-summary-label">Dự toán IC · Gồm VAT</span>
               <span className="tf-summary-value text-[#587216]">{displayMoney(visibleTotals.gross)}</span>
-              <span className="tf-summary-hint">Trước VAT: {displayMoney(visibleTotals.net)} ({visibleRevision?.lines.length ?? 0} dòng)</span>
+              <span className="tf-summary-hint">Trước VAT: {displayMoney(visibleTotals.net)} ({visibleRevision?.lines.length ?? 0} dòng){budgetSummary && !budgetSummary.complete ? " · Tạm tính, còn dòng thiếu dữ liệu" : ""}</span>
             </div>
             <div className="tf-summary-item">
               <span className="tf-summary-label">Doanh thu − IC · Trước VAT</span>
-              <span className="tf-summary-value text-[var(--success)]">{effectiveMargin?.percent != null ? `${effectiveMargin.percent.replace(".", ",")}%` : "—"}</span>
+              <span className="tf-summary-value text-[var(--success)]">{effectiveMargin?.percent != null ? displayPercent(effectiveMargin.percent) : "—"}</span>
               <span className="tf-summary-hint">{effectiveMargin ? `Ước tính theo IC: ${displayMoney(effectiveMargin.net)}` : "Chưa đủ doanh thu hoặc IC có hiệu lực"}</span>
             </div>
             <div className="tf-summary-item">
@@ -597,7 +591,7 @@ export default function InternalCostPanel({
             </div>
             <div className="tf-summary-item">
               <span className="tf-summary-label">Tiến độ NCC & Bằng chứng</span>
-              <span className="tf-summary-value text-[var(--info)]">{vendorStats.uniqueVendors} Nhà Cung Cấp</span>
+              <span className="tf-summary-value text-[var(--info)]">{displayNumber(vendorStats.uniqueVendors)} Nhà Cung Cấp</span>
               <span className="tf-summary-hint">{vendorStats.evidenceCount}/{vendorStats.totalLines} dòng có chứng từ hoặc giải trình</span>
             </div>
           </div>

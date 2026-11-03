@@ -43,7 +43,7 @@ function EvidenceLinks({ projectId, row }: { projectId: string; row: PaymentLedg
 }
 
 function StateFacts({ row }: { row: PaymentLedgerRow }) {
-  return <><p>Duyệt: {APPROVAL_STATE_LABELS[row.approvalState] ?? row.approvalState}</p><p>Tiền: {PROGRESS[row.cashProgress] ?? row.cashProgress}</p><p>Xác minh NCC: {BENEFICIARY_VERIFICATION_LABELS[row.beneficiaryVerification] ?? row.beneficiaryVerification}</p><p>Đóng tài chính: {FINANCIAL_CLOSE_LABELS[row.financialCloseState] ?? row.financialCloseState}</p></>;
+  return <><p>Duyệt: {APPROVAL_STATE_LABELS[row.approvalState] ?? row.approvalState}</p><p>Tiền: {row.approvalState !== "APPROVED" ? "Chưa có quyền chi theo hồ sơ; giao dịch đã ghi nhận vẫn được giữ" : PROGRESS[row.cashProgress] ?? row.cashProgress}</p><p>Xác minh NCC: {BENEFICIARY_VERIFICATION_LABELS[row.beneficiaryVerification] ?? row.beneficiaryVerification}</p><p>Đóng tài chính: {FINANCIAL_CLOSE_LABELS[row.financialCloseState] ?? row.financialCloseState}</p></>;
 }
 
 export default function PaymentLedgerTable({ projectId, rows }: { projectId: string; rows: PaymentLedgerRow[] }) {

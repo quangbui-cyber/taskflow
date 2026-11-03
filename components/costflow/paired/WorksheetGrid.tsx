@@ -755,10 +755,10 @@ export default function WorksheetGrid({
                   <>
                     <td colSpan={3} className="border-l border-[var(--border)]" />
                     <td className="text-right font-bold text-xs py-2.5 px-3 text-[var(--color-brand-900)]">
-                      {row.incompleteSell || row.sell === undefined ? (
+                      {row.sell === undefined ? (
                         <span className="text-[var(--warning)] text-xs font-normal">Chưa đủ dữ liệu</span>
                       ) : (
-                        displayMoney(row.sell)
+                        <>{displayMoney(row.sell)}{row.incompleteSell && <span className="block text-[var(--warning)] font-normal">Tạm tính · còn dòng thiếu dữ liệu</span>}</>
                       )}
                     </td>
                   </>
@@ -770,7 +770,7 @@ export default function WorksheetGrid({
                       {row.buy === undefined ? (
                         "—"
                       ) : row.incompleteBuy ? (
-                        <span className="text-[var(--warning)] text-xs font-normal">Chưa đủ dữ liệu</span>
+                        <span className="text-[var(--warning)] text-xs font-normal">{displayMoney(row.buy)} · Tạm tính</span>
                       ) : (
                         displayMoney(row.buy)
                       )}

@@ -1,8 +1,16 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { deriveFinancialSummary, type FinancialSummaryInput } from "../lib/costflow/financialSummary";
-import { calculateLineCost } from "../lib/costflow/money";
+import { calculateLineCost, calculateMargin, displayMoney, displayNumber, displayPercent } from "../lib/costflow/money";
 import { emptyFinance, type IcLine, type Quotation } from "../lib/costflow/types";
+
+test("display uses Vietnamese separators and never fabricates zero-revenue percentages", () => {
+  assert.equal(displayMoney("9007199254740993"), "9.007.199.254.740.993 ₫");
+  assert.equal(displayNumber("1234.5"), "1.234,5");
+  assert.equal(displayPercent("17.79"), "17,79%");
+  assert.equal(displayPercent(null), "—");
+  assert.equal(calculateMargin({ rawNet: "0/1" }, { rawNet: "100/1" })?.percentDisplay, "—");
+});
 
 const cost = (net: string, vatPercent = "0") => calculateLineCost({ quantity: "1", days: "1", unitPrice: net, basis: "NET", vatPercent });
 const quote = (net = "1000000"): Quotation => ({

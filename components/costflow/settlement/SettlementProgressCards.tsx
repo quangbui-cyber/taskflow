@@ -50,9 +50,9 @@ export default function SettlementProgressCards({ internal, customer }: {
       <ProgressBar value={internal.percent} label="AC đã quyết toán và công nợ đã cân đối" />
       <dl className="grid grid-cols-2 gap-3 text-sm">
         <div><dt className="text-xs text-[var(--text-secondary)]">AC đã quyết toán</dt><dd className="font-semibold">{internal.settledSources}/{internal.totalSources} nguồn</dd></div>
-        <div><dt className="text-xs text-[var(--text-secondary)]">Công nợ nội bộ · Gồm VAT</dt><dd className="font-mono font-semibold tabular-nums">{displayMoney(internal.outstandingGross)}</dd></div>
-        <div><dt className="text-xs text-[var(--text-secondary)]">AC quyết toán · Gồm VAT</dt><dd className="font-mono tabular-nums">{displayMoney(internal.actualGross)}</dd></div>
-        <div><dt className="text-xs text-[var(--text-secondary)]">Tạm ứng · Gồm VAT</dt><dd className="font-mono tabular-nums">{displayMoney(internal.advanceGross)}</dd></div>
+        <div><dt className="text-xs text-[var(--text-secondary)]">Công nợ nội bộ · Gồm VAT</dt><dd className="font-mono font-semibold tabular-nums">{internal.totalSources > 0 ? displayMoney(internal.outstandingGross) : "Chưa đủ dữ liệu"}</dd></div>
+        <div><dt className="text-xs text-[var(--text-secondary)]">AC quyết toán · Gồm VAT</dt><dd className="font-mono tabular-nums">{internal.totalSources > 0 ? displayMoney(internal.actualGross) : "Chưa đủ dữ liệu"}</dd></div>
+        <div><dt className="text-xs text-[var(--text-secondary)]">Tạm ứng · Gồm VAT</dt><dd className="font-mono tabular-nums">{internal.totalSources > 0 ? displayMoney(internal.advanceGross) : "Chưa đủ dữ liệu"}</dd></div>
       </dl>
     </Panel>
     <Panel className="space-y-4">

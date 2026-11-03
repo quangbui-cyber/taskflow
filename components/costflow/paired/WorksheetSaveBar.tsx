@@ -73,13 +73,13 @@ export default function WorksheetSaveBar({
     <div className="tf-paired-save-bar">
       <div className="tf-paired-totals">
         {mode !== "ic" && (
-          <span title={`Báo giá sau VAT: ${saleTotal.incomplete ? "Chưa đủ dữ liệu" : displayMoney(saleTotal.gross)}`}>
-            Báo giá · sau VAT <strong>{saleTotal.incomplete ? "Chưa đủ dữ liệu" : displayMoney(saleTotal.gross)}</strong>
+          <span title={`Báo giá Gồm VAT: ${displayMoney(saleTotal.gross)}${saleTotal.incomplete ? " · Tạm tính" : ""}`}>
+            Báo giá · Gồm VAT <strong>{`${displayMoney(saleTotal.gross)}${saleTotal.incomplete ? " · Tạm tính" : ""}`}</strong>
           </span>
         )}
         {mode !== "quote" && (
-          <span title={`IC sau VAT: ${buyTotal.incomplete ? "Chưa đủ dữ liệu" : displayMoney(buyTotal.gross)}`}>
-            IC · sau VAT <strong>{buyTotal.incomplete ? "Chưa đủ dữ liệu" : displayMoney(buyTotal.gross)}</strong>
+          <span title={`IC Gồm VAT: ${displayMoney(buyTotal.gross)}${buyTotal.incomplete ? " · Tạm tính" : ""}`}>
+            IC · Gồm VAT <strong>{`${displayMoney(buyTotal.gross)}${buyTotal.incomplete ? " · Tạm tính" : ""}`}</strong>
           </span>
         )}
         {mode === "paired" && (

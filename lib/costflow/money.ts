@@ -135,6 +135,19 @@ export function moneyInWords(value: string) {
 }
 
 const PERCENT_FORMATTER = new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 2 });
+const NUMBER_FORMATTER = new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 6 });
+
+export function displayNumber(value: string | number | null | undefined) {
+  if (value == null || value === "") return "—";
+  const parsed = typeof value === "number" ? value : Number(value.replace(",", "."));
+  return Number.isFinite(parsed) ? NUMBER_FORMATTER.format(parsed) : "—";
+}
+
+export function displayPercent(value: string | number | null | undefined) {
+  if (value == null || value === "") return "—";
+  const parsed = typeof value === "number" ? value : Number(value.replace(",", "."));
+  return Number.isFinite(parsed) ? `${PERCENT_FORMATTER.format(parsed)}%` : "—";
+}
 
 export type MarginResult = {
   marginDisplay: string;
@@ -163,7 +176,7 @@ export function calculateMargin(
       return {
         marginDisplay,
         marginNet,
-        percentDisplay: "0%",
+        percentDisplay: "—",
         percentNum: 0,
         hasData: true,
         isPositive,

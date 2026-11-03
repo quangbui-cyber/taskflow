@@ -58,11 +58,9 @@ test("CostFlowPanel: Sprint 2 UX - Scope sub-views, dual-labeling and prioritize
   assert.match(code, /Nghiệm thu khối lượng/, "Must offer Nghiệm thu sub-tab");
   assert.match(code, /Thanh lý & Công nợ AR/, "Must offer Thanh lý sub-tab");
 
-  // Dual labeling on Overview
-  assert.match(code, /Báo giá hiện hành \(Bán\)/, "Must dual-label quotation");
-  assert.match(code, /Dự toán IC \(Ngân sách mua\)/, "Must dual-label IC");
-  assert.match(code, /Chi phí thực tế AC \(Phát sinh\)/, "Must dual-label AC");
-  assert.match(code, /Dòng tiền thực tế \(Thu \/ Chi\)/, "Must dual-label cash");
+  // Overview keeps the four confirmed before-VAT metrics.
+  for (const label of ["Doanh thu · Trước VAT", "IC · Trước VAT", "AC phát sinh · Trước VAT", "Lợi nhuận dự kiến · Trước VAT"]) assert.ok(code.includes(label));
+  assert.doesNotMatch(code, /metrics\.incurredNet|cashTotal|latestQuotationGross/);
 
   // Prioritized approvals badge
   assert.match(code, /myActionCount/, "Must calculate pending approvals for current user");

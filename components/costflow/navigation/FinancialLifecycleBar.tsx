@@ -3,8 +3,8 @@
 import { useEffect, useMemo, useRef } from "react";
 import { Check, ChevronRight, FileText, Calculator, FileCheck, Receipt, Landmark } from "lucide-react";
 import type { Finance, CostFlowTabId } from "@/components/CostFlowPanel";
-import { displayMoney, totals } from "@/lib/costflow/money";
-import { completeIcLines } from "@/lib/costflow/budgetDraft";
+import { displayMoney } from "@/lib/costflow/money";
+import { STATE_LABELS } from "@/lib/costflow/labels";
 import { projectQuotation } from "@/lib/costflow/quotationProjection";
 
 type Props = {
@@ -43,14 +43,11 @@ export default function FinancialLifecycleBar({ finance, activeTab, onSelectTab 
     }
   }, [latestQuotation]);
 
-  const effectiveIcNet = useMemo(() => {
-    if (!effectiveRevision) return null;
-    try {
-      return totals(completeIcLines(effectiveRevision.lines).map(line => line.cost)).net;
-    } catch {
-      return null;
-    }
-  }, [effectiveRevision]);
+  const effectiveIcNet = finance.financialSummary?.ic.value ?? null;
+  const requestSummary = Object.entries(STATE_LABELS).flatMap(([state, label]) => {
+    const count = requests.filter(request => request.state === state).length;
+    return count ? [`${count} ${label.toLocaleLowerCase("vi-VN")}`] : [];
+  }).join(" · ");
 
   const pendingRequests = useMemo(() => {
     return requests.filter(r => r.state === "SUBMITTED").length;
@@ -79,7 +76,7 @@ export default function FinancialLifecycleBar({ finance, activeTab, onSelectTab 
       isCompleted: quotations.length > 0,
       isCurrentProjectStage: currentProjectStageIndex === 1,
       summaryText: latestQuotation
-        ? `BG-${latestQuotation.number}${latestQuotationGross ? ` · ${displayMoney(latestQuotationGross)}` : ""}`
+        ? `BG-${latestQuotation.number}${latestQuotationGross ? ` · ${displayMoney(latestQuotationGross)} gồm VAT` : ""}`
         : "Chưa có báo giá",
       statusTone: quotations.length > 0 ? "completed" : currentProjectStageIndex === 1 ? "current" : "upcoming",
     },
@@ -91,7 +88,7 @@ export default function FinancialLifecycleBar({ finance, activeTab, onSelectTab 
       isCompleted: !!effectiveRevision,
       isCurrentProjectStage: currentProjectStageIndex === 2,
       summaryText: effectiveRevision
-        ? `Rev ${effectiveRevision.number} · ${effectiveIcNet ? displayMoney(effectiveIcNet) : "Đã duyệt"}`
+        ? `Rev ${effectiveRevision.number} · ${effectiveIcNet !== null ? `${displayMoney(effectiveIcNet)} trước VAT` : "Chưa đủ dữ liệu"}`
         : quotations.length > 0
           ? "Cần lập dự toán"
           : "Chờ báo giá",
@@ -102,14 +99,14 @@ export default function FinancialLifecycleBar({ finance, activeTab, onSelectTab 
       stepNumber: 3,
       label: "Tạm ứng & Hồ sơ",
       icon: FileCheck,
-      isCompleted: requests.some(r => r.state === "APPROVED") || finance.cash.length > 0,
+      isCompleted: requests.some(r => r.state === "APPROVED"),
       isCurrentProjectStage: currentProjectStageIndex === 3,
       summaryText: pendingRequests > 0
         ? `${pendingRequests} hồ sơ chờ duyệt`
         : requests.length > 0
-          ? `${requests.length} hồ sơ hoàn tất`
+          ? requestSummary
           : "Chưa có hồ sơ",
-      statusTone: (requests.some(r => r.state === "APPROVED") || finance.cash.length > 0)
+      statusTone: (requests.some(r => r.state === "APPROVED"))
         ? "completed"
         : currentProjectStageIndex === 3 ? "current" : "upcoming",
     },
@@ -145,7 +142,7 @@ export default function FinancialLifecycleBar({ finance, activeTab, onSelectTab 
     },
   ], [
     quotations, latestQuotation, latestQuotationGross, effectiveRevision, effectiveIcNet,
-    requests, finance.cash.length, pendingRequests, actualCostLines, missingEvidence, isClosed,
+    requests, requestSummary, pendingRequests, actualCostLines, missingEvidence, isClosed,
     finance.customerAccounting, currentProjectStageIndex
   ]);
 

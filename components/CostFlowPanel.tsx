@@ -16,10 +16,8 @@ import { Button } from "@/components/ui/Button";
 import { Select } from "@/components/ui/Field";
 import { Alert, Badge, Panel, Table } from "@/components/ui/Presentation";
 import { ModuleTabs } from "@/components/ui/ModuleUI";
-import { completeIcLines } from "@/lib/costflow/budgetDraft";
 import { workingIcRevision } from "@/lib/costflow/budgetRevisions";
-import { displayMoney, totals } from "@/lib/costflow/money";
-import { projectQuotation } from "@/lib/costflow/quotationProjection";
+import { displayFinancialMetric, financialMetricHint } from "@/lib/costflow/financialSummary";
 import type { CustomerAccountingReadModel } from "@/lib/costflow/customerAccounting";
 import type { FinancialSummary } from "@/lib/costflow/financialSummary";
 import type { CashRow, FinanceData, IcRevision, RequestPayload } from "@/lib/costflow/types";
@@ -217,18 +215,13 @@ export default function CostFlowPanel({ finance, user, projectHeading, initialTa
   const anchor = useSyncExternalStore(subscribeRequestAnchor, requestAnchor, serverRequestAnchor);
   const canCreate = finance.fullAccess && ["ADMIN", "ACCOUNT"].includes(user.role);
   const latestQuotation = finance.data.quotations?.at(-1);
-  const latestQuotationGross = (() => {
-    if (!latestQuotation) return undefined;
-    try { return projectQuotation(latestQuotation).amount.gross; } catch { return undefined; }
-  })();
-  const cashTotal = finance.cash.reduce((sum, row) => sum + Number(row.amount || 0) * (row.direction === "IN" ? -1 : 1), 0);
   const pendingRequests = finance.requests.filter(request => request.state === "SUBMITTED").length;
   const myActionCount = finance.requests.filter(request => {
     const curr = request.steps[request.currentStep];
     return request.state === "SUBMITTED" && curr?.assigneeId === user.id;
   }).length;
   const effective = finance.data.revisions.find(revision => revision.effective);
-  const metrics = finance.customerAccounting.margin;
+  const metrics = finance.financialSummary;
   const users = new Map(finance.users.map(person => [person.id, person.name]));
   let working: ReturnType<typeof workingIcRevision> = undefined;
   let workingError = "";
@@ -370,24 +363,24 @@ export default function CostFlowPanel({ finance, user, projectHeading, initialTa
 
         <div className="tf-summary-strip">
           <SummaryItem
-            label="Báo giá hiện hành (Bán)"
-            value={latestQuotationGross ? displayMoney(latestQuotationGross) : "Chưa có"}
-            hint={latestQuotation ? `BG-${latestQuotation.number} · gồm VAT` : "Tạo từ Scope & Báo giá"}
+            label="Doanh thu · Trước VAT"
+            value={displayFinancialMetric(metrics?.revenue)}
+            hint={financialMetricHint(metrics?.revenue)}
           />
           <SummaryItem
-            label="Dự toán IC (Ngân sách mua)"
-            value={effective ? displayMoney(totals(completeIcLines(effective.lines).map(line => line.cost)).net) : "Chưa có"}
-            hint={effective ? `Revision ${effective.number} · net` : "Cần Quản lý duyệt"}
+            label="IC · Trước VAT"
+            value={displayFinancialMetric(metrics?.ic)}
+            hint={financialMetricHint(metrics?.ic)}
           />
           <SummaryItem
-            label="Chi phí thực tế AC (Phát sinh)"
-            value={displayMoney(metrics.incurredNet)}
-            hint={`${finance.actualCosts?.lines.length ?? 0} khoản thực chi · net`}
+            label="AC phát sinh · Trước VAT"
+            value={displayFinancialMetric(metrics?.ac)}
+            hint={financialMetricHint(metrics?.ac)}
           />
           <SummaryItem
-            label="Dòng tiền thực tế (Thu / Chi)"
-            value={displayMoney(String(cashTotal))}
-            hint={`${finance.cash.length} giao dịch · chi trừ thu hoàn`}
+            label="Lợi nhuận dự kiến · Trước VAT"
+            value={displayFinancialMetric(metrics?.profit)}
+            hint={financialMetricHint(metrics?.profit)}
             accent
           />
         </div>

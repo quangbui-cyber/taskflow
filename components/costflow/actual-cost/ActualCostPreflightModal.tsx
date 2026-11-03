@@ -6,7 +6,6 @@ import type { Finance } from "@/components/CostFlowPanel";
 import { Button } from "@/components/ui/Button";
 import { Textarea } from "@/components/ui/Field";
 import { Alert, Badge } from "@/components/ui/Presentation";
-import { displayMoney } from "@/lib/costflow/money";
 import { AlertCircle, AlertTriangle, CheckCircle2, Send, X } from "lucide-react";
 
 type Props = {
@@ -96,15 +95,15 @@ export default function ActualCostPreflightModal({ open, onClose, finance }: Pro
           <div className="rounded-xl border border-[var(--border)] p-4 space-y-3">
             <div className="flex items-center justify-between">
               <span className="text-sm font-semibold flex items-center gap-2">
-                {missingEvidenceLines === 0 ? (
+                {totalLines > 0 && missingEvidenceLines === 0 ? (
                   <CheckCircle2 size={16} className="text-[var(--success)]" />
                 ) : (
                   <AlertTriangle size={16} className="text-[var(--warning)]" />
                 )}
                 Chứng từ cốt lõi (BBNT, Hóa đơn VAT, UNC)
               </span>
-              <Badge tone={missingEvidenceLines === 0 ? "success" : "warning"}>
-                {missingEvidenceLines === 0 ? "Đầy đủ" : `${missingEvidenceLines} dòng cần bổ sung`}
+              <Badge tone={totalLines > 0 && missingEvidenceLines === 0 ? "success" : "warning"}>
+                {totalLines > 0 && missingEvidenceLines === 0 ? "Đầy đủ" : totalLines === 0 ? "Chưa đủ dữ liệu" : `${missingEvidenceLines} dòng cần bổ sung`}
               </Badge>
             </div>
             {missingEvidenceLines > 0 && (
@@ -129,15 +128,15 @@ export default function ActualCostPreflightModal({ open, onClose, finance }: Pro
           <div className="rounded-xl border border-[var(--border)] p-4 space-y-3">
             <div className="flex items-center justify-between">
               <span className="text-sm font-semibold flex items-center gap-2">
-                {overBudgetLines === 0 ? (
+                {totalLines > 0 && comparisons.length > 0 && overBudgetLines === 0 ? (
                   <CheckCircle2 size={16} className="text-[var(--success)]" />
                 ) : (
                   <AlertTriangle size={16} className="text-[var(--warning)]" />
                 )}
-                Ngân sách theo Bản IC
+                Ngân sách theo Bản IC · Trước VAT
               </span>
-              <Badge tone={overBudgetLines === 0 ? "success" : "warning"}>
-                {overBudgetLines === 0 ? "Trong ngân sách" : `${overBudgetLines} nhóm vượt IC`}
+              <Badge tone={totalLines > 0 && comparisons.length > 0 && overBudgetLines === 0 ? "success" : "warning"}>
+                {totalLines > 0 && comparisons.length > 0 && overBudgetLines === 0 ? "Trong ngân sách" : totalLines === 0 || comparisons.length === 0 ? "Chưa đủ dữ liệu" : `${overBudgetLines} nhóm vượt IC`}
               </Badge>
             </div>
             {overBudgetLines > 0 && (

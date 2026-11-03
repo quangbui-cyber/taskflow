@@ -62,6 +62,7 @@ export default function SettlementPanel({ finance: baseFinance, user, canCreate 
     return settlementProgress.find(row => row.obligationId === item.id)?.remainingAmount ?? item.amountDue;
   })) : "0";
   const totalSources = Math.max(current?.obligations.length ?? 0, (current?.locks.length ?? 0) + warningLines.length);
+  const hasSettlementSources = !!current && totalSources > 0;
   const internalComplete = !!current && current.request.state === "APPROVED" && current.locks.length > 0 && warningLines.length === 0 && outstandingGross === "0";
   const internalPercent = totalSources === 0 ? 0 : Math.round(((current?.locks.length ?? 0) / totalSources) * 100) * (outstandingGross === "0" ? 1 : 0.9);
   const customer = finance.customerAccounting;
@@ -89,7 +90,7 @@ export default function SettlementPanel({ finance: baseFinance, user, canCreate 
       {dossier && <Badge tone="info">Dossier ổn định · {dossier.id}</Badge>}
     </header>
 
-    <SettlementProgressCards internal={{ percent: internalPercent, complete: internalComplete, settledSources: current?.locks.length ?? 0, totalSources, actualGross, advanceGross, outstandingGross }} customer={{ percent: targetGross !== null ? percent(collectedGross, targetGross) : null, complete: customerComplete, liquidationSigned: !!liquidation?.evidence?.id, liquidationGross: targetGross, collectedGross, outstandingGross: finance.financialSummary?.receivable.value ?? null, sourceLabel: finance.financialSummary?.receivable.sourceLabel }} />
+    <SettlementProgressCards internal={{ percent: hasSettlementSources ? internalPercent : null, complete: internalComplete, settledSources: current?.locks.length ?? 0, totalSources, actualGross, advanceGross, outstandingGross }} customer={{ percent: targetGross !== null ? percent(collectedGross, targetGross) : null, complete: customerComplete, liquidationSigned: !!liquidation?.evidence?.id, liquidationGross: targetGross, collectedGross, outstandingGross: finance.financialSummary?.receivable.value ?? null, sourceLabel: finance.financialSummary?.receivable.sourceLabel }} />
 
     {/* 4-STEP CLOSING CHECKLIST */}
     <Panel className="space-y-4 bg-[var(--surface)] border border-[var(--border)]">
@@ -140,20 +141,20 @@ export default function SettlementPanel({ finance: baseFinance, user, canCreate 
 
         {/* Step 2: Cash & Pending Disbursement */}
         <div className={`p-3.5 rounded-xl border text-xs space-y-1.5 transition-all ${
-          outstandingGross !== "0"
+          !hasSettlementSources || outstandingGross !== "0"
             ? "border-[var(--warning)]/60 bg-[var(--warning-soft)]/40"
             : "border-[var(--success)]/60 bg-[var(--success-soft)]/40"
         }`}>
           <div className="flex items-center justify-between font-semibold">
             <span className="text-[var(--foreground)]">2. Cân đối giải ngân</span>
-            {outstandingGross !== "0" ? (
+            {!hasSettlementSources ? <Badge tone="warning">Chưa đủ dữ liệu</Badge> : outstandingGross !== "0" ? (
               <Badge tone="warning">Còn công nợ</Badge>
             ) : (
               <Badge tone="success">Đã cân đối (0 ₫)</Badge>
             )}
           </div>
           <p className="text-[var(--text-secondary)]">
-            {outstandingGross !== "0"
+            {!hasSettlementSources ? "Chưa có nguồn quyết toán để đối soát" : outstandingGross !== "0"
               ? `Còn ${displayMoney(outstandingGross)} cần chi/thu hoàn`
               : "Pending Disbursement đã về 0 ₫"}
           </p>
@@ -219,7 +220,7 @@ export default function SettlementPanel({ finance: baseFinance, user, canCreate 
         <dl className="grid gap-3 pt-2 sm:grid-cols-2 xl:grid-cols-6 text-xs">
           <div><dt className="text-[var(--text-secondary)]">Trạng thái duyệt</dt><dd className="font-semibold text-[var(--foreground)]">{current?.request.state ?? "Chưa có hồ sơ"}</dd></div>
           <div><dt className="text-[var(--text-secondary)]">Khóa quyết toán</dt><dd className="font-semibold text-[var(--foreground)]">{current?.locks.length ? `${current.locks.length} khóa SETTLED` : "Chưa khóa"}</dd></div>
-          <div><dt className="text-[var(--text-secondary)]">Tiến độ tiền</dt><dd className="font-semibold text-[var(--foreground)]">{outstandingGross === "0" ? "Đã cân đối" : `Còn ${displayMoney(outstandingGross)}`}</dd></div>
+          <div><dt className="text-[var(--text-secondary)]">Tiến độ tiền</dt><dd className="font-semibold text-[var(--foreground)]">{!hasSettlementSources ? "Chưa đủ dữ liệu" : outstandingGross === "0" ? "Đã cân đối" : `Còn ${displayMoney(outstandingGross)}`}</dd></div>
           <div><dt className="text-[var(--text-secondary)]">Trạng thái ký</dt><dd className="font-semibold text-[var(--foreground)]">{current?.request.state === "APPROVED" ? "Xem riêng trên bản xuất" : "Chưa đến bước ký"}</dd></div>
           <div><dt className="text-[var(--text-secondary)]">Công việc TaskFlow</dt><dd className="font-semibold text-[var(--foreground)]">Không suy diễn từ Task DONE</dd></div>
           <div><dt className="text-[var(--text-secondary)]">Đóng tài chính</dt><dd className="font-semibold text-[var(--foreground)]">{finance.data.closed ? "CLOSED" : "OPEN"}</dd></div>

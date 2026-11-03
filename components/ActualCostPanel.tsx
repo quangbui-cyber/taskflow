@@ -12,6 +12,7 @@ import {
 import type { Finance } from "@/components/CostFlowPanel";
 import { Button } from "@/components/ui/Button";
 import { Alert, Badge } from "@/components/ui/Presentation";
+import { displayFinancialMetric } from "@/lib/costflow/financialSummary";
 import { displayMoney } from "@/lib/costflow/money";
 import type { ActualCostReadLine } from "@/lib/costflow/actualCostReadModel";
 import ActualCostSheetView from "@/components/costflow/actual-cost/ActualCostSheetView";
@@ -179,18 +180,18 @@ export default function ActualCostPanel({ finance, user, onSelectTab }: Props) {
       {/* KPI SUMMARY STRIP */}
       <div className="tf-summary-strip">
         <div className="tf-summary-item">
-          <span className="tf-summary-label">Thực chi chưa VAT</span>
-          <span className="tf-summary-value">{displayMoney(actualCosts?.summary.actual.net ?? "0")}</span>
+          <span className="tf-summary-label">AC phát sinh · Trước VAT</span>
+          <span className="tf-summary-value">{displayFinancialMetric(finance.financialSummary?.ac)}</span>
           <span className="tf-summary-hint">{stats.count} khoản chi thực tế</span>
         </div>
         <div className="tf-summary-item">
-          <span className="tf-summary-label">Chênh lệch thực chi so với IC</span>
-          <span className="tf-summary-value">{displayMoney(actualCosts?.summary.variance.net ?? "0")}</span>
+          <span className="tf-summary-label">Chênh lệch AC so với IC · Trước VAT</span>
+          <span className="tf-summary-value">{finance.financialSummary?.ac.value != null && finance.financialSummary.ic.value != null ? displayMoney(actualCosts?.summary.variance.net ?? "0") : "Chưa đủ dữ liệu"}</span>
           <span className="tf-summary-hint">So theo tiền chưa VAT · {effective ? `Bản IC ${effective.number}` : "Chưa có Bản IC"}</span>
         </div>
         <div className="tf-summary-item">
           <span className="tf-summary-label">Tổng thực chi gồm VAT</span>
-          <span className="tf-summary-value">{displayMoney(actualCosts?.summary.actual.gross ?? "0")}</span>
+          <span className="tf-summary-value">{!stats.count ? "Chưa ghi nhận AC" : finance.financialSummary?.invalidActualCostCount ? "Chưa đủ dữ liệu" : displayMoney(actualCosts?.summary.actual.gross ?? "0")}</span>
           <span className="tf-summary-hint">VAT: {displayMoney(actualCosts?.summary.actual.vat ?? "0")}</span>
         </div>
         <div className="tf-summary-item">
