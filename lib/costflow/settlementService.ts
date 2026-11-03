@@ -3,7 +3,7 @@ import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import type { ProjectUpload } from "@/lib/projectFiles";
 import { recordApprovalEvent } from "@/lib/workflow/approvalEvents";
-import { buildProjectSettlementDraft, type ProjectSettlementDraftInput, type SettlementEvidenceRef } from "./projectSettlement";
+import { buildProjectSettlementDraft, settlementEvidenceRequirements as evidenceRequirements, type ProjectSettlementDraftInput, type SettlementEvidenceRef } from "./projectSettlement";
 import { add, compare, decimal, exact } from "./money";
 import { sealExportSourceProjection } from "./exportSourceProjection";
 
@@ -674,13 +674,6 @@ function storedPayload(value: Prisma.JsonValue): StoredSettlementPayload {
   const settlement = (value as Record<string, unknown>).settlement;
   if (!settlement || typeof settlement !== "object" || Array.isArray(settlement)) throw new SettlementDomainError("Thiếu snapshot quyết toán phía server.");
   return settlement as unknown as StoredSettlementPayload;
-}
-
-function evidenceRequirements(kind: string): SettlementEvidenceRef["satisfies"] {
-  if (["PAYMENT_PROOF", "BANK_RECEIPT", "CASH_RECEIPT"].includes(kind)) return ["DISBURSEMENT_PROOF"];
-  if (["VAT_INVOICE", "INVOICE", "ACCEPTANCE_HANDOVER", "FIELD_PHOTO_REPORT"].includes(kind)) return ["EXPENSE_EVIDENCE"];
-  if (kind === "RELATED_IC_AC") return ["RELATED_IC_AC"];
-  return [];
 }
 
 async function projectApprovalSteps(tx: Prisma.TransactionClient, projectId: string) {

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { LockKeyhole, RotateCcw } from "lucide-react";
 import ActionForm from "@/components/CostFlowActionForm";
 import type { Finance } from "@/components/CostFlowPanel";
@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/Button";
 import { Dialog } from "@/components/ui/Dialog";
 import { Input, Select, Textarea } from "@/components/ui/Field";
 import { Alert, Badge, Panel } from "@/components/ui/Presentation";
+import { confirmDiscardChanges } from "@/lib/ui/useDirtyGuard";
 
 export default function FinancialCloseModal({ finance, blockers, hasDossier, canRequest }: {
   finance: Finance;
@@ -36,6 +37,11 @@ export default function FinancialCloseModal({ finance, blockers, hasDossier, can
   } | null; settlementDossier?: { versions: Array<{ obligations: Array<{ id: string; recipientKey: string; amountDue: string }> }> } | null };
   const correction = settlementView.settlementCorrection ?? null;
   const [open, setOpen] = useState(false);
+  const [decisionRequestId, setDecisionRequestId] = useState<string | null>(null);
+  const requestRoot = useRef<HTMLDivElement>(null);
+  const decisionRoot = useRef<HTMLDivElement>(null);
+  const requests = finance.financialCloseRequests ?? [];
+  const decisionRequest = requests.find(item => item.id === decisionRequestId);
   const reopening = finance.data.closed;
   const command = reopening ? "REQUEST_REOPEN_PROJECT" : "REQUEST_CLOSE_PROJECT";
   const activeCorrection = !!correction && !correction.terminalAt;
@@ -76,12 +82,26 @@ export default function FinancialCloseModal({ finance, blockers, hasDossier, can
       </ActionForm>}
     </div>}
     <Button className="min-h-11" disabled={!canRequest || !hasDossier || closeBlocked} onClick={() => setOpen(true)}>{reopening ? "Gửi yêu cầu mở lại tài chính" : "Gửi yêu cầu đóng tài chính"}</Button>
-    <Dialog open={open} onClose={() => setOpen(false)} title={reopening ? "Gửi yêu cầu mở lại tài chính" : "Gửi yêu cầu đóng tài chính"} description="Máy chủ sẽ kiểm tra lại Project, actor, phiên bản và mọi điều kiện ngay lúc gửi.">
+    {requests.length > 0 && <div className="space-y-3"><h4 className="font-semibold">Yêu cầu đóng/mở tài chính</h4>{requests.map(item => <article key={item.id} className="space-y-2 rounded-[var(--radius-panel)] border border-[var(--border)] p-3 text-sm">
+      <div className="flex flex-wrap items-center justify-between gap-2"><strong>{item.action === "CLOSE" ? "Đề nghị đóng tài chính" : "Đề nghị mở lại tài chính"}</strong><Badge tone={item.decision === "APPROVE" ? "success" : "neutral"}>{item.decision === "APPROVE" ? "Đã chấp thuận" : item.decision === "RETURN" ? "Đã trả lại" : item.decision === "REJECT" ? "Đã từ chối" : "Chờ Quản lý quyết định"}</Badge></div>
+      <p>{item.requestedByName} · {new Date(item.createdAt).toLocaleString("vi-VN")}</p><p>{item.reason}</p>
+      {item.canDecide && <Button size="sm" onClick={() => setDecisionRequestId(item.id)}>Xem và quyết định</Button>}
+      {!item.decision && item.expectedVersion !== finance.version && <p className="text-[var(--text-secondary)]">Yêu cầu thuộc phiên bản cũ. Cần lập yêu cầu mới sau khi đối soát lại.</p>}
+    </article>)}</div>}
+    <Dialog open={!!decisionRequest} onClose={() => { if (confirmDiscardChanges(decisionRoot.current)) setDecisionRequestId(null); }} title={decisionRequest?.action === "CLOSE" ? "Quyết định đóng tài chính" : "Quyết định mở lại tài chính"} description="Quản lý được phân công quyết định trên đúng yêu cầu. Máy chủ kiểm tra lại phiên bản và điều kiện; lịch sử và tiền đã ghi được giữ nguyên.">
+      <div ref={decisionRoot}>{decisionRequest?.canDecide && <ActionForm finance={finance} command="DECIDE_FINANCIAL_CLOSE" label="Xác nhận quyết định" onSuccess={() => setDecisionRequestId(null)}>
+        <input type="hidden" name="closeRequestId" value={decisionRequest.id} />
+        <p>{decisionRequest.requestedByName}: {decisionRequest.reason}</p>
+        <Select name="decision" label="Quyết định" defaultValue="APPROVE"><option value="APPROVE">Chấp thuận</option><option value="RETURN">Trả lại</option><option value="REJECT">Từ chối</option></Select>
+        <Textarea name="reason" label="Lý do quyết định" required />
+      </ActionForm>}</div>
+    </Dialog>
+    <Dialog open={open} onClose={() => { if (confirmDiscardChanges(requestRoot.current)) setOpen(false); }} title={reopening ? "Gửi yêu cầu mở lại tài chính" : "Gửi yêu cầu đóng tài chính"} description="Máy chủ sẽ kiểm tra lại Project, actor, phiên bản và mọi điều kiện ngay lúc gửi.">
       {reopening && <Alert tone="warning" title="Chuẩn B02 — lịch sử không bị sửa">
         Mở lại bảo toàn 100% hồ sơ, dòng đã quyết toán, khóa, tiền, file xuất, chữ ký và mã băm cũ. Project luôn dùng một hồ sơ quyết toán ổn định. Nguồn AC mới hoặc sửa dòng cũ chỉ tạo version/attempt mới trong đúng capability được Manager duyệt; dòng đã chi dùng recovery Cash IN trước corrected OUT.
       </Alert>}
       {!reopening && <Alert tone="success" title="Đã thỏa mãn đầy đủ điều kiện đóng tài chính">Cả đối soát nội bộ và doanh thu khách hàng đã đạt điều kiện kỹ thuật tại lần tải trang này.</Alert>}
-      <div className="mt-4 [&_button]:min-h-11">
+      <div ref={requestRoot} className="mt-4 [&_button]:min-h-11">
         <ActionForm finance={finance} command={command} label={reopening ? "Xác nhận gửi Quản lý duyệt mở lại" : "Xác nhận gửi Quản lý duyệt đóng"} onSuccess={() => setOpen(false)}>
           <Textarea name="reason" label={reopening ? "Lý do cần mở lại tài chính" : "Lý do / Giải trình đề nghị đóng tài chính"} required />
           {reopening && <fieldset className="space-y-2"><legend className="text-sm font-semibold">Capability xin mở</legend>

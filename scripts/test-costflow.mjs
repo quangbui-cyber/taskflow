@@ -40,6 +40,7 @@ const phase12Suites = [
 ];
 const unitSuites = [
   "tests/form-resilience.test.ts",
+  "tests/settlement-evidence-contract.test.ts",
   "tests/ai-contracts.test.ts", "tests/ai-security.test.ts", "tests/ai-authority-boundary.test.ts", "tests/ai-observability.test.ts",
   "tests/ai-intake-contracts.test.ts", "tests/ai-intake-extractor.test.ts", "tests/ai-intake-pipeline.test.ts", "tests/ai-intake-ui-contract.test.ts",
   "tests/ai-provider-smoke.test.ts", "tests/ai-provider-eval.test.ts", "tests/ai-run.test.ts", "tests/ai-review.test.ts",

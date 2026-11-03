@@ -2,6 +2,7 @@ import Link from "next/link";
 import { Alert, Badge, EmptyState, Table } from "@/components/ui/Presentation";
 import { displayMoney } from "@/lib/costflow/money";
 import type { PaymentLedgerRow } from "@/lib/costflow/paymentReadModel";
+import { settlementSubmitBlockers } from "@/lib/costflow/projectSettlement";
 
 export type SettlementEvidenceView = {
   id: string;
@@ -29,22 +30,17 @@ export type SettlementVersionView = {
   supersedesId: string | null;
   replacementReason: string | null;
   createdAt: string | Date;
-  request: { id: string; state: string; version: number; currentStep: number; currentAttemptId: string | null };
+  request: { id: string; state: string; version: number; currentStep: number; currentAttemptId: string | null; payload?: unknown };
   obligations: SettlementObligationView[];
   evidence: SettlementEvidenceView[];
   locks: Array<{ id: string; lockedAt: string | Date }>;
 };
 
 const DIAGNOSTICS = {
-  MISSING_RELATED_IC_AC: "Thiếu liên kết IC/AC",
-  MISSING_EXPENSE_EVIDENCE: "Thiếu hóa đơn/chứng từ chi phí",
-  MISSING_DISBURSEMENT_PROOF: "Thiếu bằng chứng tiền đã chi",
+  MISSING_RELATED_IC_AC: "Liên kết IC/AC",
+  MISSING_EXPENSE_EVIDENCE: "Hóa đơn/chứng từ chi phí",
+  MISSING_DISBURSEMENT_PROOF: "Bằng chứng tiền đã chi",
 } as const;
-
-function hasEvidence(version: SettlementVersionView, code: keyof typeof DIAGNOSTICS) {
-  const marker = code.replace("MISSING_", "");
-  return version.evidence.some(item => item.kind.includes(marker));
-}
 
 function directionLabel(row: SettlementObligationView) {
   if (row.direction === "REFUND") return { label: "ĐNHTU", tone: "info" as const };
@@ -72,7 +68,9 @@ export default function ProjectSettlementTable({ projectId, version, warnings, p
   paymentRows: PaymentLedgerRow[];
   recipientName: (key: string) => string;
 }) {
-  const diagnostics = (Object.keys(DIAGNOSTICS) as Array<keyof typeof DIAGNOSTICS>).filter(code => !hasEvidence(version, code));
+  const blockers = settlementSubmitBlockers(version.request.payload);
+  const verified = blockers !== null && version.obligations.length > 0;
+  const diagnostics = verified ? blockers.map(item => item.code) : [];
   return <div className="space-y-4">
     {warnings.length > 0 && <Alert tone="danger" title={`AC chưa được DD duyệt (${warnings.length})`}>
       <ul className="list-disc pl-5">{warnings.map(item => <li key={item.stableLineId}>{item.description} · {item.stableLineId}</li>)}</ul>
@@ -81,7 +79,7 @@ export default function ProjectSettlementTable({ projectId, version, warnings, p
       <p className="font-semibold">Bộ chứng từ cố định khi trình</p>
       <ul className="mt-2 grid gap-2 text-sm sm:grid-cols-3">
         {(Object.keys(DIAGNOSTICS) as Array<keyof typeof DIAGNOSTICS>).map(code => <li key={code} className="flex items-center gap-2">
-          <Badge tone={diagnostics.includes(code) ? "danger" : "success"}>{diagnostics.includes(code) ? "Thiếu" : "Đủ"}</Badge>{DIAGNOSTICS[code]}
+          <Badge tone={!verified ? "warning" : diagnostics.includes(code) ? "danger" : "success"}>{!verified ? "Chưa đủ dữ liệu" : diagnostics.includes(code) ? "Thiếu" : "Đủ"}</Badge>{DIAGNOSTICS[code]}
         </li>)}
       </ul>
     </div>

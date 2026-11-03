@@ -5,12 +5,7 @@ import { Input, Select } from "@/components/ui/Field";
 import { Badge, EmptyState } from "@/components/ui/Presentation";
 import type { Finance } from "@/components/CostFlowPanel";
 import type { SettlementEvidenceView, SettlementObligationView } from "./ProjectSettlementTable";
-
-const EVIDENCE_KINDS = [
-  ["RELATED_IC_AC", "Liên kết IC/AC"],
-  ["EXPENSE_EVIDENCE", "Hóa đơn/chứng từ chi phí"],
-  ["DISBURSEMENT_PROOF", "Bằng chứng tiền đã chi"],
-] as const;
+import { SETTLEMENT_UPLOAD_EVIDENCE_KINDS as EVIDENCE_KINDS } from "@/lib/costflow/projectSettlement";
 
 export default function SettlementEvidenceUploader({ finance, requestId, settlementVersion, obligations, evidence, canEdit, recipientName }: {
   finance: Finance;

@@ -34,6 +34,7 @@ import { operationAssignmentIds } from "./actualCostControlCenter";
 import { approvedActualSettlementRoute, calculateSelectedAdvanceSettlement, type AdvanceSourceSelection } from "./paymentSettlement";
 import { validateLiquidationAmounts } from "./customerAccounting";
 import { deriveFinancialSummary } from "./financialSummary";
+import { isProjectSettlementRequest } from "./projectSettlement";
 import { createCustomerAcceptanceSnapshot, parseCustomerAcceptanceProjection, type CustomerAcceptanceActualInput } from "./customerAcceptanceProjection";
 import { appendDigitalSigningEvent, finalizeDigitalApprovedSnapshot, requiresDigitalSignature, type DigitalSigningRole } from "@/lib/workflow/signing";
 import {
@@ -506,7 +507,7 @@ export async function loadFinance(projectId: string, actor: Actor) {
       versions: {
         orderBy: { version: "desc" },
         include: {
-          request: { select: { id: true, state: true, version: true, currentStep: true, currentAttemptId: true, steps: true } },
+          request: { select: { id: true, state: true, version: true, currentStep: true, currentAttemptId: true, steps: true, payload: true } },
           obligations: { orderBy: { recipientKey: "asc" } },
           evidence: { select: { id: true, evidenceId: true, kind: true, sha256: true, addedById: true, createdAt: true } },
           locks: { select: { id: true, actualCostApplicationId: true, advanceApplicationId: true, sourceCashAllocationId: true, lockedAt: true } },
@@ -583,7 +584,20 @@ export async function loadFinance(projectId: string, actor: Actor) {
     signingState: correction.correctionVersion?.request.signingLifecycle?.evidenceState ?? "NOT_CREATED",
     baseObligations: correction.baseVersion.obligations.map(obligation => ({ id: obligation.id, recipientKey: obligation.recipientKey, amountDue: obligation.amountDue, paidAmount: obligation.cashAllocations.reduce((total, row) => total + BigInt(row.amount), BigInt(0)).toString() })),
   } : null;
-  return { project: { ...project, members: fullAccess ? project.members : [], client: fullAccess ? project.client : null }, clients, suppliers, fullAccess, canManageCustomerAccounting, canManageSettlementCash, settlementObligationProgress, version: workspace?.version ?? 0, data: fullAccess && savedData ? savedData : { ...emptyFinance(), closed: savedData?.closed ?? false }, requests: visible.map(({ signingLifecycle, ...request }) => ({ ...request, signingMode: signingLifecycle?.mode ?? null, signingEvidenceState: signingLifecycle?.evidenceState ?? null })), cash, users, files, evidence, supplements, history, paymentDossiers, paymentLedger, actualCosts, customerAccounting, financialSummary: fullAccess ? financialSummary : undefined, customerAcceptanceSnapshots, exportSources, settlementDossier, settlementCorrection };
+  const financialCloseRequests = fullAccess ? (await prisma.financialCloseRequest.findMany({
+    where: { projectId }, orderBy: { createdAt: "desc" }, take: 20,
+    include: { requestedBy: { select: { name: true } }, events: { orderBy: { createdAt: "asc" } } },
+  })).map(item => {
+    let expectedVersion: number | null = null;
+    try {
+      const requested = item.events.find(event => event.decision === "REQUESTED");
+      if (requested) expectedVersion = requestedCloseMetadata(requested.reason).expectedVersion;
+    } catch { /* Legacy metadata remains read-only; never infer authority. */ }
+    const decision = item.events.filter(event => event.decision !== "REQUESTED").at(-1)?.decision ?? null;
+    return { id: item.id, action: item.action, reason: item.reason, requestedByName: item.requestedBy.name, createdAt: item.createdAt.toISOString(), decision, expectedVersion,
+      canDecide: !decision && expectedVersion === (workspace?.version ?? 0) && actor.id === savedData?.config.managerId };
+  }) : [];
+  return { project: { ...project, members: fullAccess ? project.members : [], client: fullAccess ? project.client : null }, clients, suppliers, fullAccess, canManageCustomerAccounting, canManageSettlementCash, settlementObligationProgress, version: workspace?.version ?? 0, data: fullAccess && savedData ? savedData : { ...emptyFinance(), closed: savedData?.closed ?? false }, requests: visible.map(({ signingLifecycle, ...request }) => ({ ...request, signingMode: signingLifecycle?.mode ?? null, signingEvidenceState: signingLifecycle?.evidenceState ?? null })), cash, users, files, evidence, supplements, history, paymentDossiers, paymentLedger, actualCosts, customerAccounting, financialSummary: fullAccess ? financialSummary : undefined, customerAcceptanceSnapshots, exportSources, settlementDossier, settlementCorrection, financialCloseRequests };
 }
 
 function correctionScopesForRead(value: Prisma.JsonValue) {
@@ -628,6 +642,7 @@ export async function executeFinance(projectId: string, expectedVersion: number,
     let customerCashIdempotencyKey: string | undefined;
     let successMessage: string | undefined;
     const request = requests.find(r => r.id === text(form, "requestId"));
+    if (request && isProjectSettlementRequest(request.kind, request.payload)) throw new Error("Hồ sơ quyết toán tổng hợp cần được xử lý từ phiên bản quyết toán. Tải lại rồi mở lại hồ sơ.");
     let affectedRequestId = request?.id;
     const payload = request?.payload as RequestPayload | undefined;
     const approvalSubmittedVersion = async () => request?.currentAttemptId

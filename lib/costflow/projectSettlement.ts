@@ -10,6 +10,39 @@ export const SETTLEMENT_EVIDENCE_REQUIREMENTS = [
 ] as const;
 
 export type SettlementEvidenceRequirement = typeof SETTLEMENT_EVIDENCE_REQUIREMENTS[number];
+
+export function isProjectSettlementRequest(kind: string, payload: unknown) {
+  if (kind !== "SETTLEMENT" || !payload || typeof payload !== "object" || Array.isArray(payload)) return false;
+  const value = (payload as Record<string, unknown>).settlement;
+  return !!value && typeof value === "object" && !Array.isArray(value)
+    && typeof (value as Record<string, unknown>).dossierVersionId === "string";
+}
+
+export function settlementSubmitBlockers(payload: unknown): Array<{ code: string; recipientKey: string }> | null {
+  if (!isProjectSettlementRequest("SETTLEMENT", payload)) return null;
+  const value = (payload as { settlement: Record<string, unknown> }).settlement.submitBlockers;
+  if (!Array.isArray(value) || value.some(item => !item || typeof item.code !== "string" || typeof item.recipientKey !== "string")) return null;
+  return value.map(item => ({ code: item.code, recipientKey: item.recipientKey }));
+}
+
+export const SETTLEMENT_UPLOAD_EVIDENCE_KINDS = [
+  ["RELATED_IC_AC", "Liên kết IC/AC"],
+  ["VAT_INVOICE", "Hóa đơn VAT"],
+  ["INVOICE", "Hóa đơn chi phí"],
+  ["ACCEPTANCE_HANDOVER", "Biên bản nghiệm thu / bàn giao"],
+  ["FIELD_PHOTO_REPORT", "Ảnh / báo cáo thực hiện"],
+  ["PAYMENT_PROOF", "Chứng từ thanh toán"],
+  ["BANK_RECEIPT", "Chứng từ chuyển khoản"],
+  ["CASH_RECEIPT", "Phiếu thu / chi tiền mặt"],
+] as const;
+
+/** Concrete evidence kinds, distinct from the requirement categories above. */
+export function settlementEvidenceRequirements(kind: string): SettlementEvidenceRequirement[] {
+  if (["PAYMENT_PROOF", "BANK_RECEIPT", "CASH_RECEIPT"].includes(kind)) return ["DISBURSEMENT_PROOF"];
+  if (["VAT_INVOICE", "INVOICE", "ACCEPTANCE_HANDOVER", "FIELD_PHOTO_REPORT"].includes(kind)) return ["EXPENSE_EVIDENCE"];
+  if (kind === "RELATED_IC_AC") return ["RELATED_IC_AC"];
+  return [];
+}
 export type SettlementMissingCode =
   | "MISSING_RELATED_IC_AC"
   | "MISSING_EXPENSE_EVIDENCE"

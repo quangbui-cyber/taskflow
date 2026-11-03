@@ -103,6 +103,7 @@ export type Finance = {
   } | null;
   customerAccounting: CustomerAccountingReadModel;
   financialSummary?: FinancialSummary;
+  financialCloseRequests?: { id: string; action: string; reason: string; requestedByName: string; createdAt: string; decision: string | null; expectedVersion: number | null; canDecide: boolean }[];
   customerAcceptanceSnapshots: {
     id: string;
     version: number;

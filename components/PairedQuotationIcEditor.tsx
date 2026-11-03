@@ -1,5 +1,7 @@
 "use client";
 
+import { useDirtyGuard } from "@/lib/ui/useDirtyGuard";
+
 import { useRouter } from "next/navigation";
 import QuotationTotalsEditor from "./QuotationTotalsEditor";
 import {
@@ -49,7 +51,6 @@ import CustomerQuotationView from "./CustomerQuotationView";
 import { Dialog } from "./ui/Dialog";
 import type { PairedDraft, PairedRow, Quotation } from "@/lib/costflow/types";
 import { Button } from "./ui/Button";
-import { Input, Select } from "./ui/Field";
 import { Alert } from "./ui/Presentation";
 import { moveQuotationTree, quotationOutline } from "@/lib/costflow/quotationHierarchy";
 import { WORKSPACE_CAPABILITIES, type PairedSaveScope } from "@/lib/costflow/workspaceFlow";
@@ -149,7 +150,7 @@ export default function PairedQuotationIcEditor({
   const [totalsOpen, setTotalsOpen] = useState(false);
   const [dragId, setDragId] = useState<string | null>(null);
   const [drop, setDrop] = useState<{ id: string; position: "before" | "inside" | "after" } | null>(null);
-  const [createdBeneficiaries, setCreatedBeneficiaries] = useState<{ id: string; name: string }[]>([]);
+  const [createdBeneficiaries] = useState<{ id: string; name: string }[]>([]);
   const [newBeneficiary, setNewBeneficiary] = useState<{
     itemId: string;
     name: string;
@@ -221,17 +222,8 @@ export default function PairedQuotationIcEditor({
         row.buy.evidenceReason
     ) || globalIds.length > 0;
 
-  useEffect(() => {
-    if (!dirty) return;
-    const warn = (event: BeforeUnloadEvent) => {
-      event.preventDefault();
-      event.returnValue = "";
-    };
-    window.addEventListener("beforeunload", warn);
-    return () => window.removeEventListener("beforeunload", warn);
-  }, [dirty]);
-
   const wrapper = useRef<HTMLElement>(null);
+  useDirtyGuard(wrapper, !locked, () => dirty);
   const focusRow = useRef<string | null>(null);
   const detailBuySection = useRef<HTMLElement>(null);
 

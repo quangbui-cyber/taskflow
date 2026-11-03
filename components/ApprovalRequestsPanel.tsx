@@ -28,6 +28,7 @@ import ApprovalTimeline from "@/components/ApprovalTimeline";
 import IcApprovalReviewDashboard from "@/components/IcApprovalReviewDashboard";
 import ExpenseRequestModal from "@/components/ExpenseRequestModal";
 import { displayMoney } from "@/lib/costflow/money";
+import { isProjectSettlementRequest } from "@/lib/costflow/projectSettlement";
 import { ordinaryApprovalSteps } from "@/lib/costflow/approvalChain";
 import { FilePlus2, Building2, Search, X } from "lucide-react";
 import { PaymentRequestEditor } from "@/components/costflow/payments/PaymentRequestEditor";
@@ -742,6 +743,7 @@ function RequestInspectionModal({
   const [approverSignedPin, setApproverSignedPin] = useState<string>("");
   const [approverSignPadOpen, setApproverSignPadOpen] = useState(false);
   const isSignedKind = ["ADVANCE", "VENDOR_PAYMENT", "REIMBURSEMENT"].includes(request.kind);
+  const isProjectSettlement = isProjectSettlementRequest(request.kind, request.payload);
   const signingEvidenceState = (request as Request & { signingEvidenceState?: string | null }).signingEvidenceState;
 
   const current = request.steps[request.currentStep];
@@ -1259,7 +1261,7 @@ function RequestInspectionModal({
 
           <ActionForm
             finance={finance}
-            command="DECIDE"
+            command={isProjectSettlement ? "DECIDE_SETTLEMENT_DOSSIER" : "DECIDE"}
             onSensitiveReset={() => { setApproverSignedData(null); setApproverSignedPin(""); }}
             requestId={request.id}
             request={request}
@@ -1270,6 +1272,7 @@ function RequestInspectionModal({
                 : "Ghi nhận quyết định"
             }
           >
+            {isProjectSettlement && <input type="hidden" name="settlementVersion" value={request.version} />}
             <Select
               name="decision"
               label="Quyết định phê duyệt"
@@ -1286,9 +1289,9 @@ function RequestInspectionModal({
               <option value="RETURN">
                 {ceoOptional ? "Trả để sửa (Giữ hiệu lực IC)" : "Trả hồ sơ để sửa"}
               </option>
-              <option value="REJECT">
+              {!isProjectSettlement && <option value="REJECT">
                 {ceoOptional ? "Từ chối IC (Giữ hiệu lực IC)" : "Từ chối"}
-              </option>
+              </option>}
             </Select>
 
             <Textarea
@@ -1484,7 +1487,7 @@ function RequestInspectionModal({
         <PaymentRequestEditor finance={finance} draft={paymentDossier} onCreated={() => undefined} />
       )}
 
-      {request.state === "DRAFT" && isCreator && !paymentDossier && (
+      {request.state === "DRAFT" && isCreator && !paymentDossier && !isProjectSettlement && (
         <div className="p-4 rounded-xl border border-[var(--border)] bg-[var(--surface-soft)] space-y-3">
           <div className="flex items-center gap-2 text-sm font-semibold text-[var(--foreground)]">
             <Send size={16} aria-hidden="true" />
@@ -1553,7 +1556,7 @@ function RequestInspectionModal({
       )}
 
       {/* 3. NGƯỜI LẬP RÚT HỒ SƠ (WITHDRAW) */}
-      {isCreator && request.state === "SUBMITTED" && (
+      {isCreator && request.state === "SUBMITTED" && !isProjectSettlement && (
         <div className="flex items-center justify-between pt-2">
           <span className="text-xs text-[var(--text-secondary)]">
             Bạn có thể rút hồ sơ nếu cần chỉnh sửa lại trước khi các cấp duyệt hoàn tất.
@@ -1613,7 +1616,7 @@ function RequestInspectionModal({
       )}
 
       {/* 5. CHUYỂN GIAO XỬ LÝ (TRANSFER) */}
-      {(user.role === "ADMIN" || request.steps[0]?.assigneeId === user.id) &&
+      {!isProjectSettlement && (user.role === "ADMIN" || request.steps[0]?.assigneeId === user.id) &&
         finance.fullAccess &&
         request.currentAttemptId && (
           <details className="rounded-xl border border-[var(--border)] p-3 bg-[var(--surface)]">
