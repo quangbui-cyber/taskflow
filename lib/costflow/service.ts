@@ -34,6 +34,7 @@ import { operationAssignmentIds } from "./actualCostControlCenter";
 import { approvedActualSettlementRoute, calculateSelectedAdvanceSettlement, type AdvanceSourceSelection } from "./paymentSettlement";
 import { validateLiquidationAmounts } from "./customerAccounting";
 import { deriveFinancialSummary } from "./financialSummary";
+import { derivePersonalWork, pendingNormalizedCashRequestIds, personalWorkRequestScope } from "./personalWork";
 import { isProjectSettlementRequest } from "./projectSettlement";
 import { createCustomerAcceptanceSnapshot, parseCustomerAcceptanceProjection, type CustomerAcceptanceActualInput } from "./customerAcceptanceProjection";
 import { appendDigitalSigningEvent, finalizeDigitalApprovedSnapshot, requiresDigitalSignature, type DigitalSigningRole } from "@/lib/workflow/signing";
@@ -262,15 +263,16 @@ export async function loadFinance(projectId: string, actor: Actor) {
   const savedData = workspace?.data ? hydrateLinePricingData(workspace.data as unknown as FinanceData) : undefined;
   const ddGrant = await prisma.workflowRoleGrant.findFirst({ where: { userId: actor.id, role: "AC_DD", revokedAt: null }, select: { id: true } });
   const fullAccess = activeActor.role === "ADMIN" || !!ddGrant || savedData?.config.accountantId === actor.id || project.members.some(m => m.userId === actor.id);
-  const requests = await prisma.workflowRequest.findMany({ where: { projectId, module: "COSTFLOW" }, include: { decisions: { orderBy: { createdAt: "asc" } }, approvalEvents: { orderBy: { createdAt: "asc" } }, signingLifecycle: { select: { mode: true, evidenceState: true } } }, orderBy: { createdAt: "desc" } });
   const readerIds = fullAccess ? [] : (await prisma.workflowRequestReader.findMany({ where: { userId: actor.id, request: { projectId, module: "COSTFLOW" } }, select: { requestId: true } })).map(row => row.requestId);
-  const visible = fullAccess ? requests : requests.filter(r => readerIds.includes(r.id) || r.creatorId === actor.id || r.cashAssigneeId === actor.id || (r.steps as ApprovalStep[]).some(s => s.assigneeId === actor.id));
+  const requests = await prisma.workflowRequest.findMany({ where: personalWorkRequestScope(projectId, actor.id, fullAccess, readerIds), include: { decisions: { orderBy: { createdAt: "asc" } }, approvalEvents: { orderBy: { createdAt: "asc" } }, signingLifecycle: { select: { mode: true, evidenceState: true } } }, orderBy: { createdAt: "desc" } });
+  const visible = requests;
   if (!fullAccess && !visible.length) return null;
   const cash = await prisma.costFlowCash.findMany({ where: { projectId, ...(!fullAccess ? { requestId: { in: visible.map(r => r.id) } } : {}) }, include: { normalizedAllocations: { select: { requestLineId: true, amount: true, direction: true } } }, orderBy: { createdAt: "desc" } });
   const normalizedPaymentRequests = await prisma.workflowRequest.findMany({
-    where: { id: { in: visible.map(request => request.id) }, paymentLines: { some: {} } },
+    where: { projectId, module: "COSTFLOW", id: { in: visible.map(request => request.id) }, paymentLines: { some: {} } },
     select: {
       id: true,
+      projectId: true,
       kind: true,
       title: true,
       state: true,
@@ -597,7 +599,32 @@ export async function loadFinance(projectId: string, actor: Actor) {
     return { id: item.id, action: item.action, reason: item.reason, requestedByName: item.requestedBy.name, createdAt: item.createdAt.toISOString(), decision, expectedVersion,
       canDecide: !decision && expectedVersion === (workspace?.version ?? 0) && actor.id === savedData?.config.managerId };
   }) : [];
-  return { project: { ...project, members: fullAccess ? project.members : [], client: fullAccess ? project.client : null }, clients, suppliers, fullAccess, canManageCustomerAccounting, canManageSettlementCash, settlementObligationProgress, version: workspace?.version ?? 0, data: fullAccess && savedData ? savedData : { ...emptyFinance(), closed: savedData?.closed ?? false }, requests: visible.map(({ signingLifecycle, ...request }) => ({ ...request, signingMode: signingLifecycle?.mode ?? null, signingEvidenceState: signingLifecycle?.evidenceState ?? null })), cash, users, files, evidence, supplements, history, paymentDossiers, paymentLedger, actualCosts, customerAccounting, financialSummary: fullAccess ? financialSummary : undefined, customerAcceptanceSnapshots, exportSources, settlementDossier, settlementCorrection, financialCloseRequests };
+  const workBase = `/projects/${encodeURIComponent(projectId)}/costflow`;
+  const personalWork = derivePersonalWork({
+    projectId, actor: { id: actor.id, role: activeActor.role }, fullAccess, ownerId: project.ownerId,
+    closed: savedData?.closed ?? false, readerIds, users,
+    config: savedData?.config ?? emptyFinance().config,
+    requests: visible.map(request => {
+      const revision = request.kind === "IC" && request.creatorId === actor.id && request.state === "DRAFT"
+        ? savedData?.revisions.find(value => value.requestId === request.id) : undefined;
+      const draft = revision ? savedData?.quotationDrafts?.find(value => value.createdBy === actor.id && value.icRevisionId === revision.id) : undefined;
+      const editHref = revision ? draft && (draft.workspaceMode ?? "paired") === "paired"
+        ? `${workBase}/paired?draftId=${encodeURIComponent(draft.id)}`
+        : revision.quotationId ? `${workBase}/quotations/${encodeURIComponent(revision.quotationId)}/ic`
+          : `${workBase}/paired?revisionId=${encodeURIComponent(revision.id)}` : undefined;
+      return { id: request.id, projectId: request.projectId, kind: request.kind, title: request.title, state: request.state,
+        creatorId: request.creatorId, cashAssigneeId: request.cashAssigneeId, currentStep: request.currentStep, steps: request.steps,
+        signingEvidenceState: request.signingLifecycle?.evidenceState, editHref };
+    }),
+    pendingCashRequestIds: pendingNormalizedCashRequestIds(projectId, normalizedPaymentRequests, cash),
+    canManageSettlementCash,
+    settlementCashPending: settlementObligationProgress.some(row => row.projectId === projectId && /^\d+$/.test(row.remainingAmount) && BigInt(row.remainingAmount) > BigInt(0)),
+    ac: actualCosts ? { state: actualCosts.sheet.state, totalLines: actualCosts.sheet.totalLines, canDecide: actualCosts.sheet.canDecide,
+      canReview: actualCosts.controlCenter.capabilities.account, ddConfigured: actualCosts.ddConfigured, requestId: actualCosts.sheet.requestId } : null,
+    closeDecisions: financialCloseRequests,
+    liquidation: fullAccess ? { canManage: canManageCustomerAccounting, hasSigned: !!customerAccounting.currentLiquidation } : undefined,
+  });
+  return { project: { ...project, members: fullAccess ? project.members : [], client: fullAccess ? project.client : null }, clients, suppliers, fullAccess, canManageCustomerAccounting, canManageSettlementCash, settlementObligationProgress, version: workspace?.version ?? 0, data: fullAccess && savedData ? savedData : { ...emptyFinance(), closed: savedData?.closed ?? false }, requests: visible.map(({ signingLifecycle, ...request }) => ({ ...request, signingMode: signingLifecycle?.mode ?? null, signingEvidenceState: signingLifecycle?.evidenceState ?? null })), cash, users, files, evidence, supplements, history, paymentDossiers, paymentLedger, actualCosts, customerAccounting, financialSummary: fullAccess ? financialSummary : undefined, customerAcceptanceSnapshots, exportSources, settlementDossier, settlementCorrection, financialCloseRequests, personalWork };
 }
 
 function correctionScopesForRead(value: Prisma.JsonValue) {

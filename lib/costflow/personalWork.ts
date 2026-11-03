@@ -1,9 +1,11 @@
 import type { Prisma } from "@prisma/client";
 import type { PersonalWork, PersonalWorkItem } from "./types";
 import { costFlowRoleLabel } from "./terminology";
+import { ordinaryApprovalSteps } from "./approvalChain";
+import { authorizeSettlementCash } from "./paymentSettlement";
 
 export type PersonalWorkRequest = {
-  id: string; projectId: string; kind: string; title: string; state: string;
+  id: string; projectId: string | null; kind: string; title: string; state: string;
   creatorId: string; cashAssigneeId: string; currentStep: number; steps: unknown;
   signingEvidenceState?: string | null; editHref?: string;
 };
@@ -23,6 +25,41 @@ export function personalWorkRequestScope(projectId: string, actorId: string, ful
     { creatorId: actorId }, { cashAssigneeId: actorId }, { id: { in: readerIds } },
     { steps: { array_contains: [{ assigneeId: actorId }] } },
   ] } : {}) };
+}
+
+/** Candidate hint only; CASH revalidates signing, assignment, versions and source allocations. */
+export function pendingNormalizedCashRequestIds(projectId: string, requests: {
+  id: string; projectId: string | null; kind: string; state: string; payload: unknown;
+  paymentRecipients: { recipientKey: string; totalAmount: string }[];
+  paymentLines: { id: string; recipientKey: string }[];
+}[], cash: {
+  projectId: string; requestId: string; recipientKey: string;
+  normalizedAllocations: { requestLineId: string; amount: string; direction: string }[];
+}[]): string[] {
+  const vnd = (value: unknown) => typeof value === "string" && /^\d+$/.test(value) ? BigInt(value) : null;
+  return requests.filter(request => request.projectId === projectId && request.state === "APPROVED"
+    && ["ADVANCE", "VENDOR_PAYMENT", "REIMBURSEMENT"].includes(request.kind)).filter(request => {
+    const payload = request.payload && typeof request.payload === "object" ? request.payload as Record<string, unknown> : {};
+    const direction = request.kind === "REIMBURSEMENT" && (vnd(payload.refund) ?? BigInt(0)) > BigInt(0) ? "IN" : "OUT";
+    if (request.kind === "REIMBURSEMENT") {
+      try { authorizeSettlementCash({ direction, amount: "1", refundDue: String(payload.refund ?? "0"), additionalDue: String(payload.additional ?? "0"), ordinaryApproved: true }); }
+      catch { return false; }
+    }
+    return request.paymentRecipients.some(recipient => {
+      const target = vnd(recipient.totalAmount);
+      if (target === null || target <= BigInt(0)) return false;
+      const lines = new Set(request.paymentLines.filter(line => line.recipientKey === recipient.recipientKey).map(line => line.id));
+      if (!lines.size) return false;
+      const records = cash.filter(row => row.projectId === projectId && row.requestId === request.id && row.recipientKey === recipient.recipientKey);
+      // Unallocated historical money makes remaining authority uncertain; never
+      // turn it into an ordinary payment hint by treating it as zero paid.
+      if (records.some(row => !row.normalizedAllocations.length)) return false;
+      const allocations = records.flatMap(row => row.normalizedAllocations).filter(allocation => allocation.direction === direction && lines.has(allocation.requestLineId));
+      if (allocations.some(allocation => vnd(allocation.amount) === null)) return false;
+      const paid = allocations.reduce((sum, allocation) => sum + vnd(allocation.amount)!, BigInt(0));
+      return paid < target;
+    });
+  }).map(request => request.id);
 }
 
 function approvalSteps(value: unknown): ({ role: string; assigneeId: string } | null)[] {
@@ -68,12 +105,9 @@ export function derivePersonalWork(input: PersonalWorkInput): PersonalWork {
     } else if (request.state === "RETURNED" && mine) {
       add("RETURNED", request.id, "RETURNED", request.title, "Hồ sơ của bạn được trả lại; xem yêu cầu bổ sung trước khi trình lại.", dossier(request.id), "Xem hồ sơ cần sửa");
     } else if (request.state === "DRAFT") {
-      const managerId = users.get(request.creatorId)?.managerId;
-      const missing = input.fullAccess ? [
-        !managerId || !users.has(managerId) ? "MANAGER" : "",
-        !users.has(input.config.accountantId) ? "ACCOUNTANT" : "",
-        !users.has(input.config.ceoId) ? "CEO" : "",
-      ].filter(Boolean) : [];
+      const missing = input.fullAccess && ["IC", "ADVANCE", "VENDOR_PAYMENT", "REIMBURSEMENT", "SETTLEMENT"].includes(request.kind)
+        ? ordinaryApprovalSteps({ directManagerId: users.get(request.creatorId)?.managerId, accountantId: input.config.accountantId, ceoId: input.config.ceoId })
+          .filter(step => !step.assigneeId || !users.has(step.assigneeId)).map(step => step.role) : [];
       if (missing.length && configuredByMe) {
         const href = actor.role === "ADMIN" ? missing.includes("MANAGER") ? "/admin?tab=users" : `${base}?tab=settings` : dossier(request.id);
         add("SETUP", request.id, "BLOCKING", request.title, `Chưa có phân công đang hoạt động: ${missing.map(costFlowRoleLabel).join(", ")}.`, href,

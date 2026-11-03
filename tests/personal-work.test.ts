@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { derivePersonalWork, personalWorkRequestScope, type PersonalWorkInput, type PersonalWorkRequest } from "../lib/costflow/personalWork";
+import { derivePersonalWork, pendingNormalizedCashRequestIds, personalWorkRequestScope, type PersonalWorkInput, type PersonalWorkRequest } from "../lib/costflow/personalWork";
 
 const request = (id: string, overrides: Partial<PersonalWorkRequest> = {}): PersonalWorkRequest => ({
   id, projectId: "project", kind: "IC", title: `Hồ sơ ${id}`, state: "SUBMITTED", creatorId: "creator",
@@ -13,7 +13,7 @@ const input = (overrides: Partial<PersonalWorkInput> = {}): PersonalWorkInput =>
 });
 
 test("personal work filters before counting; only the actual current assignee gets a decision", () => {
-  const result = derivePersonalWork(input({ requests: [request("mine"), request("foreign", { projectId: "another" }), request("not-mine", { creatorId: "other", cashAssigneeId: "other", steps: [] })] }));
+  const result = derivePersonalWork(input({ requests: [request("mine"), request("foreign", { projectId: "another" }), request("global", { projectId: null, creatorId: "actor" }), request("not-mine", { creatorId: "other", cashAssigneeId: "other", steps: [] })] }));
   assert.deepEqual(result.items.map(item => item.id), ["DECISION:mine"]);
   assert.equal(result.actionableCount, 1);
   assert.equal(result.counts.NEW, 1);
@@ -81,4 +81,31 @@ test("multi-role users get only the current step; malformed positions, closed pr
   assert.equal(closed.actionableCount, 0);
   assert.equal(closed.waitingCount, 1);
   assert.equal(derivePersonalWork(input({ readerIds: ["reader"], requests: [request("reader", { steps: [], creatorId: "other" })] })).actionableCount, 0);
+});
+
+test("cash hints respect normalized source allocations, refund direction and project/recipient boundaries", () => {
+  const payment = { id: "payment", projectId: "project", kind: "ADVANCE", state: "APPROVED", payload: {},
+    paymentRecipients: [{ recipientKey: "person", totalAmount: "100" }], paymentLines: [{ id: "line", recipientKey: "person" }] };
+  const allocation = { projectId: "project", requestId: "payment", recipientKey: "person", normalizedAllocations: [{ requestLineId: "line", amount: "100", direction: "OUT" }] };
+  assert.deepEqual(pendingNormalizedCashRequestIds("project", [payment], []), ["payment"]);
+  assert.deepEqual(pendingNormalizedCashRequestIds("project", [payment], [allocation]), []);
+  assert.deepEqual(pendingNormalizedCashRequestIds("project", [payment], [{ ...allocation, normalizedAllocations: [] }]), []);
+  assert.deepEqual(pendingNormalizedCashRequestIds("project", [payment], [{ ...allocation, projectId: "foreign" }]), ["payment"]);
+  assert.deepEqual(pendingNormalizedCashRequestIds("project", [{ ...payment, projectId: "foreign" }], []), []);
+  assert.deepEqual(pendingNormalizedCashRequestIds("project", [{ ...payment, state: "RETURNED" }], []), []);
+  const refund = { ...payment, kind: "REIMBURSEMENT", payload: { refund: "100", additional: "0" } };
+  assert.deepEqual(pendingNormalizedCashRequestIds("project", [refund], []), ["payment"]);
+  assert.deepEqual(pendingNormalizedCashRequestIds("project", [refund], [{ ...allocation, normalizedAllocations: [{ requestLineId: "line", amount: "100", direction: "IN" }] }]), []);
+  assert.deepEqual(pendingNormalizedCashRequestIds("project", [{ ...refund, payload: { refund: "0", additional: "0" } }], []), []);
+});
+
+test("liquidation and DD setup use existing prerequisites and never appear to partial readers", () => {
+  const own = request("settlement", { kind: "SETTLEMENT", state: "APPROVED", creatorId: "actor" });
+  const liquidation = { canManage: true, hasSigned: false };
+  assert.equal(derivePersonalWork(input({ fullAccess: true, requests: [own], liquidation })).items[0]?.kind, "LIQUIDATION");
+  assert.equal(derivePersonalWork(input({ requests: [own], liquidation })).items.length, 0);
+  assert.equal(derivePersonalWork(input({ fullAccess: true, requests: [own], liquidation: { ...liquidation, hasSigned: true } })).items.length, 0);
+  const ac = { state: "DRAFT", totalLines: 1, canDecide: false, canReview: false, ddConfigured: false };
+  assert.equal(derivePersonalWork(input({ fullAccess: true, actor: { id: "admin", role: "ADMIN" }, ac })).counts.BLOCKING, 1);
+  assert.equal(derivePersonalWork(input({ fullAccess: true, ac })).counts.BLOCKING, 0);
 });
