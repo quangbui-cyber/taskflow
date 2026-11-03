@@ -1,5 +1,13 @@
 # myCreative UI Foundation v1
 
+## CostFlow form resilience — Phase16
+
+`CostFlowActionForm` cancels React's native automatic reset for rejected or partial submissions. The measured failure retained the same form/input nodes; no key/remount workaround or server echo is needed. Ordinary native values and selected files remain in the live form; files are never copied into a response or storage. `lib/ui/formValues.ts` keeps only client-local non-secret values and file metadata for dirty comparison, excluding action transport and PIN/signature/token/password fields. These envelopes must not be logged, persisted or returned by server actions.
+
+Owners of controlled signature/PIN state must pass `onSensitiveReset` to clear their React state as well as native fields. A rejected signed submission says that re-signing is required. Do not infer authorization from the retained form values; actions still validate actor, parent and versions.
+
+`useDirtyGuard(formRef)` covers normal Link navigation and browser `beforeunload`; dialog and CostFlow tab owners must call `confirmDiscardChanges(root?)` explicitly. Only complete success clears dirty state; scope-specific saves need `requiredSaveScopes` or an owner adapter. Cancelled navigation retains the form. New tabs/downloads and same-page scroll anchors do not discard it. Browser back/forward in the App Router cannot reliably be cancelled; `beforeunload` prompts are browser-controlled and may require prior user interaction. Do not claim a global router blocker or cross-reload draft recovery.
+
 Trang xem mẫu: `/design-system`. Dùng dữ liệu giả lập; không cần DB, không ghi hồ sơ hoặc upload. Có thể truy cập trực tiếp để xem component, không đưa vào navigation nghiệp vụ.
 
 ## Nền tảng
