@@ -41,6 +41,25 @@ export type PairedWorkspaceSelection = {
   resolvedQuotationId?: string;
 };
 
+export function selectWorksheetRevision(
+  data: FinanceData,
+  requests: { id: string; state: string }[],
+  params: { mode: "quote" | "paired" | "ic"; revisionId?: string; draftRevisionId?: string; quotationId?: string },
+): IcRevision | undefined {
+  if (params.mode === "quote") return undefined;
+  // Discard keeps the immutable revision/history, but must release implicit
+  // create routes. Explicit historical viewing and effective IC stay protected.
+  const candidates = data.revisions.filter(revision =>
+    revision.id === params.revisionId || revision.effective
+      || !requests.some(request => request.id === revision.requestId && ["WITHDRAWN", "CANCELLED"].includes(request.state)),
+  );
+  return candidates.find(revision => revision.id === (
+    params.revisionId ?? params.draftRevisionId ?? (params.mode === "ic"
+      ? candidates.find(value => value.quotationId === params.quotationId)?.id
+      : data.workingRevisionId)
+  ));
+}
+
 function selectedDraft(
   source: FinanceData,
   actorId: string,

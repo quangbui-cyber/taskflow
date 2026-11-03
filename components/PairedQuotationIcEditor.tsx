@@ -21,7 +21,7 @@ import {
   type DragEvent,
   type ReactNode
 } from "react";
-import type { PairedFinance } from "@/lib/costflow/pairedReadModel";
+import { selectWorksheetRevision, type PairedFinance } from "@/lib/costflow/pairedReadModel";
 import { costFlowAction, type CostFlowActionState } from "@/app/actions/costflow";
 import {
   blankPairedRow,
@@ -89,17 +89,9 @@ export default function PairedQuotationIcEditor({
 }) {
   const router = useRouter();
   const capabilities = WORKSPACE_CAPABILITIES[mode];
-  const revision =
-    mode === "quote"
-      ? undefined
-      : finance.data.revisions.find(
-          r =>
-            r.id ===
-            (revisionId ?? initial?.icRevisionId ??
-              (mode === "ic"
-                ? finance.data.revisions.find(value => value.quotationId === source?.id)?.id
-                : finance.data.workingRevisionId))
-        );
+  const revision = selectWorksheetRevision(finance.data, finance.requests, {
+    mode, revisionId, draftRevisionId: initial?.icRevisionId, quotationId: source?.id,
+  });
   const request = finance.requests.find(r => r.id === revision?.requestId);
   // Máy chủ chỉ cho người lập lưu nháp IC; khóa sẵn phần vốn để không sửa rồi mới bị từ chối khi lưu.
   const heldByOther = !!revision && request?.state === "DRAFT" && !revision.effective && !!userId && !!request.creatorId && request.creatorId !== userId;
