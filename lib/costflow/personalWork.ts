@@ -127,7 +127,7 @@ export function derivePersonalWork(input: PersonalWorkInput): PersonalWork {
   if (input.fullAccess) {
     const ac = input.ac;
     if (!input.closed && ac) {
-      if (!ac.ddConfigured && ac.totalLines > 0 && configuredByMe) add("SETUP", "ac-dd", "BLOCKING", "Phân công người duyệt AC", "Bảng AC đã có chi phí nhưng chưa có người duyệt AC (DD) đang hoạt động.", actor.role === "ADMIN" ? "/admin?tab=users" : `${base}?tab=expense`, actor.role === "ADMIN" ? "Bổ sung người duyệt" : "Xem Bảng AC và liên hệ Admin");
+      if (!ac.ddConfigured && ac.totalLines > 0 && configuredByMe) add("SETUP", "ac-dd", "BLOCKING", "Phân công người duyệt AC", "Bảng AC đã có chi phí nhưng chưa có người duyệt AC (DD) đang hoạt động.", actor.role === "ADMIN" ? "/workflow?tab=templates" : `${base}?tab=expense`, actor.role === "ADMIN" ? "Bổ sung người duyệt" : "Xem Bảng AC và liên hệ Admin");
       if (ac.state === "SUBMITTED" && ac.canDecide) add("AC_REVIEW", ac.requestId ?? "sheet", "NEW", "Bảng AC chờ bạn xử lý", "Bảng AC đã gửi và quyền duyệt AC hiện tại thuộc bạn.", `${base}?tab=expense`, "Xem Bảng AC");
       else if (ac.canReview && ac.totalLines > 0 && ["DRAFT", "RETURNED"].includes(ac.state)) add("AC_PREPARE", "sheet", ac.state === "RETURNED" ? "RETURNED" : "NEW", "Kiểm tra Bảng AC", ac.state === "RETURNED" ? "Bảng AC được trả lại; kiểm tra yêu cầu bổ sung trước khi gửi lại." : "Bảng AC đang soạn; kiểm tra chi phí và điều kiện gửi duyệt.", `${base}?tab=expense`, "Xem Bảng AC");
     }

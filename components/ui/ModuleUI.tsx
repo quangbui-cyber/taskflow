@@ -2,6 +2,7 @@
 
 import type { LucideIcon } from "lucide-react";
 import { useEffect, useRef } from "react";
+import { TermHint } from "./TermHint";
 
 export function ModuleTabs({ tabs, active, onChange, label, variant = "default" }: {
   tabs: { id: string; label: string; count?: number; disabled?: boolean }[]; active: string; onChange: (id: string) => void; label: string; variant?: "default" | "compact";
@@ -32,15 +33,15 @@ export function ModuleTabs({ tabs, active, onChange, label, variant = "default" 
   )}</nav>;
 }
 
-export function MetricCard({ label, value, hint, icon: Icon, accent = false, onClick, selected = false, disabled = false }: {
-  label: string; value: string; hint: string; icon: LucideIcon; accent?: boolean; onClick?: () => void; selected?: boolean; disabled?: boolean;
+export function MetricCard({ label, value, hint, icon: Icon, accent = false, onClick, selected = false, disabled = false, explanation }: {
+  label: string; value: string; hint: string; icon: LucideIcon; accent?: boolean; onClick?: () => void; selected?: boolean; disabled?: boolean; explanation?: string;
 }) {
   if (onClick) return <button type="button" className="tf-metric-card tf-metric-control" aria-pressed={selected} disabled={disabled} onClick={onClick}>
     <span className="tf-metric-label"><span>{label}</span><span className="tf-metric-icon"><Icon size={18} aria-hidden="true" /></span></span>
     <span className="tf-metric-value block">{value}</span><span className="tf-metric-hint block">{hint}</span>
   </button>;
   return <div className={`tf-metric-card${accent ? " is-accent" : ""}`}>
-    <div className="tf-metric-label"><span>{label}</span><span className="tf-metric-icon"><Icon size={18} aria-hidden="true" /></span></div>
+    <div className="tf-metric-label"><span>{label}{explanation && <TermHint label={label} explanation={explanation} />}</span><span className="tf-metric-icon"><Icon size={18} aria-hidden="true" /></span></div>
     <p className="tf-metric-value">{value}</p><p className="tf-metric-hint">{hint}</p>
   </div>;
 }

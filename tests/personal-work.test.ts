@@ -107,5 +107,6 @@ test("liquidation and DD setup use existing prerequisites and never appear to pa
   assert.equal(derivePersonalWork(input({ fullAccess: true, requests: [own], liquidation: { ...liquidation, hasSigned: true } })).items.length, 0);
   const ac = { state: "DRAFT", totalLines: 1, canDecide: false, canReview: false, ddConfigured: false };
   assert.equal(derivePersonalWork(input({ fullAccess: true, actor: { id: "admin", role: "ADMIN" }, ac })).counts.BLOCKING, 1);
+  assert.equal(derivePersonalWork(input({ fullAccess: true, actor: { id: "admin", role: "ADMIN" }, ac })).items[0].action.href, "/workflow?tab=templates");
   assert.equal(derivePersonalWork(input({ fullAccess: true, ac })).counts.BLOCKING, 0);
 });

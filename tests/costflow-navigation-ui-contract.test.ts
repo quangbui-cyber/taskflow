@@ -22,29 +22,20 @@ test("FinancialLifecycleBar: exposes 5 sequential stages and stage indicators", 
   assert.match(code, /currentProjectStageIndex/, "Must calculate active organizational stage");
 });
 
-test("CostFlowActionBanner: role-aware smart next action guidance", () => {
+test("overview separates projected personal work from supplied project readiness issues", () => {
   const code = source("components/costflow/navigation/CostFlowActionBanner.tsx");
-
-  // Prioritizes approval actions for reviewer
-  assert.match(code, /myPendingRequests/, "Must detect pending approvals for current user");
-  assert.match(code, /Bạn có.*hồ sơ đang chờ phê duyệt/, "Must present urgent approval alert");
-
-  // Prioritizes returned requests for creator
-  assert.match(code, /myReturnedRequests/, "Must detect returned requests");
-
-  // Onboarding & Lifecycle stages
-  assert.match(code, /Khởi tạo Báo giá đầu tiên/, "Must guide to step 1 when no quotations");
-  assert.match(code, /Lập dự toán chi phí nội bộ \(IC\)/, "Must guide to step 2 when quotation exists");
-  assert.match(code, /khoản chi thực tế \(AC\) chưa đủ hóa đơn/, "Must warn about missing evidence");
-  assert.match(code, /Dự án đã đủ điều kiện lập Quyết toán/, "Must guide to settlement when ready");
-  assert.match(code, /Dự án đã đóng tài chính/, "Must show completion when closed");
+  const work = source("components/costflow/overview/PersonalWorkList.tsx");
+  assert.doesNotMatch(code, /requests\.filter|currentStep|đủ điều kiện lập Quyết toán/);
+  assert.match(work, /work\.items\.filter/);
+  assert.match(work, /Chưa tải được danh sách việc cá nhân/);
+  assert.match(work, /item\.action\.href/);
 });
 
 test("CostFlowPanel: mounts FinancialLifecycleBar and CostFlowActionBanner", () => {
   const code = source("components/CostFlowPanel.tsx");
 
   assert.match(code, /import FinancialLifecycleBar from/, "Must import FinancialLifecycleBar");
-  assert.match(code, /import CostFlowActionBanner from/, "Must import CostFlowActionBanner");
+  assert.match(code, /import CostFlowActionBanner/, "Must import project issue rendering");
   assert.match(code, /<FinancialLifecycleBar/, "Must render FinancialLifecycleBar");
   assert.match(code, /<CostFlowActionBanner/, "Must render CostFlowActionBanner on overview");
 });
@@ -59,7 +50,10 @@ test("CostFlowPanel: Sprint 2 UX - Scope sub-views, dual-labeling and prioritize
   assert.match(code, /Thanh lý & Công nợ AR/, "Must offer Thanh lý sub-tab");
 
   // Overview keeps the four confirmed before-VAT metrics.
-  for (const label of ["Doanh thu · Trước VAT", "IC · Trước VAT", "AC phát sinh · Trước VAT", "Lợi nhuận dự kiến · Trước VAT"]) assert.ok(code.includes(label));
+  const cards = source("components/costflow/overview/FinancialSummaryCards.tsx");
+  for (const label of ["Doanh thu · Trước VAT", "IC · Trước VAT", "AC phát sinh · Trước VAT", "Lợi nhuận dự kiến · Trước VAT"]) assert.ok(cards.includes(label));
+  assert.match(cards, /displayFinancialMetric\(summary\[card\.key\]\)/);
+  assert.match(cards, /financialMetricHint\(summary\[card\.key\]\)/);
   assert.doesNotMatch(code, /metrics\.incurredNet|cashTotal|latestQuotationGross/);
 
   // Prioritized approvals badge

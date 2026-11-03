@@ -112,6 +112,11 @@ textarea.tf-field { resize: vertical; min-height: 104px; }
 .tf-ui-dialog.tf-customer-quotation-dialog { width: min(1180px, calc(100% - 32px)); }
 
 /* Phase16 shared patterns; adoption stays with the owning CostFlow panels. */
+.tf-personal-work-rows > li, .tf-costflow-issues li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3); padding-block: var(--space-3); border-bottom: 1px solid var(--border); }
+.tf-personal-work-rows > li > div, .tf-costflow-issues li > div { flex: 1 1 220px; min-width: 0; overflow-wrap: anywhere; }
+.tf-personal-work-rows > li:last-child, .tf-costflow-issues li:last-child { border-bottom: 0; }
+.tf-costflow-issues { padding: var(--space-4); border-radius: var(--radius-panel); background: var(--warning-soft); }
+.tf-costflow-financial-cards > .tf-metric-card { height: 100%; }
 .tf-ui-section-header { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: var(--space-4); }
 .tf-ui-section-header > div { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
 .tf-ui-filter-bar { display: flex; flex-wrap: wrap; align-items: end; gap: var(--space-3); }

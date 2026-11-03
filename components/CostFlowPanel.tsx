@@ -11,20 +11,21 @@ import SettlementPanel from "@/components/SettlementPanel";
 import CustomerLiquidationPanel from "@/components/costflow/customer/CustomerLiquidationPanel";
 import CustomerAcceptanceExport from "@/components/costflow/customer/CustomerAcceptanceExport";
 import FinancialLifecycleBar from "@/components/costflow/navigation/FinancialLifecycleBar";
-import CostFlowActionBanner from "@/components/costflow/navigation/CostFlowActionBanner";
+import CostFlowActionBanner, { type CostFlowIssue } from "@/components/costflow/navigation/CostFlowActionBanner";
+import PersonalWorkList from "@/components/costflow/overview/PersonalWorkList";
+import FinancialSummaryCards from "@/components/costflow/overview/FinancialSummaryCards";
+import { Collapsible } from "@/components/ui/Collapsible";
 import { Button } from "@/components/ui/Button";
 import { Select } from "@/components/ui/Field";
 import { Alert, Badge, Panel, Table } from "@/components/ui/Presentation";
 import { ModuleTabs } from "@/components/ui/ModuleUI";
 import { workingIcRevision } from "@/lib/costflow/budgetRevisions";
-import { displayFinancialMetric, financialMetricHint } from "@/lib/costflow/financialSummary";
 import { confirmDiscardChanges } from "@/lib/ui/useDirtyGuard";
 import type { CustomerAccountingReadModel } from "@/lib/costflow/customerAccounting";
 import type { FinancialSummary } from "@/lib/costflow/financialSummary";
 import type { CashRow, FinanceData, IcRevision, RequestPayload } from "@/lib/costflow/types";
 import type { ApprovalStep } from "@/lib/workflow/approval";
-import { WORKFLOW_HUB_HREF } from "@/lib/workflow/routes";
-import { ArrowRight, FilePlus2, FileText, Plus } from "lucide-react";
+import { FilePlus2, Plus } from "lucide-react";
 
 export type Request = {
   id: string;
@@ -159,7 +160,7 @@ function approvalReadiness(finance: Finance): ReadinessItem[] {
   const owner = finance.project.ownerId ? people.get(finance.project.ownerId) : undefined;
   const creatorsWithoutManager = finance.project.members
     .map(member => people.get(member.userId))
-    .filter((person): person is Finance["users"][number] => !!person && ["ACCOUNT", "ADMIN"].includes(person.role) && !person.managerId);
+    .filter((person): person is Finance["users"][number] => !!person && ["ACCOUNT", "ADMIN"].includes(person.role) && (!person.managerId || !people.has(person.managerId)));
   return [
     {
       label: "Quản lý duyệt hồ sơ IC và hồ sơ chi",
@@ -168,14 +169,14 @@ function approvalReadiness(finance: Finance): ReadinessItem[] {
         ? `Lấy theo Quản lý trực tiếp của người lập. Chưa có Quản lý trực tiếp: ${creatorsWithoutManager.map(person => person.name).join(", ")}. Hồ sơ do những người này lập chưa gửi duyệt được.`
         : "Lấy theo Quản lý trực tiếp của người lập.",
     },
-    { label: "Kế toán", ok: !!config.accountantId, detail: config.accountantId ? people.get(config.accountantId)?.name ?? "Đã phân công" : "Chưa phân công. Hồ sơ IC, hồ sơ chi và quyết toán đều cần bước này." },
-    { label: "CEO", ok: !!config.ceoId, detail: config.ceoId ? people.get(config.ceoId)?.name ?? "Đã phân công" : "Chưa phân công. Hồ sơ IC, hồ sơ chi và quyết toán đều cần bước này." },
+    { label: "Kế toán", ok: people.has(config.accountantId), detail: people.has(config.accountantId) ? people.get(config.accountantId)!.name : "Chưa phân công. Hồ sơ IC, hồ sơ chi và quyết toán đều cần bước này." },
+    { label: "CEO", ok: people.has(config.ceoId), detail: people.has(config.ceoId) ? people.get(config.ceoId)!.name : "Chưa phân công. Hồ sơ IC, hồ sơ chi và quyết toán đều cần bước này." },
     {
       label: "Quản lý duyệt quyết toán",
-      ok: !!owner?.managerId,
+      ok: !!owner?.managerId && people.has(owner.managerId),
       detail: !owner
         ? "Chưa xác định Project Owner."
-        : owner.managerId
+        : owner.managerId && people.has(owner.managerId)
           ? `Quản lý trực tiếp của Project Owner (${owner.name}): ${people.get(owner.managerId)?.name ?? "đã có"}.`
           : `Project Owner ${owner.name} chưa có Quản lý trực tiếp, nên chưa tạo được hồ sơ quyết toán.`,
     },
@@ -202,16 +203,6 @@ function ApprovalReadiness({ finance, isAdmin, onlyProblems = false }: { finance
   </div>;
 }
 
-function SummaryItem({ label, value, hint, accent }: { label: string; value: string; hint: string; accent?: boolean }) {
-  return (
-    <div className={`tf-summary-item${accent ? " tf-summary-item-accent" : ""}`}>
-      <span className="tf-summary-label">{label}</span>
-      <span className="tf-summary-value">{value}</span>
-      <span className="tf-summary-hint">{hint}</span>
-    </div>
-  );
-}
-
 export default function CostFlowPanel({ finance, user, projectHeading, initialTab }: { finance: Finance; user: { id: string; role: string }; projectHeading: ReactNode; initialTab?: string }) {
   const [tab, setTabState] = useState<CostFlowTabId | null>(resolveTab(initialTab));
   const [scopeSubTab, setScopeSubTab] = useState<"quotes" | "acceptance" | "liquidation">("quotes");
@@ -226,7 +217,6 @@ export default function CostFlowPanel({ finance, user, projectHeading, initialTa
   }).length;
   const effective = finance.data.revisions.find(revision => revision.effective);
   const metrics = finance.financialSummary;
-  const users = new Map(finance.users.map(person => [person.id, person.name]));
   let working: ReturnType<typeof workingIcRevision> = undefined;
   let workingError = "";
   try { working = workingIcRevision(finance.data, finance.requests); } catch (error) { workingError = error instanceof Error ? error.message : "Cần đối soát revision"; }
@@ -243,6 +233,33 @@ export default function CostFlowPanel({ finance, user, projectHeading, initialTa
       ]
     : [["approvals", "Hồ sơ được giao"]];
   const activeTab: CostFlowTabId = anchor ? "approvals" : tab && tabs.some(([id]) => id === tab) ? tab : finance.fullAccess ? "overview" : "approvals";
+
+  const projectIssues: CostFlowIssue[] = finance.fullAccess && !finance.data.closed
+    ? approvalReadiness(finance).filter(item => !item.ok).map(item => ({
+      id: `readiness:${item.label}`, title: item.label, description: item.detail,
+      action: user.role === "ADMIN"
+        ? { label: "Bổ sung phân công", href: item.label.includes("(DD)") ? "/workflow?tab=templates" : item.label.includes("Quản lý") ? "/admin?tab=users" : `/projects/${finance.project.id}/costflow?tab=settings` }
+        : { label: "Xem hồ sơ và liên hệ Admin", href: `/projects/${finance.project.id}/costflow?tab=approvals` },
+    })) : [];
+  const currentPerson = finance.users.find(person => person.id === user.id);
+  if (canCreate && !finance.data.closed && !finance.project.members.some(member => member.userId === user.id)
+    && (!currentPerson?.managerId || !finance.users.some(person => person.id === currentPerson.managerId))) {
+    projectIssues.push({ id: "own-manager", title: "Bạn chưa có Quản lý trực tiếp đang hoạt động",
+      description: "Bạn vẫn lưu nháp được; cần Admin bổ sung Quản lý trực tiếp trước khi gửi IC hoặc hồ sơ chi.",
+      action: { label: "Bổ sung Quản lý trực tiếp", href: "/admin?tab=users" } });
+  }
+  const acProjectScope = finance.actualCosts?.controlCenter.capabilities.account || finance.actualCosts?.controlCenter.capabilities.audit;
+  const acSheet = finance.actualCosts?.sheet;
+  if (acProjectScope && !finance.data.closed && acSheet?.missingEvidenceLines) projectIssues.push({
+    id: "ac-evidence", title: `${acSheet.missingEvidenceLines} dòng AC cần kiểm tra chứng từ`,
+    description: "Mở Bảng AC để đối chiếu chứng từ và giải trình theo từng khoản.",
+    action: { label: "Kiểm tra Bảng AC", href: `/projects/${finance.project.id}/costflow?tab=expense` },
+  });
+  if (acProjectScope && !finance.data.closed && acSheet?.overBudgetLines) projectIssues.push({
+    id: "ac-budget", title: `${acSheet.overBudgetLines} nhóm AC vượt IC trước VAT`,
+    description: "Đối chiếu chi phí và giải trình; cảnh báo không tự thay đổi quyền duyệt hay quyền chi tiền.",
+    action: { label: "Đối chiếu AC và IC", href: `/projects/${finance.project.id}/costflow?tab=expense` },
+  });
 
   const setTab = (next: string) => {
     const resolved = resolveTab(next);
@@ -305,7 +322,7 @@ export default function CostFlowPanel({ finance, user, projectHeading, initialTa
   return <div className="space-y-4">
     <section className="tf-costflow-hero">
       <div className="tf-costflow-hero-heading">{projectHeading}<div className="flex flex-wrap items-center gap-2">
-        {activeTab === "overview" && <Link className="tf-button-secondary" href={WORKFLOW_HUB_HREF}>Hồ sơ & Trình duyệt</Link>}
+        {activeTab === "overview" && <Button variant="secondary" onClick={() => setTab("approvals")}>Xem tất cả hồ sơ</Button>}
         {activeTab === "scope" && canCreate && !finance.data.closed && (
           <Link className="tf-button-primary tf-button-size-sm" href={worksheetHref()}>
             <Plus size={15} aria-hidden="true" />Tạo Báo giá &amp; IC mới
@@ -351,46 +368,27 @@ export default function CostFlowPanel({ finance, user, projectHeading, initialTa
       />
     )}
 
-    {finance.fullAccess && activeTab === "overview" && (
-      <div className="space-y-4">
-        <CostFlowActionBanner
-          finance={finance}
-          user={user}
-          onSelectTab={setTab}
-          worksheetHref={worksheetHref(working ?? effective)}
-        />
-
-        <div className="tf-summary-strip">
-          <SummaryItem
-            label="Doanh thu · Trước VAT"
-            value={displayFinancialMetric(metrics?.revenue)}
-            hint={financialMetricHint(metrics?.revenue)}
-          />
-          <SummaryItem
-            label="IC · Trước VAT"
-            value={displayFinancialMetric(metrics?.ic)}
-            hint={financialMetricHint(metrics?.ic)}
-          />
-          <SummaryItem
-            label="AC phát sinh · Trước VAT"
-            value={displayFinancialMetric(metrics?.ac)}
-            hint={financialMetricHint(metrics?.ac)}
-          />
-          <SummaryItem
-            label="Lợi nhuận dự kiến · Trước VAT"
-            value={displayFinancialMetric(metrics?.profit)}
-            hint={financialMetricHint(metrics?.profit)}
-            accent
-          />
-        </div>
-      </div>
-    )}
-
-    {activeTab === "overview" && <div className="tf-workspace-grid">
-      <Panel><div className="tf-section-heading"><div><h2>{finance.data.revisions.length ? "Hồ sơ gần đây" : "Bắt đầu ngân sách dự án"}</h2><p>Theo dõi dự toán, hồ sơ chi và tiền thực tế trong cùng project.</p></div></div>
-        {finance.requests.length ? <Table caption="Các hồ sơ cập nhật gần đây" hideCaption className="tf-overview-request-table"><thead><tr><th scope="col">Hồ sơ</th><th scope="col">Loại</th><th scope="col">Trạng thái</th></tr></thead><tbody>{finance.requests.slice(0, 5).map(request => <tr key={request.id}><td><button type="button" className="tf-inbox-row-title text-left" onClick={() => openApproval(request.id)}>{request.title}</button></td><td>{KIND_LABELS[request.kind] ?? request.kind}</td><td><Badge tone={STATE_TONES[request.state] ?? "neutral"}>{STATE_LABELS[request.state] ?? request.state}</Badge></td></tr>)}</tbody></Table> : <div className="py-8"><p className="mb-2 text-lg font-semibold">Project chưa có IC</p><p className="mb-6 max-w-lg text-sm text-[var(--text-secondary)]">Tạo dự toán đầu tiên, chọn nguồn và nhập chi phí theo từng hạng mục.</p>{canCreate && !finance.data.closed && <Link className="tf-button-primary" href={worksheetHref()}><Plus size={16} aria-hidden="true" />Tạo IC đầu tiên</Link>}</div>}
-      </Panel>
-      <aside className="tf-summary-card"><h3>Thiết lập project</h3><div className="mt-4 space-y-4"><ApprovalReadiness finance={finance} isAdmin={user.role === "ADMIN"} onlyProblems />{[["Kế toán", finance.data.config.accountantId], ["CEO", finance.data.config.ceoId], ["Quản lý đóng/mở", finance.data.config.managerId]].map(([label, id]) => <div key={label}><p className="tf-list-meta">{label}</p><p className={`mt-1 text-sm font-medium${!id ? " text-[var(--warning)]" : ""}`}>{users.get(id) ?? "Chưa phân công"}</p></div>)}{user.role === "ADMIN" && <Button variant="secondary" size="sm" onClick={() => setTab("settings")}>Cập nhật phân công<ArrowRight size={14} aria-hidden="true" /></Button>}<div className="border-t border-[var(--border)] pt-4"><Link className="tf-link inline-flex items-center gap-2 text-sm" href={`/projects/${finance.project.id}?tab=files`}><FileText size={15} aria-hidden="true" />Tài liệu project</Link><p className="tf-ui-help">Chứng từ đã lưu được dùng cho hồ sơ chi.</p></div></div></aside>
+    {finance.fullAccess && activeTab === "overview" && <div className="space-y-4">
+      <PersonalWorkList work={finance.personalWork} empty={!working && !effective && !finance.data.closed ? {
+        title: "Chưa có IC đang xử lý hoặc có hiệu lực",
+        description: canCreate ? "Lập dự toán đầu tiên để bắt đầu đối chiếu ngân sách và chi phí." : "Cần Account lập IC trước khi dùng ngân sách dự án.",
+        action: canCreate ? { label: "Lập Báo giá & IC", href: worksheetHref(), primary: true } : undefined,
+      } : { title: "Chưa có việc đến lượt bạn", description: finance.data.closed ? "Tài chính dự án đã đóng. Bạn vẫn xem được hồ sơ và lịch sử trong phạm vi được phép." : "Các hồ sơ chưa đến lượt bạn được theo dõi riêng; số liệu tài chính vẫn cần đối chiếu.",
+        action: { label: "Xem IC", href: `/projects/${finance.project.id}/costflow?tab=ic` } }}>
+        <CostFlowActionBanner issues={projectIssues} />
+      </PersonalWorkList>
+      <FinancialSummaryCards summary={metrics} />
+      <PersonalWorkList work={finance.personalWork} waiting />
+      {finance.requests.length > 0 && <Collapsible title="Tra cứu hồ sơ gần đây" summary={<Badge>{Math.min(5, finance.requests.length)} hồ sơ gần đây</Badge>}>
+        <Table caption="Các hồ sơ cập nhật gần đây" hideCaption className="tf-overview-request-table">
+          <thead><tr><th scope="col">Hồ sơ</th><th scope="col">Loại</th><th scope="col">Trạng thái</th></tr></thead>
+          <tbody>{finance.requests.slice(0, 5).map(request => <tr key={request.id}>
+            <td><button type="button" className="tf-inbox-row-title text-left" onClick={() => openApproval(request.id)}>{request.title}</button></td>
+            <td>{KIND_LABELS[request.kind] ?? "Hồ sơ tài chính"}</td>
+            <td><Badge tone={STATE_TONES[request.state] ?? "neutral"}>{STATE_LABELS[request.state] ?? "Chưa xác định"}</Badge></td>
+          </tr>)}</tbody>
+        </Table>
+      </Collapsible>}
     </div>}
 
     {activeTab === "scope" && (
