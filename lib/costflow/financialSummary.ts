@@ -40,7 +40,7 @@ export type FinancialSummary = {
   ic: FinancialMetric;
   ac: FinancialMetric;
   profit: FinancialMetric & { percent: string | null };
-  receivable: FinancialMetric & { reference: { value: string; basis: "TRUOC_VAT"; source: "CURRENT_PO_NET" } | null; collectedGross: string };
+  receivable: FinancialMetric & { targetGross: string | null; reference: { value: string; basis: "TRUOC_VAT"; source: "CURRENT_PO_NET" } | null; collectedGross: string };
   actualCostCount: number;
   invalidActualCostCount: number;
   validActualCostSubtotalNet: string;
@@ -114,6 +114,7 @@ export function deriveFinancialSummary(input: FinancialSummaryInput): FinancialS
   const receivable = {
     ...metric(hasGrossTarget ? accounting.receivable.outstandingGross : null, !hasGrossTarget ? "CHUA_DU_DU_LIEU" : accounting.currentLiquidation ? "OK" : "TAM_TINH", hasGrossTarget ? accounting.receivable.source : "NO_GROSS_RECEIVABLE_SOURCE", hasGrossTarget ? sourceLabel : "Chưa có nguồn công nợ gồm VAT", "GOM_VAT"),
     reference: !hasGrossTarget && pos.length ? { value: poNet, basis: "TRUOC_VAT" as const, source: "CURRENT_PO_NET" as const } : null,
+    targetGross: hasGrossTarget ? accounting.receivable.targetGross : null,
     collectedGross: accounting.receivable.collectedGross,
   };
   let cash: FinancialSummary["cash"];

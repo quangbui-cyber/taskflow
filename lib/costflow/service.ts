@@ -2,7 +2,7 @@ import "server-only";
 import { randomUUID, createHash } from "node:crypto";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
-import { calculateLineCost, compare, decimal, round, sum } from "./money";
+import { calculateLineCost, compare, decimal } from "./money";
 import { closeProjectRequest, decideFinancialClose, planReopenedDossierDelta, twoWayCloseBlockers, type FinancialCloseRequestRecord, type ReopenedDossierSource, type TwoWayCloseInput } from "./reconciliation";
 import { emptyFinance, type FinanceData, type IcLine, type QuotationLine, type RequestPayload } from "./types";
 import { decide, validateSteps, type ApprovalStep, type Decision } from "@/lib/workflow/approval";
@@ -32,8 +32,8 @@ import { resolveProductionApprovedActualCost } from "./approvedActualCost";
 import { loadActualCosts } from "./actualCostReadModel";
 import { operationAssignmentIds } from "./actualCostControlCenter";
 import { approvedActualSettlementRoute, calculateSelectedAdvanceSettlement, type AdvanceSourceSelection } from "./paymentSettlement";
-import { deriveCustomerAccounting, validateLiquidationAmounts } from "./customerAccounting";
-import { projectQuotation } from "./quotationProjection";
+import { validateLiquidationAmounts } from "./customerAccounting";
+import { deriveFinancialSummary } from "./financialSummary";
 import { createCustomerAcceptanceSnapshot, parseCustomerAcceptanceProjection, type CustomerAcceptanceActualInput } from "./customerAcceptanceProjection";
 import { appendDigitalSigningEvent, finalizeDigitalApprovedSnapshot, requiresDigitalSignature, type DigitalSigningRole } from "@/lib/workflow/signing";
 import {
@@ -477,23 +477,13 @@ export async function loadFinance(projectId: string, actor: Actor) {
     prisma.customerLiquidation.findMany({ where: { projectId }, include: { evidence: { select: { id: true, name: true, sha256: true } } }, orderBy: { version: "asc" } }),
     prisma.customerCashIn.findMany({ where: { projectId }, include: { evidence: { select: { id: true, name: true, sha256: true } } }, orderBy: [{ occurredAt: "asc" }, { createdAt: "asc" }] }),
   ]) : [[], []];
-  let quotation: { net: string; gross: string } | null = null;
-  const latestQuotation = savedData?.quotations?.at(-1);
-  if (latestQuotation) {
-    try {
-      const amount = projectQuotation(latestQuotation).amount;
-      quotation = { net: amount.net, gross: amount.gross };
-    } catch {
-      quotation = null;
-    }
-  }
-  const purchaseOrderNet = savedData ? round(sum(currentPurchaseOrders(savedData.pos).map(po => decimal(po.net)))) : "0";
-  const customerAccounting = deriveCustomerAccounting({
+  const { accounting: customerAccounting, ...financialSummary } = deriveFinancialSummary({
+    data: savedData ?? emptyFinance(),
     liquidations: customerLiquidations.map(item => ({ id: item.id, version: item.version, documentNumber: item.documentNumber, signedAt: item.signedAt.toISOString(), netAmount: item.netAmount, vatAmount: item.vatAmount, grossAmount: item.grossAmount, evidence: item.evidence, createdAt: item.createdAt.toISOString() })),
     cashIns: customerCashIns.map(item => ({ id: item.id, liquidationId: item.liquidationId, milestone: item.milestone, occurredAt: item.occurredAt.toISOString(), amount: item.amount, reference: item.reference, evidence: item.evidence, createdAt: item.createdAt.toISOString() })),
-    quotation,
-    purchaseOrderNet,
-    actualCosts: (actualCosts?.lines ?? []).flatMap(line => line.cost ? [{ stableLineId: line.stableLineId, source: line.source, cost: line.cost }] : []),
+    actualCosts: (actualCosts?.lines ?? []).map(line => ({ stableLineId: line.stableLineId, source: line.source, cost: line.cost ?? null })),
+    actualCostScope: actualCosts?.controlCenter.capabilities.account || actualCosts?.controlCenter.capabilities.audit ? "PROJECT" : "RESTRICTED",
+    cash,
   });
   const canManageCustomerAccounting = activeActor.role === "ADMIN" || project.members.some(item => item.userId === actor.id);
   const customerAcceptanceSnapshots = fullAccess ? (await prisma.customerAcceptanceSnapshot.findMany({
@@ -593,7 +583,7 @@ export async function loadFinance(projectId: string, actor: Actor) {
     signingState: correction.correctionVersion?.request.signingLifecycle?.evidenceState ?? "NOT_CREATED",
     baseObligations: correction.baseVersion.obligations.map(obligation => ({ id: obligation.id, recipientKey: obligation.recipientKey, amountDue: obligation.amountDue, paidAmount: obligation.cashAllocations.reduce((total, row) => total + BigInt(row.amount), BigInt(0)).toString() })),
   } : null;
-  return { project: { ...project, members: fullAccess ? project.members : [], client: fullAccess ? project.client : null }, clients, suppliers, fullAccess, canManageCustomerAccounting, canManageSettlementCash, settlementObligationProgress, version: workspace?.version ?? 0, data: fullAccess && savedData ? savedData : { ...emptyFinance(), closed: savedData?.closed ?? false }, requests: visible.map(({ signingLifecycle, ...request }) => ({ ...request, signingMode: signingLifecycle?.mode ?? null, signingEvidenceState: signingLifecycle?.evidenceState ?? null })), cash, users, files, evidence, supplements, history, paymentDossiers, paymentLedger, actualCosts, customerAccounting, customerAcceptanceSnapshots, exportSources, settlementDossier, settlementCorrection };
+  return { project: { ...project, members: fullAccess ? project.members : [], client: fullAccess ? project.client : null }, clients, suppliers, fullAccess, canManageCustomerAccounting, canManageSettlementCash, settlementObligationProgress, version: workspace?.version ?? 0, data: fullAccess && savedData ? savedData : { ...emptyFinance(), closed: savedData?.closed ?? false }, requests: visible.map(({ signingLifecycle, ...request }) => ({ ...request, signingMode: signingLifecycle?.mode ?? null, signingEvidenceState: signingLifecycle?.evidenceState ?? null })), cash, users, files, evidence, supplements, history, paymentDossiers, paymentLedger, actualCosts, customerAccounting, financialSummary: fullAccess ? financialSummary : undefined, customerAcceptanceSnapshots, exportSources, settlementDossier, settlementCorrection };
 }
 
 function correctionScopesForRead(value: Prisma.JsonValue) {

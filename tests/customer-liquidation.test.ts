@@ -66,7 +66,7 @@ test("customer accounting UI: Scope owns liquidation while AR and outgoing cash 
   assert.match(workspace, /activeTab === "scope"[\s\S]*CustomerLiquidationPanel/);
   assert.match(panel, /SAVE_CUSTOMER_LIQUIDATION/);
   assert.match(cashIn, /ADD_CUSTOMER_CASH_IN/);
-  assert.match(panel, /AR còn phải thu/);
-  assert.match(panel, /Net margin/);
+  assert.match(panel, /Khách còn nợ · Gồm VAT/);
+  assert.match(panel, /Lợi nhuận dự kiến · Trước VAT/);
   assert.match(cashIn, /không tạo cash OUT, hồ sơ chi hoặc quyền thanh toán/);
 });

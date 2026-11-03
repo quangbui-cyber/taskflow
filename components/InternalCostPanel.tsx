@@ -33,10 +33,8 @@ import EditIcLineModal from "@/components/EditIcLineModal";
 import IcEvidencePanel from "@/components/IcEvidencePanel";
 import { workingIcRevision } from "@/lib/costflow/budgetRevisions";
 import { icStatusProjection, effectiveBaseline } from "@/lib/costflow/icEffectiveness";
-import { calculateCost, calculateMargin, displayMoney, totals, type CalculatedCost } from "@/lib/costflow/money";
-import { completeIcLines } from "@/lib/costflow/budgetDraft";
+import { calculateLineCost, calculateMargin, displayMoney, totals, type CalculatedCost } from "@/lib/costflow/money";
 import { matchIcLineToQuotation } from "@/lib/costflow/budgetQuotation";
-import { currentPurchaseOrders } from "@/lib/costflow/budgetSources";
 import type { IcLine, IcRevision } from "@/lib/costflow/types";
 
 import { STATE_LABELS as STATE } from "@/lib/costflow/labels";
@@ -222,8 +220,9 @@ export default function InternalCostPanel({
       let effectiveCost = line.cost;
       if (!effectiveCost && effectiveQty && line.unitPrice?.trim()) {
         try {
-          effectiveCost = calculateCost({
+          effectiveCost = calculateLineCost({
             quantity: effectiveQty,
+            days: line.days,
             unitPrice: line.unitPrice,
             basis: line.basis || "NET",
             vatPercent: line.vatPercent || "8",
@@ -256,83 +255,17 @@ export default function InternalCostPanel({
     return totals(validCosts);
   }, [visibleRevision, resolvedLines]);
 
-  // Calculate totals for effective baseline
-  const effectiveTotals = useMemo(() => {
-    if (!effective) return null;
-    try {
-      const completeLines = completeIcLines(effective.lines);
-      const validCosts = completeLines.flatMap(l => (l.cost ? [l.cost] : []));
-      return totals(validCosts);
-    } catch {
-      const validCosts = effective.lines.flatMap(l => (l.cost ? [l.cost] : []));
-      return totals(validCosts);
-    }
-  }, [effective]);
-
-  // Revenue from PO or latest quotation
-  const revenueTotal = useMemo(() => {
-    const validPos = currentPurchaseOrders(finance.data.pos);
-    const poNetTotal = validPos.reduce((acc, p) => acc + (parseFloat(p.net) || 0), 0);
-    if (poNetTotal > 0) return poNetTotal;
-    if (latestQuotation?.lines?.length) {
-      const quoteCosts = latestQuotation.lines.map(l => {
-        try {
-          return calculateCost({
-            quantity: l.quantity,
-            unitPrice: l.unitPrice,
-            basis: "NET",
-            vatPercent: l.vatPercent || "8"
-          });
-        } catch {
-          return null;
-        }
-      }).filter(Boolean);
-      const qTotals = totals(quoteCosts.filter((cost): cost is CalculatedCost => cost !== null));
-      return parseFloat(qTotals.net) || 0;
-    }
-    return 0;
-  }, [finance.data.pos, latestQuotation]);
-
-  // Projected margin for effective baseline
-  const effectiveMargin = useMemo(() => {
-    if (!effectiveTotals || revenueTotal <= 0) return null;
-    const costNetNum = parseFloat(effectiveTotals.net) || 0;
-    const marginAmount = revenueTotal - costNetNum;
-    const marginPercent = ((marginAmount / revenueTotal) * 100).toFixed(1);
-    return { amount: Math.round(marginAmount).toString(), percent: marginPercent };
-  }, [effectiveTotals, revenueTotal]);
-
-  // Vendor statistics for visible revision
-  const vendorStats = useMemo(() => {
-    if (!visibleRevision) return { uniqueVendors: 0, assignedLines: 0, evidenceCount: 0, totalLines: 0 };
-    const vendorIds = new Set<string>();
-    let assigned = 0;
-    let evidenceCount = 0;
-
-    visibleRevision.lines.forEach(l => {
-      if (l.vendorId) {
-        vendorIds.add(l.vendorId);
-        assigned++;
-      }
-      if ((l.evidenceIds && l.evidenceIds.length > 0) || l.evidenceReason) {
-        evidenceCount++;
-      }
-    });
-
-    return {
-      uniqueVendors: vendorIds.size,
-      assignedLines: assigned,
-      evidenceCount,
-      totalLines: visibleRevision.lines.length,
-    };
-  }, [visibleRevision]);
-
-  // Cash disbursed to vendors
-  const disbursedTotal = useMemo(() => {
-    return finance.cash
-      .filter(c => c.direction === "OUT")
-      .reduce((sum, c) => sum + (parseFloat(c.amount) || 0), 0);
-  }, [finance.cash]);
+  // Project totals come from the server projection. Detailed matched-line
+  // margins below are worksheet estimates, separate from incurred-AC profit.
+  const effectiveMargin = finance.financialSummary?.budgetEstimate;
+  const budgetSummary = visibleRevision ? finance.financialSummary?.budgets[visibleRevision.id] : undefined;
+  const vendorStats = {
+    uniqueVendors: budgetSummary?.suppliers ?? 0,
+    assignedLines: budgetSummary?.assignedLines ?? 0,
+    evidenceCount: budgetSummary?.evidenceLines ?? 0,
+    totalLines: budgetSummary?.totalLines ?? 0,
+  };
+  const disbursedTotal = finance.financialSummary?.cash.outGross;
 
   // Map each line to its calculated margin against matched quotation line
   const lineMargins = useMemo(() => {
@@ -646,28 +579,26 @@ export default function InternalCostPanel({
         {visibleTotals ? (
           <div className="tf-summary-strip mt-3">
             <div className="tf-summary-item">
-              <span className="tf-summary-label">Tổng dự toán Gross</span>
+              <span className="tf-summary-label">Dự toán IC · Gồm VAT</span>
               <span className="tf-summary-value text-[#587216]">{displayMoney(visibleTotals.gross)}</span>
-              <span className="tf-summary-hint">Net: {displayMoney(visibleTotals.net)} ({visibleRevision?.lines.length ?? 0} dòng)</span>
+              <span className="tf-summary-hint">Trước VAT: {displayMoney(visibleTotals.net)} ({visibleRevision?.lines.length ?? 0} dòng)</span>
             </div>
             <div className="tf-summary-item">
-              <span className="tf-summary-label">Dự toán Margin</span>
-              <span className="tf-summary-value text-[var(--success)]">{effectiveMargin ? `${effectiveMargin.percent}%` : "—"}</span>
-              <span className="tf-summary-hint">{effectiveMargin ? `Lợi nhuận ~ ${displayMoney(effectiveMargin.amount)}` : "Cần doanh thu PO/BG"}</span>
+              <span className="tf-summary-label">Doanh thu − IC · Trước VAT</span>
+              <span className="tf-summary-value text-[var(--success)]">{effectiveMargin?.percent != null ? `${effectiveMargin.percent.replace(".", ",")}%` : "—"}</span>
+              <span className="tf-summary-hint">{effectiveMargin ? `Ước tính theo IC: ${displayMoney(effectiveMargin.net)}` : "Chưa đủ doanh thu hoặc IC có hiệu lực"}</span>
             </div>
             <div className="tf-summary-item">
-              <span className="tf-summary-label">Đã giải ngân / Tạm ứng</span>
-              <span className="tf-summary-value">{displayMoney(String(disbursedTotal))}</span>
+              <span className="tf-summary-label">Đã chi toàn dự án · Gồm VAT</span>
+              <span className="tf-summary-value">{disbursedTotal != null ? displayMoney(disbursedTotal) : "Chưa đủ dữ liệu"}</span>
               <span className="tf-summary-hint">
-                {visibleTotals && parseFloat(visibleTotals.gross) > 0
-                  ? `${((disbursedTotal / parseFloat(visibleTotals.gross)) * 100).toFixed(1)}% ngân sách IC`
-                  : "Thực chi sổ quỹ"}
+                Giao dịch tiền đã ghi nhận · không phải AC
               </span>
             </div>
             <div className="tf-summary-item">
               <span className="tf-summary-label">Tiến độ NCC & Bằng chứng</span>
               <span className="tf-summary-value text-[var(--info)]">{vendorStats.uniqueVendors} Nhà Cung Cấp</span>
-              <span className="tf-summary-hint">{vendorStats.evidenceCount}/{vendorStats.totalLines} dòng đủ báo giá NCC</span>
+              <span className="tf-summary-hint">{vendorStats.evidenceCount}/{vendorStats.totalLines} dòng có chứng từ hoặc giải trình</span>
             </div>
           </div>
         ) : (

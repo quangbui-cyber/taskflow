@@ -101,8 +101,9 @@ test("customer accounting UI labels AR, AC, margin and cash axes separately at m
   const liquidation = source("components/costflow/customer/CustomerLiquidationPanel.tsx");
   const acceptance = source("components/costflow/customer/CustomerAcceptanceExport.tsx");
   const css = source("app/modules.css");
-  for (const label of ["Doanh thu Net thanh lý", "Đã thu từ khách", "Khách còn nợ", "AC Net phát sinh", "Margin thực tế"]) assert.match(liquidation, new RegExp(label));
-  assert.match(liquidation, /AR cash-in · gross, không phải tiền chi/);
+  for (const label of ["Doanh thu · Trước VAT", "Đã thu từ khách · Gồm VAT", "Khách còn nợ · Gồm VAT", "AC phát sinh · Trước VAT", "Lợi nhuận dự kiến · Trước VAT"]) assert.match(liquidation, new RegExp(label));
+  assert.match(liquidation, /displayFinancialMetric\(summary\?\.receivable\)/);
+  assert.doesNotMatch(liquidation, /displayMoney\(accounting\.receivable\.outstandingGross\)/);
   assert.match(liquidation, /Chế độ chỉ đọc/);
   assert.match(acceptance, /Mặc định không chọn/);
   assert.match(acceptance, /snapshotId=/);

@@ -21,6 +21,7 @@ import { workingIcRevision } from "@/lib/costflow/budgetRevisions";
 import { displayMoney, totals } from "@/lib/costflow/money";
 import { projectQuotation } from "@/lib/costflow/quotationProjection";
 import type { CustomerAccountingReadModel } from "@/lib/costflow/customerAccounting";
+import type { FinancialSummary } from "@/lib/costflow/financialSummary";
 import type { CashRow, FinanceData, IcRevision, RequestPayload } from "@/lib/costflow/types";
 import type { ApprovalStep } from "@/lib/workflow/approval";
 import { WORKFLOW_HUB_HREF } from "@/lib/workflow/routes";
@@ -102,6 +103,7 @@ export type Finance = {
     ddConfigured?: boolean;
   } | null;
   customerAccounting: CustomerAccountingReadModel;
+  financialSummary?: FinancialSummary;
   customerAcceptanceSnapshots: {
     id: string;
     version: number;

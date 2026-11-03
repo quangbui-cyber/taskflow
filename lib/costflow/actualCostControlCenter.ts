@@ -180,7 +180,7 @@ export function buildActualCostControlCenter(input: {
       const actualLineIds = item.actualLineIds.filter(id => allowedIds.has(id));
       const actual = totalCosts(allowedOccurrences.filter(line => actualLineIds.includes(line.id)).flatMap(line => line.cost ? [line.cost] : []));
       const variance = subtractCosts(actual, item.ic?.cost ?? zeroCost());
-      const relation = compare(decimal(actual.gross), decimal(item.ic?.cost.gross ?? "0"));
+      const relation = compare(decimal(actual.net), decimal(item.ic?.cost.net ?? "0"));
       return { ...item, actualLineIds, actual, variance, status: relation > 0 ? "OVER_BUDGET" as const : relation < 0 ? "SAVING" as const : "ON_BUDGET" as const };
     })
     .filter(item => item.actualLineIds.length > 0 || (input.capabilities.account || input.capabilities.audit));

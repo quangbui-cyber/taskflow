@@ -93,8 +93,8 @@ export function actualCostVariance(ic: CalculatedCost, rows: CalculatedCost[]) {
     vat: round(subtract(exact(actual.rawVat), exact(ic.rawVat))),
     gross: round(subtract(exact(actual.rawGross), exact(ic.rawGross))),
   };
-  const gross = compare(exact(variance.rawGross), decimal("0"));
-  return { ic, actual, variance, status: gross > 0 ? "OVER_BUDGET" as const : gross < 0 ? "SAVING" as const : "ON_BUDGET" as const };
+  const net = compare(exact(variance.rawNet), decimal("0"));
+  return { ic, actual, variance, status: net > 0 ? "OVER_BUDGET" as const : net < 0 ? "SAVING" as const : "ON_BUDGET" as const };
 }
 
 export type UnbudgetedActualCostInput = {

@@ -283,7 +283,7 @@ export default function ActualCostSheetView({
                   <th className="p-3 text-center">ĐVT</th>
                   <th className="p-3 text-right">Đơn giá (VND)</th>
                   <th className="p-3 text-right min-w-[120px]">Thành tiền (GROSS)</th>
-                  <th className="p-3 text-right">Chênh lệch IC</th>
+                  <th className="p-3 text-right">Chênh lệch IC · Trước VAT</th>
                   <th className="p-3 min-w-[130px]">Nguồn tiền</th>
                   <th className="p-3 text-center">Chứng từ</th>
                   <th className="p-3 min-w-[140px]">Trạng thái Account</th>
@@ -352,7 +352,7 @@ export default function ActualCostSheetView({
                           <td className="p-3 text-right font-mono">
                             {comp ? (
                               <span className={comp.status === "OVER_BUDGET" ? "text-[var(--danger)] font-bold" : "text-[var(--success)]"}>
-                                {signed(comp.variance.gross)}
+                                {signed(comp.variance.net)}
                               </span>
                             ) : "—"}
                           </td>
@@ -507,13 +507,13 @@ export default function ActualCostSheetView({
               <tfoot>
                 <tr className="border-t-2 border-[var(--border-strong)] bg-[var(--surface-soft)] font-bold text-[var(--foreground)]">
                   <td colSpan={6} className="p-3 text-right">
-                    Tổng tiền chi phí thực tế (VND):
+                    Tổng chi phí thực tế gồm VAT (VND):
                   </td>
                   <td className="p-3 text-right font-mono text-sm text-[var(--primary)]">
                     {actualCosts ? displayMoney(actualCosts.summary.actual.gross) : "0"}
                   </td>
                   <td className="p-3 text-right font-mono">
-                    {actualCosts ? signed(actualCosts.summary.variance.gross) : "0"}
+                    {actualCosts ? signed(actualCosts.summary.variance.net) : "0"}
                   </td>
                   <td colSpan={4} className="p-3 text-xs text-[var(--text-secondary)] font-normal">
                     (NET: {actualCosts ? displayMoney(actualCosts.summary.actual.net) : "0"} · VAT: {actualCosts ? displayMoney(actualCosts.summary.actual.vat) : "0"})

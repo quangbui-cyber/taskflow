@@ -66,7 +66,7 @@ export default function SettlementPanel({ finance: baseFinance, user, canCreate 
   const internalPercent = totalSources === 0 ? 0 : Math.round(((current?.locks.length ?? 0) / totalSources) * 100) * (outstandingGross === "0" ? 1 : 0.9);
   const customer = finance.customerAccounting;
   const liquidation = customer.currentLiquidation;
-  const targetGross = customer.receivable.targetGross;
+  const targetGross = finance.financialSummary?.receivable.targetGross ?? null;
   const collectedGross = customer.receivable.collectedGross;
   const customerComplete = !!liquidation?.evidence?.id && customer.receivable.outstandingGross === "0";
   const closeBlockers = [
@@ -89,7 +89,7 @@ export default function SettlementPanel({ finance: baseFinance, user, canCreate 
       {dossier && <Badge tone="info">Dossier ổn định · {dossier.id}</Badge>}
     </header>
 
-    <SettlementProgressCards internal={{ percent: internalPercent, complete: internalComplete, settledSources: current?.locks.length ?? 0, totalSources, actualGross, advanceGross, outstandingGross }} customer={{ percent: percent(collectedGross, targetGross), complete: customerComplete, liquidationSigned: !!liquidation?.evidence?.id, liquidationGross: targetGross, collectedGross, outstandingGross: customer.receivable.outstandingGross }} />
+    <SettlementProgressCards internal={{ percent: internalPercent, complete: internalComplete, settledSources: current?.locks.length ?? 0, totalSources, actualGross, advanceGross, outstandingGross }} customer={{ percent: targetGross !== null ? percent(collectedGross, targetGross) : null, complete: customerComplete, liquidationSigned: !!liquidation?.evidence?.id, liquidationGross: targetGross, collectedGross, outstandingGross: finance.financialSummary?.receivable.value ?? null, sourceLabel: finance.financialSummary?.receivable.sourceLabel }} />
 
     {/* 4-STEP CLOSING CHECKLIST */}
     <Panel className="space-y-4 bg-[var(--surface)] border border-[var(--border)]">

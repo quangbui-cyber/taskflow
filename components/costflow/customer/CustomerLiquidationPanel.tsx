@@ -5,25 +5,20 @@ import CustomerCashInEditor from "./CustomerCashInEditor";
 import { Input } from "@/components/ui/Field";
 import { Alert, Badge, Panel, Table } from "@/components/ui/Presentation";
 import { displayMoney } from "@/lib/costflow/money";
+import { displayFinancialMetric, financialMetricHint } from "@/lib/costflow/financialSummary";
 import type { Finance } from "@/components/CostFlowPanel";
-
-const revenueLabels: Record<string, string> = {
-  SIGNED_LIQUIDATION_NET: "Thanh lý đã ký · net",
-  FINALIZED_QUOTATION_NET: "Báo giá chốt · net fallback",
-  CURRENT_PO_NET: "PO hiện hành · net fallback",
-  NO_REVENUE_SOURCE: "Chưa có nguồn doanh thu",
-};
 
 export default function CustomerLiquidationPanel({ finance, canManage }: { finance: Finance; canManage: boolean }) {
   const accounting = finance.customerAccounting;
+  const summary = finance.financialSummary;
   return <section className="space-y-4" aria-labelledby="customer-accounting-heading">
     <div className="tf-section-heading"><div><h2 id="customer-accounting-heading">Thanh lý khách hàng & công nợ phải thu</h2><p>Doanh thu net, tiền khách hàng đã thu và chi phí thực tế là ba nguồn độc lập.</p></div></div>
     <div className="tf-customer-accounting-grid">
-      <div className="tf-summary-item"><span className="tf-summary-label">Doanh thu Net thanh lý</span><span className="tf-summary-value">{displayMoney(accounting.margin.revenueNet)}</span><span className="tf-summary-hint">Nguồn: {revenueLabels[accounting.margin.source] ?? accounting.margin.source}</span></div>
-      <div className="tf-summary-item"><span className="tf-summary-label">Đã thu từ khách</span><span className="tf-summary-value">{displayMoney(accounting.receivable.collectedGross)}</span><span className="tf-summary-hint">AR cash-in · gross, không phải tiền chi</span></div>
-      <div className="tf-summary-item"><span className="tf-summary-label">Khách còn nợ</span><span className="tf-summary-value">{displayMoney(accounting.receivable.outstandingGross)}</span><span className="tf-summary-hint">AR còn phải thu · {accounting.receivable.source}</span></div>
-      <div className="tf-summary-item"><span className="tf-summary-label">AC Net phát sinh</span><span className="tf-summary-value">{displayMoney(accounting.margin.incurredNet)}</span><span className="tf-summary-hint">Không phụ thuộc approval hồ sơ hoặc đã chi tiền</span></div>
-      <div className="tf-summary-item tf-summary-item-accent"><span className="tf-summary-label">Margin thực tế</span><span className="tf-summary-value">{displayMoney(accounting.margin.netMargin)}</span><span className="tf-summary-hint">Net margin · {accounting.margin.percent === null ? "Không có % khi doanh thu bằng 0" : `${accounting.margin.percent}% · net`}</span></div>
+      <div className="tf-summary-item"><span className="tf-summary-label">Doanh thu · Trước VAT</span><span className="tf-summary-value">{displayFinancialMetric(summary?.revenue)}</span><span className="tf-summary-hint">{financialMetricHint(summary?.revenue)}</span></div>
+      <div className="tf-summary-item"><span className="tf-summary-label">Đã thu từ khách · Gồm VAT</span><span className="tf-summary-value">{displayMoney(accounting.receivable.collectedGross)}</span><span className="tf-summary-hint">Giao dịch tiền khách hàng đã thanh toán</span></div>
+      <div className="tf-summary-item"><span className="tf-summary-label">Khách còn nợ · Gồm VAT</span><span className="tf-summary-value">{displayFinancialMetric(summary?.receivable)}</span><span className="tf-summary-hint">{financialMetricHint(summary?.receivable)}{summary?.receivable.reference && ` · PO tham chiếu trước VAT: ${displayMoney(summary.receivable.reference.value)}`}</span></div>
+      <div className="tf-summary-item"><span className="tf-summary-label">AC phát sinh · Trước VAT</span><span className="tf-summary-value">{displayFinancialMetric(summary?.ac)}</span><span className="tf-summary-hint">{financialMetricHint(summary?.ac)}</span></div>
+      <div className="tf-summary-item tf-summary-item-accent"><span className="tf-summary-label">Lợi nhuận dự kiến · Trước VAT</span><span className="tf-summary-value">{displayFinancialMetric(summary?.profit)}</span><span className="tf-summary-hint">{financialMetricHint(summary?.profit)}</span></div>
     </div>
     {accounting.margin.legacyCompatibility && <Alert tone="warning" title="Margin còn gồm dòng AC legacy chưa được normalized đầy đủ">Dòng normalized thắng khi cùng stable ID; dữ liệu legacy riêng biệt chỉ được cộng một lần.</Alert>}
     <div className="grid gap-4 lg:grid-cols-2">
