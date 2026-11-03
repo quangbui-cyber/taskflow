@@ -487,8 +487,15 @@ export default function InternalCostPanel({
         {effective && effective.id !== visibleRevision?.id && <p className="tf-ui-help mt-3">Ngân sách có hiệu lực vẫn là IC-R{effective.number}{finance.financialSummary?.budgets[effective.id]?.amount ? ` · ${displayMoney(finance.financialSummary.budgets[effective.id].amount!.net)} trước VAT` : ""}. <button className="tf-link" type="button" onClick={() => setSelectedRevisionId(effective.id)}>Xem bản có hiệu lực</button></p>}
         {finance.icEntryAction?.notice && visibleRevision?.effective !== true && <p className="tf-ui-help mt-3">{finance.icEntryAction.notice}</p>}
         {visibleRequest && <button className="tf-link mt-3 inline-block" type="button" onClick={() => onOpenApproval(visibleRequest.id)}>Xem hồ sơ và quá trình duyệt</button>}
+        <div className="mt-4 grid gap-3 border-t border-[var(--border)] pt-3 text-sm sm:grid-cols-2">
+          <div><span className="tf-ui-help block">Doanh thu − IC · Trước VAT</span><strong>{effectiveMargin ? displayMoney(effectiveMargin.net) : "Chưa đủ dữ liệu"}{effectiveMargin?.percent != null ? ` · ${displayPercent(effectiveMargin.percent)}` : ""}</strong><span className="tf-ui-help block">Ước tính theo IC có hiệu lực</span></div>
+          <div><span className="tf-ui-help block">Đã chi toàn dự án · Gồm VAT</span><strong>{disbursedTotal != null ? displayMoney(disbursedTotal) : "Chưa đủ dữ liệu"}</strong><span className="tf-ui-help block">Giao dịch tiền, không phải AC</span></div>
+        </div>
       </Panel>
 
+      {visibleRevision && <div className="flex flex-wrap gap-2" role="group" aria-label="Nội dung IC">
+        {(["items", "vendors", "schedule", "revisions"] as const).map(view => <Button key={view} variant="secondary" size="sm" aria-pressed={activeSubView === view} onClick={() => setActiveSubView(view)}>{view === "items" ? `Hạng mục (${visibleRevision.lines.length})` : view === "vendors" ? `Theo NCC (${vendorStats.uniqueVendors})` : view === "schedule" ? "Lịch thanh toán & tạm ứng" : `Lịch sử & so sánh (${revisions.length})`}</Button>)}
+      </div>}
       {activeSubView !== "items" && <Button variant="secondary" size="sm" onClick={() => setActiveSubView("items")}>Quay lại hạng mục IC</Button>}
 
       {/* 6. CONTENT OF SUB-VIEWS */}
@@ -617,8 +624,7 @@ export default function InternalCostPanel({
               )}
 
               {/* COMPACT TABLE WITH PARALLEL QUOTATION & LIVE MARGIN */}
-              <IcMobileList lines={filteredLines} editable={isEditableDraft} selectedIds={selectedLineIds} onSelect={id => setSelectedLineIds(current => current.includes(id) ? current.filter(value => value !== id) : [...current, id])} onOpen={setEditingLine} />
-              <Collapsible title="Lọc và đối chiếu báo giá" summary={<span>{filteredLines.length}/{visibleRevision.lines.length} hạng mục{quotationFilter !== "ALL" || activeVendorFilter !== "ALL" ? " · Đang lọc" : ""}</span>}>
+              <Collapsible defaultOpen title="Lọc và đối chiếu báo giá" summary={<span>{filteredLines.length}/{visibleRevision.lines.length} hạng mục{quotationFilter !== "ALL" || activeVendorFilter !== "ALL" ? " · Đang lọc" : ""}</span>}>
               {/* PARALLEL QUOTATION LINK FILTER PILLS */}
               <div className="flex flex-wrap items-center justify-between gap-3 p-2.5 rounded-lg bg-[var(--surface-soft)] border border-[var(--border)] text-xs">
                 <Select
@@ -693,6 +699,7 @@ export default function InternalCostPanel({
 
               </Collapsible>
 
+              <IcMobileList vendorNames={Object.fromEntries(beneficiaryOptions.map(vendor => [vendor.id, vendor.name]))} lines={filteredLines} editable={isEditableDraft} selectedIds={selectedLineIds} onSelect={id => setSelectedLineIds(current => current.includes(id) ? current.filter(value => value !== id) : [...current, id])} onOpen={setEditingLine} />
               <div className="tf-ic-desktop-table"><Collapsible title="Bảng đối chiếu đầy đủ" summary={<span>{filteredLines.length} hạng mục · giá, NCC và minh chứng</span>}>
               <Table caption={`Các dòng chi phí và NCC của IC revision ${visibleRevision.number}`} hideCaption>
                 <thead>
@@ -1201,16 +1208,7 @@ export default function InternalCostPanel({
         </>
       )}
 
-      {visibleRevision && <Collapsible title="Tra cứu thêm về IC" summary={<span>3 mục · {revisions.length} phiên bản</span>}>
-        <div className="flex flex-wrap gap-2">
-          {(["items", "vendors", "schedule", "revisions"] as const).map(view => <Button key={view} variant="secondary" size="sm" aria-pressed={activeSubView === view} onClick={() => setActiveSubView(view)}>{view === "items" ? "Hạng mục IC" : view === "vendors" ? `Chi phí theo NCC (${vendorStats.uniqueVendors})` : view === "schedule" ? "Lịch thanh toán NCC & tạm ứng" : `Lịch sử & so sánh (${revisions.length})`}</Button>)}
-          {canCreate && !finance.data.closed && <><Link className="tf-button-secondary" href={pairedHref}>Mở bảng Báo giá &amp; IC</Link>{latestQuotation && <Link className="tf-button-secondary" href={`/projects/${finance.project.id}/costflow/quotations/${latestQuotation.id}/ic`}>Mở IC từ BG-{latestQuotation.number}</Link>}</>}
-        </div>
-        <div className="mt-4 grid gap-3 text-sm sm:grid-cols-2">
-          <p>Doanh thu − IC · Trước VAT: {effectiveMargin ? displayMoney(effectiveMargin.net) : "Chưa đủ dữ liệu"}{effectiveMargin?.percent != null ? ` · ${displayPercent(effectiveMargin.percent)}` : ""}. Đây là ước tính theo IC.</p>
-          <p>Đã chi toàn dự án · Gồm VAT: {disbursedTotal != null ? displayMoney(disbursedTotal) : "Chưa đủ dữ liệu"}. Giao dịch tiền đã ghi nhận, không phải AC.</p>
-        </div>
-      </Collapsible>}
+      {canCreate && !finance.data.closed && <Collapsible title="Nguồn lập IC" summary={<span>Báo giá & IC</span>}><div className="flex flex-wrap gap-2"><Link className="tf-button-secondary" href={pairedHref}>Mở bảng Báo giá &amp; IC</Link>{latestQuotation && <Link className="tf-button-secondary" href={`/projects/${finance.project.id}/costflow/quotations/${latestQuotation.id}/ic`}>Mở IC từ BG-{latestQuotation.number}</Link>}</div></Collapsible>}
       {/* 7. STANDARDIZED EMPTY STATE (KHÔNG NHÚNG INLINE EDITOR) */}
       {!visibleRevision && (
         <EmptyState

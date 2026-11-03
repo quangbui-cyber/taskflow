@@ -160,3 +160,11 @@ textarea.tf-field { resize: vertical; min-height: 104px; }
   .tf-ic-compact-list .tf-ic-mobile-item { display: grid; grid-template-columns: minmax(180px, 1fr) minmax(160px, .6fr) auto; align-items: center; gap: 12px; padding: 14px 0; }
   .tf-ic-compact-list .tf-ic-mobile-item > * { margin-top: 0; }
 }
+.tf-ic-working-table { display: block; }
+.tf-ic-working-table .tf-ui-table { min-width: 800px; }
+@media (min-width: 641px) {
+  .tf-ic-compact-list { display: none; }
+}
+@media (max-width: 640px) {
+  .tf-ic-working-table { display: none; }
+}
