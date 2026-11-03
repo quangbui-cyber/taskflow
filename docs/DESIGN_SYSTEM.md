@@ -1,5 +1,31 @@
 # myCreative UI Foundation v1
 
+## CostFlow shared foundation — Phase16
+
+Gallery: `/design-system#costflow-foundation`. Examples use local React state only. Gallery success/disabled/error states are demonstrations, not financial authorization or evidence that a dossier was saved.
+
+| Component | Contract | Named consumer / adoption owner |
+|---|---|---|
+| `Collapsible` | Native details/summary. Use either `defaultOpen` or controlled `open/onOpenChange`; keep a stable key across data refreshes. `summary` contains non-interactive count/status content. `blocking` is outside the closed body. | IC evidence/structure, settlement reconciliation and approval sections;16-08/09/11 |
+| `SectionHeader` | Semantic level2/3/4, description and wrapping action slot. One primary action per area. | CostFlow overview, IC and AC section headings;16-08/11 |
+| `FilterBar` | Labeled group and optional reset; fields must have visible labels. Caller owns filters, authorized counts and reset scope. | ApprovalRequestsPanel and ActualCostControlCenter;16-09/11 |
+| `MetricCard` | Existing financial display unchanged. Optional `onClick/selected/disabled` renders a native button with `aria-pressed` for dossier filters. Never infer financial permission from selection. | ApprovalRequestsPanel filter metrics;16-09 |
+| `ModuleTabs` | Existing native button/filter semantics retained. Optional compact visual variant and disabled items. These are not ARIA tab panels or navigation links. | IC pills/AC local views;16-08/11 |
+| `Drawer` | Composes native Dialog, including topmost Escape, focus trap/return and guarded `onClose`. Reference-counted document scroll lock restores pre-existing styles when the last drawer closes. Mobile fits the dynamic viewport and safe area. | ActualCostDetailDrawer and dossier detail;16-09/11 |
+| `ConfirmDialog` | Uses Dialog; caller supplies consequence lines, explicit action label, pending and error. Caller owns the server-derived next-step projection and mutation; the component calculates no budget/cash/approval effects. Pending disables all close paths. Failed confirmation remains open when the owner retains `open`. | Partial save/row removal/payment/AC decisions;16-09/10/11 |
+| `TermHint` | A short optional explanation on hover, keyboard focus or touch. Escape closes only the explanation; `aria-describedby` connects it to the trigger. Disabled trigger does not open. | IC/AC/payment primary terms;16-08/10/11 |
+| `EmptyState` | Reuse existing title/description/action API. Caller distinguishes no data, prerequisites, permission, failure and filtered-empty states. | Scope/AC/settlement empty states;16-08/11 |
+
+Use inline guidance for required instructions, field errors or a blocked action; TermHint is never their only location. Use ConfirmDialog for a consequential action, with current server-derived action/recipient/effect details. A confirmation click does not prove an operation succeeded. Keep dirty-close logic in the owning form; Drawer invokes the same guarded close callback for Escape and both close buttons. Browser back/forward limits documented below still apply.
+
+`lib/costflow/terminology.ts` owns term labels/explanations, workflow-assignment role names and safe code-label fallbacks. Keep IC/AC, Account/CEO, Trước VAT/Gồm VAT and Ký xác nhận nội bộ. `IC_ESTIMATE` is quotation-minus-IC; `PROFIT` uses incurred AC, so they cannot share a financial meaning. A person's global role and assigned approval role are distinct. The DD label names its AC approval responsibility and does not assert an employment title.
+
+New consumers import dictionary labels directly; existing CostFlow `ROLE_LABELS` delegates to that dictionary. Follow-up packets adopt remaining screen/email/print consumers. Never rewrite a historical signed projection/artifact to update labels. The copy scanner catches literal visible enum leaks and accessible labels, including embedded descriptions, while preserving transport values/lookup keys. It cannot prove that dynamic server-provided text is safe; owning read projections still need semantic adapters.
+
+`publicCostFlowFailure` maps known configuration/stale/repeated-action/integrity failures to stable public codes and actionable text. `publicPaymentErrorMessage` then applies existing account-number redaction and length bounds. It does not echo environment keys, stack/SQL/Prisma details or malformed JSON payloads. Unknown operation outcomes ask the user to check current status; do not promise that no save happened or that inputs were retained.
+
+Gallery checks cover1366×900/390×844, keyboard activation and traversal, nested Escape/focus, pending/error, retained dirty note on cancellation, background wheel lock and emulated touch. Physical Vietnamese IME/screen reader and business-state acceptance remain separate. No new Stepper or project lifecycle bar is introduced; dossier ApprovalTrail remains the16-09 domain consumer.
+
 ## CostFlow form resilience — Phase16
 
 `CostFlowActionForm` cancels React's native automatic reset for rejected or partial submissions. The measured failure retained the same form/input nodes; no key/remount workaround or server echo is needed. Ordinary native values and selected files remain in the live form; files are never copied into a response or storage. `lib/ui/formValues.ts` keeps only client-local non-secret values and file metadata for dirty comparison, excluding action transport and PIN/signature/token/password fields. These envelopes must not be logged, persisted or returned by server actions.
