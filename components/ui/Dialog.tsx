@@ -2,14 +2,18 @@
 
 import { useEffect, useId, useRef, type ReactNode } from "react";
 import { Button } from "./Button";
+import { lockDocumentScroll } from "@/lib/ui/scrollLock";
 
-export function Dialog({ open, onClose, title, description, children, footer, className }:
+export function Dialog({ open, onClose, title, description, children, footer, className, lockScroll = false, closeDisabled = false }:
   { open: boolean; onClose: () => void; title: string; description?: string;
-    children: ReactNode; footer?: ReactNode; className?: string }) {
+    children: ReactNode; footer?: ReactNode; className?: string; lockScroll?: boolean; closeDisabled?: boolean }) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const openerRef = useRef<HTMLElement | null>(null);
   const titleId = useId();
   const descriptionId = useId();
+  useEffect(() => {
+    if (open && lockScroll) return lockDocumentScroll();
+  }, [open, lockScroll]);
   useEffect(() => {
     const dialog = dialogRef.current;
     if (!dialog) return;
@@ -50,12 +54,12 @@ export function Dialog({ open, onClose, title, description, children, footer, cl
       event.preventDefault();
       event.stopPropagation();
       const openDialogs = Array.from(document.querySelectorAll<HTMLDialogElement>("dialog[open]"));
-      if (openDialogs.at(-1) !== event.currentTarget) return;
+      if (openDialogs.at(-1) !== event.currentTarget || closeDisabled) return;
       onClose();
     }}>
     <div className="tf-ui-dialog-header">
       <h2 id={titleId} className="tf-ui-heading">{title}</h2>
-      <Button variant="ghost" size="sm" onClick={onClose} autoFocus>Đóng</Button>
+      <Button variant="ghost" size="sm" onClick={onClose} disabled={closeDisabled} autoFocus>Đóng</Button>
     </div>
     {description && <p id={descriptionId} className="tf-ui-help">{description}</p>}
     <div className="my-5">{children}</div>

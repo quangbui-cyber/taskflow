@@ -3,8 +3,8 @@
 import type { LucideIcon } from "lucide-react";
 import { useEffect, useRef } from "react";
 
-export function ModuleTabs({ tabs, active, onChange, label }: {
-  tabs: { id: string; label: string; count?: number }[]; active: string; onChange: (id: string) => void; label: string;
+export function ModuleTabs({ tabs, active, onChange, label, variant = "default" }: {
+  tabs: { id: string; label: string; count?: number; disabled?: boolean }[]; active: string; onChange: (id: string) => void; label: string; variant?: "default" | "compact";
 }) {
   const navRef = useRef<HTMLElement>(null);
 
@@ -25,16 +25,20 @@ export function ModuleTabs({ tabs, active, onChange, label }: {
     });
   }, [active]);
 
-  return <nav ref={navRef} className="tf-module-tabs" aria-label={label}>{tabs.map(tab =>
-    <button type="button" key={tab.id} aria-pressed={active === tab.id} onClick={() => onChange(tab.id)}>
+  return <nav ref={navRef} className={`tf-module-tabs${variant === "compact" ? " tf-module-tabs-compact" : ""}`} aria-label={label}>{tabs.map(tab =>
+    <button type="button" key={tab.id} disabled={tab.disabled} aria-pressed={active === tab.id} onClick={() => onChange(tab.id)}>
       {tab.label}{typeof tab.count === "number" && tab.count > 0 && <span className="tf-tab-count">{tab.count}</span>}
     </button>
   )}</nav>;
 }
 
-export function MetricCard({ label, value, hint, icon: Icon, accent = false }: {
-  label: string; value: string; hint: string; icon: LucideIcon; accent?: boolean;
+export function MetricCard({ label, value, hint, icon: Icon, accent = false, onClick, selected = false, disabled = false }: {
+  label: string; value: string; hint: string; icon: LucideIcon; accent?: boolean; onClick?: () => void; selected?: boolean; disabled?: boolean;
 }) {
+  if (onClick) return <button type="button" className="tf-metric-card tf-metric-control" aria-pressed={selected} disabled={disabled} onClick={onClick}>
+    <span className="tf-metric-label"><span>{label}</span><span className="tf-metric-icon"><Icon size={18} aria-hidden="true" /></span></span>
+    <span className="tf-metric-value block">{value}</span><span className="tf-metric-hint block">{hint}</span>
+  </button>;
   return <div className={`tf-metric-card${accent ? " is-accent" : ""}`}>
     <div className="tf-metric-label"><span>{label}</span><span className="tf-metric-icon"><Icon size={18} aria-hidden="true" /></span></div>
     <p className="tf-metric-value">{value}</p><p className="tf-metric-hint">{hint}</p>
