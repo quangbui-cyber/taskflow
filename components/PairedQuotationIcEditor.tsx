@@ -968,7 +968,7 @@ export default function PairedQuotationIcEditor({
         }}
       />
 
-      <Dialog open={preview} onClose={() => setPreview(false)} title="Báo giá khách nhìn thấy">
+      <Dialog open={preview} onClose={() => setPreview(false)} title="Báo giá khách nhìn thấy" className="tf-customer-quotation-dialog">
         <CustomerQuotationView
           project={finance.project.name}
           quotation={projectSales(

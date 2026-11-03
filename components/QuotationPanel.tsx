@@ -514,6 +514,7 @@ export default function QuotationPanel({
           open={!!previewQuotation}
           onClose={() => setPreviewQuotation(null)}
           title={`Xem trước bản khách hàng · BG-${String(previewQuotation.number).padStart(2, "0")}`}
+          className="tf-customer-quotation-dialog"
         >
           <div className="py-2 max-h-[75vh] overflow-y-auto">
             <CustomerQuotationView

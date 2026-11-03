@@ -1,10 +1,13 @@
 import type { CustomerQuotation } from "@/lib/costflow/quotationProjection";
-import { displayMoney } from "@/lib/costflow/money";
+import { displayMoney, displayNumber } from "@/lib/costflow/money";
+import { getCompanyLegalEntity } from "@/lib/companyLegalEntity";
 
 export default function CustomerQuotationView({ quotation, project }: { quotation: CustomerQuotation; project: string }) {
+  const company = getCompanyLegalEntity();
   return (
     <section className="tf-customer-quotation" data-customer-quotation>
       <h1 className="text-center text-2xl font-bold mb-5">BÁO GIÁ</h1>
+      {company && <address className="mb-4 text-sm not-italic" data-company-record-version={company.version}><strong>{company.legalName}</strong><p>Mã số thuế: {company.taxCode}</p><p>{company.address}</p></address>}
       <h2 className="font-semibold">{quotation.title || "Chưa đặt tên báo giá"}</h2>
       <p>Dự án: {project}</p>
       <p>Khách hàng: {quotation.customer || "Chưa chọn khách hàng"}</p>
@@ -19,7 +22,7 @@ export default function CustomerQuotationView({ quotation, project }: { quotatio
           <caption className="sr-only">Hạng mục báo giá khách · VND</caption>
           <thead>
             <tr>
-              {["STT", "Hạng mục", "ĐVT", "SL", "Số ngày", "Đơn giá (VND)", "VAT", "Trước VAT", "Sau VAT", "Ghi chú"].map(label => (
+              {["STT", "Hạng mục", "ĐVT", "SL", "Số ngày", "Đơn giá (VND)", "VAT", "Trước VAT", "Gồm VAT", "Ghi chú"].map(label => (
                 <th key={label} scope="col" className="border p-2">
                   {label}
                 </th>
@@ -47,10 +50,10 @@ export default function CustomerQuotationView({ quotation, project }: { quotatio
                     )}
                   </td>
                   <td className="border p-2 text-center text-xs">{row.unit || "—"}</td>
-                  <td className="border p-2 text-center font-mono tabular-nums text-xs">{row.quantity || "—"}</td>
-                  <td className="border p-2 text-center font-mono tabular-nums text-xs">{row.days || "—"}</td>
+                  <td className="border p-2 text-center font-mono tabular-nums text-xs">{displayNumber(row.quantity)}</td>
+                  <td className="border p-2 text-center font-mono tabular-nums text-xs">{displayNumber(row.days)}</td>
                   <td className="border p-2 text-right font-mono tabular-nums text-xs">
-                    {row.unitPrice ? `${row.unitPrice} (${row.basis === "NET" ? "chưa VAT" : "gồm VAT"})` : "—"}
+                    {row.unitPrice ? `${displayMoney(row.unitPrice)} (${row.basis === "NET" ? "Trước VAT" : "Gồm VAT"})` : "—"}
                   </td>
                   <td className="border p-2 text-center text-xs">{row.vat || "—"}</td>
                   <td className="border p-2 text-right font-mono tabular-nums text-xs font-semibold">
@@ -95,7 +98,7 @@ export default function CustomerQuotationView({ quotation, project }: { quotatio
       {quotation.notes && <p className="whitespace-pre-wrap text-sm">{quotation.notes}</p>}
       {quotation.number && (
         <p className="mt-6 text-xs text-[var(--text-secondary)]">
-          Phiên bản BG-{quotation.number} · Mã {quotation.id} · VND. Tổng tính từ số gốc rồi làm tròn.
+          Phiên bản BG-{quotation.number} · VND. Tổng tính từ số gốc rồi làm tròn.
         </p>
       )}
     </section>
