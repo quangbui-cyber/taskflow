@@ -16,6 +16,8 @@ export async function loadPairedFinance(
   actor: Actor,
   params: PairedRouteParams,
 ): Promise<{ finance: PairedFinance; resolvedQuotationId?: string } | null> {
+  const currentActor = await prisma.user.findFirst({ where: { id: actor.id, isActive: true }, select: { role: true, manager: { select: { isActive: true } } } });
+  if (!currentActor || !["ACCOUNT", "ADMIN"].includes(currentActor.role)) return null;
   const [project, workspace, ddGrant] = await Promise.all([
     prisma.project.findUnique({
       where: { id: projectId },
@@ -41,7 +43,7 @@ export async function loadPairedFinance(
   const source = workspace?.data
     ? workspace.data as unknown as FinanceData
     : emptyFinance();
-  const fullAccess = actor.role === "ADMIN"
+  const fullAccess = currentActor.role === "ADMIN"
     || Boolean(ddGrant)
     || source.config.accountantId === actor.id
     || project.members.some(member => member.userId === actor.id);
@@ -85,9 +87,11 @@ export async function loadPairedFinance(
     where: { id: { in: [...new Set(requests.map(request => request.creatorId))] } },
     select: { id: true, name: true },
   })).map(user => [user.id, user.name]));
+  const configuredApprovers = new Set((await prisma.user.findMany({ where: { id: { in: [source.config.accountantId, source.config.ceoId] }, isActive: true }, select: { id: true } })).map(user => user.id));
 
   return {
     finance: {
+      icSubmissionSetup: { managerReady: currentActor.manager?.isActive === true, accountantReady: configuredApprovers.has(source.config.accountantId), ceoReady: configuredApprovers.has(source.config.ceoId) },
       project,
       clients,
       suppliers,

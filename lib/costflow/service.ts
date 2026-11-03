@@ -35,6 +35,7 @@ import { approvedActualSettlementRoute, calculateSelectedAdvanceSettlement, type
 import { validateLiquidationAmounts } from "./customerAccounting";
 import { deriveFinancialSummary } from "./financialSummary";
 import { derivePersonalWork, pendingNormalizedCashRequestIds, personalWorkRequestScope } from "./personalWork";
+import { deriveIcEntryAction } from "./icEntryAction";
 import { isProjectSettlementRequest } from "./projectSettlement";
 import { createCustomerAcceptanceSnapshot, parseCustomerAcceptanceProjection, type CustomerAcceptanceActualInput } from "./customerAcceptanceProjection";
 import { appendDigitalSigningEvent, finalizeDigitalApprovedSnapshot, requiresDigitalSignature, type DigitalSigningRole } from "@/lib/workflow/signing";
@@ -624,7 +625,10 @@ export async function loadFinance(projectId: string, actor: Actor) {
     closeDecisions: financialCloseRequests,
     liquidation: fullAccess ? { canManage: canManageCustomerAccounting, hasSigned: !!customerAccounting.currentLiquidation } : undefined,
   });
-  return { project: { ...project, members: fullAccess ? project.members : [], client: fullAccess ? project.client : null }, clients, suppliers, fullAccess, canManageCustomerAccounting, canManageSettlementCash, settlementObligationProgress, version: workspace?.version ?? 0, data: fullAccess && savedData ? savedData : { ...emptyFinance(), closed: savedData?.closed ?? false }, requests: visible.map(({ signingLifecycle, ...request }) => ({ ...request, signingMode: signingLifecycle?.mode ?? null, signingEvidenceState: signingLifecycle?.evidenceState ?? null })), cash, users, files, evidence, supplements, history, paymentDossiers, paymentLedger, actualCosts, customerAccounting, financialSummary: fullAccess ? financialSummary : undefined, customerAcceptanceSnapshots, exportSources, settlementDossier, settlementCorrection, financialCloseRequests, personalWork };
+  const creator = users.find(person => person.id === actor.id);
+  const activeIds = new Set(users.map(person => person.id));
+  const icSubmissionSetup = fullAccess ? { managerReady: !!creator?.managerId && activeIds.has(creator.managerId), accountantReady: activeIds.has(savedData?.config.accountantId ?? ""), ceoReady: activeIds.has(savedData?.config.ceoId ?? "") } : undefined;
+  return { icSubmissionSetup, icEntryAction: deriveIcEntryAction({ projectId, data: savedData ?? emptyFinance(), actorId: actor.id, actorRole: activeActor.role, fullAccess, requests: visible, people: users }), project: { ...project, members: fullAccess ? project.members : [], client: fullAccess ? project.client : null }, clients, suppliers, fullAccess, canManageCustomerAccounting, canManageSettlementCash, settlementObligationProgress, version: workspace?.version ?? 0, data: fullAccess && savedData ? savedData : { ...emptyFinance(), closed: savedData?.closed ?? false }, requests: visible.map(({ signingLifecycle, ...request }) => ({ ...request, signingMode: signingLifecycle?.mode ?? null, signingEvidenceState: signingLifecycle?.evidenceState ?? null })), cash, users, files, evidence, supplements, history, paymentDossiers, paymentLedger, actualCosts, customerAccounting, financialSummary: fullAccess ? financialSummary : undefined, customerAcceptanceSnapshots, exportSources, settlementDossier, settlementCorrection, financialCloseRequests, personalWork };
 }
 
 function correctionScopesForRead(value: Prisma.JsonValue) {

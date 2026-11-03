@@ -9,6 +9,7 @@ export type PairedRouteParams = {
 };
 
 export type PairedFinance = {
+  icSubmissionSetup?: { managerReady: boolean; accountantReady: boolean; ceoReady: boolean };
   project: {
     id: string;
     name: string;

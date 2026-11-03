@@ -155,7 +155,7 @@ test("paired UI contract: successful saves use a centered dialog instead of an i
   assert.match(saveBar, /open=\{!!state\.success\}/);
   assert.match(saveBar, /onClose=\{onDismissSuccess\}/);
   assert.match(saveBar, /title=\{state\.success \?\? "Lưu thành công"\}/);
-  assert.match(saveBar, /Mở Internal Cost/);
+  assert.match(saveBar, /Mở IC/);
   assert.match(saveBar, /Mở hồ sơ IC/);
   assert.doesNotMatch(saveBar, /<Alert tone="success"/);
 });

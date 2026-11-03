@@ -29,11 +29,11 @@ export function icStatusProjection(revision: IcRevision, request: IcRequestProje
   const baseline = effectiveBaseline(revisions);
   const budgetLabel = revision.effective ? "Đang có hiệu lực" : "Chưa có hiệu lực";
   let approvalLabel = request.state;
-  if (request.state === "DRAFT") approvalLabel = revision.parentRevisionId ? "Nháp revision liên kết" : "Nháp";
+  if (request.state === "DRAFT") approvalLabel = revision.effective ? "Cần đối chiếu trạng thái hồ sơ" : revision.parentRevisionId ? "Nháp revision liên kết" : "Nháp";
   else if (request.state === "SUBMITTED") approvalLabel = request.steps[request.currentStep]?.role === "MANAGER" ? "Chờ Quản lý" : request.steps[request.currentStep]?.role === "ACCOUNTANT" ? "Chờ Kế toán" : request.steps[request.currentStep]?.role === "CEO" ? "Chờ CEO" : "Chờ xử lý";
   else if (request.state === "APPROVED") approvalLabel = "Đã được CEO duyệt";
-  else if (request.state === "RETURNED") approvalLabel = "CEO trả để sửa";
-  else if (request.state === "REJECTED") approvalLabel = "CEO từ chối";
+  else if (request.state === "RETURNED") approvalLabel = "Đã trả để sửa";
+  else if (request.state === "REJECTED") approvalLabel = "Đã từ chối";
   else if (request.state === "WITHDRAWN") approvalLabel = "Đã rút";
   else if (request.state === "CANCELLED") approvalLabel = "Đã hủy";
 

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useRef } from "react";
 import Link from "next/link";
 import { ChevronDown } from "lucide-react";
 import { Button } from "@/components/ui/Button";
@@ -58,6 +58,8 @@ export default function WorksheetSaveBar({
   onDismissSuccess
 }: WorksheetSaveBarProps) {
   const [saveMenuOpen, setSaveMenuOpen] = useState(false);
+  const [quoteActionsOpen, setQuoteActionsOpen] = useState(false);
+  const quoteActionsTrigger = useRef<HTMLButtonElement>(null);
   const defaultScope: PairedSaveScope = mode === "quote" || locked ? "QUOTE" : mode === "ic" ? "IC" : "BOTH";
 
   const runSave = (scope: PairedSaveScope) => {
@@ -132,7 +134,10 @@ export default function WorksheetSaveBar({
             <Button variant="secondary" size="sm" disabled={pending || dirty} onClick={onStartPairedFromQuote}>Thêm IC song song</Button>
           )}
           {!embedded && capabilities.finalizeQuotation && (
-            <Button variant="secondary" size="sm" disabled={pending} onClick={onFinalize}>Chốt phiên bản báo giá</Button>
+            <div onKeyDown={event => { if (event.key === "Escape") { event.stopPropagation(); setQuoteActionsOpen(false); quoteActionsTrigger.current?.focus(); } }}>
+              <Button ref={quoteActionsTrigger} variant="secondary" size="sm" disabled={pending} aria-expanded={quoteActionsOpen} onClick={() => setQuoteActionsOpen(open => !open)}>Thao tác báo giá</Button>
+              {quoteActionsOpen && <div role="group" aria-label="Thao tác báo giá"><Button variant="secondary" size="sm" disabled={pending} onClick={() => { setQuoteActionsOpen(false); onFinalize(); }}>Chốt phiên bản báo giá</Button></div>}
+            </div>
           )}
         </div>
       </div>
@@ -147,8 +152,8 @@ export default function WorksheetSaveBar({
       >
         {mode !== "quote" && state.revisionId ? (
           <div className="tf-paired-next-actions">
-            <Link href={`/projects/${projectId}/costflow?tab=ic`}>Mở Internal Cost</Link>
-            {state.requestId && <Link href={`/workflow#request-${state.requestId}`}>Mở hồ sơ IC</Link>}
+            <Link href={`/projects/${projectId}/costflow?tab=ic`}>Mở IC</Link>
+            {state.requestId && <Link href={`/projects/${projectId}/costflow?tab=approvals#request-${state.requestId}`}>Mở hồ sơ IC</Link>}
           </div>
         ) : (
           <p className="tf-ui-help">Bạn có thể tiếp tục chỉnh sửa hoặc đóng cửa sổ này.</p>

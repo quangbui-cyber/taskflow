@@ -20,6 +20,7 @@ import {
   X,
   Sparkles,
 } from "lucide-react";
+import IcMobileList from "@/components/costflow/ic/IcMobileList";
 import type { Finance } from "@/components/CostFlowPanel";
 import { Button } from "@/components/ui/Button";
 import { Select, Textarea } from "@/components/ui/Field";
@@ -421,39 +422,17 @@ export default function InternalCostPanel({
       <div className="tf-module-toolbar flex flex-wrap items-center justify-between gap-4 pb-3 border-b border-[var(--border)]">
         <div>
           <h2 className="text-xl font-bold tracking-tight text-[var(--foreground)]">
-            Internal Cost & Ngân sách dự toán
+            IC & Ngân sách dự toán
           </h2>
           <p className="text-sm text-[var(--text-secondary)] mt-0.5">
             Xác định giá vốn hạng mục, chỉ định Nhà Cung Cấp (NCC) và lập kế hoạch dòng tiền tạm ứng.
           </p>
         </div>
 
-        {canCreate && !finance.data.closed && (
-          <div className="flex flex-wrap items-center gap-2">
-            <Link className="tf-button-primary text-sm flex items-center gap-1.5" href={pairedHref}>
-              <FileSpreadsheet size={15} aria-hidden="true" />
-              Soạn Báo giá & IC
-              <ArrowRight size={14} aria-hidden="true" />
-            </Link>
-
-            {latestQuotation && (
-              <Link
-                className="tf-button-secondary text-sm flex items-center gap-1.5"
-                href={`/projects/${finance.project.id}/costflow/quotations/${latestQuotation.id}/ic`}
-              >
-                <span>IC từ BG-{latestQuotation.number}</span>
-              </Link>
-            )}
-
-            <Link
-              className="tf-button-secondary text-sm flex items-center gap-1.5"
-              href={working ? worksheetHref(working) : effective ? worksheetHref(effective) : pairedHref}
-            >
-              <Plus size={15} className="mr-1" aria-hidden="true" />
-              {working ? `Tiếp tục IC-R${working.number}` : effective ? `Tạo revision từ IC-R${effective.number}` : "Tạo IC độc lập"}
-            </Link>
-          </div>
-        )}
+        {canCreate && !finance.data.closed && <details className="tf-ic-other-actions"><summary>Thao tác khác với IC</summary><div className="mt-3 flex flex-wrap gap-2">
+          <Link className="tf-button-secondary" href={pairedHref}>Mở bảng Báo giá &amp; IC</Link>
+          {latestQuotation && <Link className="tf-button-secondary" href={`/projects/${finance.project.id}/costflow/quotations/${latestQuotation.id}/ic`}>Mở IC từ BG-{latestQuotation.number}</Link>}
+        </div></details>}
       </div>
 
       {/* 2. WARNING / WORKING REVISION ALERTS */}
@@ -471,7 +450,7 @@ export default function InternalCostPanel({
             <span className="text-xs text-[var(--text-secondary)] font-normal">Chi tiết bản nháp ▾</span>
           </summary>
           <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3 mt-3 pt-3 border-t border-[var(--border)]">
-            {internalDrafts.map(draft => {
+            {internalDrafts.map((draft, draftIndex) => {
               const isIcMode = draft.workspaceMode === "ic";
               const targetHref = `/projects/${finance.project.id}/costflow/${
                 isIcMode && draft.sourceQuotationId
@@ -494,7 +473,8 @@ export default function InternalCostPanel({
                       {draft.title || "Chưa đặt tên"}
                     </p>
                     <p className="text-xs text-[var(--text-secondary)] mt-0.5">
-                      Phiên bản v{draft.version} · {users.get(draft.createdBy) ?? "Người lập"}
+                      Bản {draftIndex + 1} · v{draft.version} · {draft.rows.length} hạng mục · {users.get(draft.createdBy) ?? "Người lập"}
+                      <span className="block">{draft.updatedAt ? `Lưu lần cuối: ${new Intl.DateTimeFormat("vi-VN", { dateStyle: "short", timeStyle: "short", timeZone: "Asia/Ho_Chi_Minh" }).format(new Date(draft.updatedAt))}` : "Bản cũ chưa có thời điểm lưu"}</span>
                     </p>
                   </div>
                   <Link className="tf-button-secondary text-xs shrink-0" href={targetHref}>
@@ -521,7 +501,7 @@ export default function InternalCostPanel({
                   Ngân sách IC được phép sử dụng
                 </span>
                 {effective ? (
-                  <Badge tone="success">Baseline hiệu lực</Badge>
+                  <Badge tone="success">Ngân sách hiện hành</Badge>
                 ) : (
                   <Badge tone="warning">Chưa có IC được duyệt</Badge>
                 )}
@@ -546,7 +526,7 @@ export default function InternalCostPanel({
                 size="sm"
                 onClick={() => setSelectedRevisionId(effective.id)}
               >
-                Xem Baseline IC-R{effective.number}
+                Xem ngân sách IC-R{effective.number}
               </Button>
             )}
             {visibleRequest && (
@@ -560,18 +540,13 @@ export default function InternalCostPanel({
                 Hồ sơ trình duyệt
               </Button>
             )}
-            {canCreate && !finance.data.closed && effective && (
-              <Link className="tf-button-primary text-sm flex items-center gap-1" href={worksheetHref(effective)}>
-                <Plus size={14} className="mr-1" aria-hidden="true" />
-                Tạo Revision mới
-              </Link>
-            )}
           </div>
         </div>
 
         {/* KPI METRICS (SUMMARY STRIP) */}
         {visibleTotals ? (
           <div className="tf-summary-strip mt-3">
+            <p className="tf-ui-help">Số liệu bản đang xem: IC-R{visibleRevision?.number}. {visibleStatus?.approvalLabel} · {visibleStatus?.budgetLabel}.</p>
             <div className="tf-summary-item">
               <span className="tf-summary-label">Dự toán IC · Gồm VAT</span>
               <span className="tf-summary-value text-[#587216]">{displayMoney(visibleTotals.gross)}</span>
@@ -598,7 +573,7 @@ export default function InternalCostPanel({
         ) : (
           <div className="pt-3 text-sm text-[var(--text-secondary)]">
             <p>
-              Chưa có phiên bản IC nào được tạo. Vui lòng bấm <strong>Soạn Báo giá & IC</strong> để bắt đầu dự toán.
+              Chưa có phiên bản IC nào được tạo. Vui lòng dùng nút <strong>Lập Báo giá & IC</strong> đầu trang để bắt đầu dự toán.
             </p>
           </div>
         )}
@@ -699,7 +674,7 @@ export default function InternalCostPanel({
                   {isEditableDraft ? (
                     <>
                       <Button
-                        variant="primary"
+                        variant="secondary"
                         size="sm"
                         onClick={() => setEditingLine(null)}
                         className="text-xs flex items-center gap-1"
@@ -716,18 +691,7 @@ export default function InternalCostPanel({
                         Mở Worksheet song song
                       </Link>
                     </>
-                  ) : (
-                    canCreate && !finance.data.closed && (
-                      <Link
-                        className="tf-button-primary text-xs flex items-center gap-1"
-                        href={worksheetHref(visibleRevision)}
-                        title="Tạo Revision mới kế thừa từ bản này để điều chỉnh số liệu"
-                      >
-                        <Plus size={14} />
-                        Tạo Revision điều chỉnh
-                      </Link>
-                    )
-                  )}
+                  ) : null}
                 </div>
               </div>
 
@@ -869,6 +833,8 @@ export default function InternalCostPanel({
               )}
 
               {/* COMPACT TABLE WITH PARALLEL QUOTATION & LIVE MARGIN */}
+              <IcMobileList lines={filteredLines} editable={isEditableDraft} selectedIds={selectedLineIds} onSelect={id => setSelectedLineIds(current => current.includes(id) ? current.filter(value => value !== id) : [...current, id])} onOpen={setEditingLine} />
+              <div className="tf-ic-desktop-table">
               <Table caption={`Các dòng chi phí và NCC của IC revision ${visibleRevision.number}`} hideCaption>
                 <thead>
                   <tr>
@@ -1070,7 +1036,7 @@ export default function InternalCostPanel({
                     </tr>
                   )}
                 </tbody>
-              </Table>
+              </Table></div>
 
               {/* STICKY / BOTTOM TOTALS SUMMARY WITH PARALLEL COMPARISON */}
               {visibleTotals && (
@@ -1382,24 +1348,6 @@ export default function InternalCostPanel({
             latestQuotation
               ? `Đã có Báo giá BG-${latestQuotation.number}. Bạn có thể tạo IC từ báo giá này hoặc soạn thảo độc lập trong Worksheet toàn màn hình.`
               : "Tạo dự toán chi phí đầu tiên, chọn nguồn và nhập chi phí theo từng hạng mục."
-          }
-          action={
-            canCreate && !finance.data.closed ? (
-              <div className="flex flex-wrap items-center justify-center gap-2">
-                <Link className="tf-button-primary text-sm flex items-center gap-1.5" href={pairedHref}>
-                  <FileSpreadsheet size={15} aria-hidden="true" />
-                  Soạn Báo giá & IC toàn màn hình
-                </Link>
-                {latestQuotation && (
-                  <Link
-                    className="tf-button-secondary text-sm flex items-center gap-1.5"
-                    href={`/projects/${finance.project.id}/costflow/quotations/${latestQuotation.id}/ic`}
-                  >
-                    Tạo IC từ BG-{latestQuotation.number}
-                  </Link>
-                )}
-              </div>
-            ) : undefined
           }
         />
       )}

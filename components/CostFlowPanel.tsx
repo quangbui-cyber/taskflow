@@ -50,6 +50,8 @@ export type Request = {
 };
 
 export type Finance = {
+  icSubmissionSetup?: { managerReady: boolean; accountantReady: boolean; ceoReady: boolean };
+  icEntryAction?: import("@/lib/costflow/icEntryAction").IcEntryAction;
   personalWork?: import("@/lib/costflow/types").PersonalWork;
   project: { id: string; name: string; ownerId?: string; client?: { id: string; name: string } | null; members: { userId: string }[] };
   clients?: { id: string; name: string }[];
@@ -303,11 +305,7 @@ export default function CostFlowPanel({ finance, user, projectHeading }: { finan
             <Plus size={15} aria-hidden="true" />Tạo Báo giá &amp; IC mới
           </Link>
         )}
-        {activeTab === "ic" && canCreate && !finance.data.closed && (
-          <Link className="tf-button-primary tf-button-size-sm" href={worksheetHref(working ?? effective)}>
-            <Plus size={15} aria-hidden="true" />{working ? "Tiếp tục IC" : "Tạo IC"}
-          </Link>
-        )}
+        {activeTab === "ic" && finance.icEntryAction?.primary && <Link className="tf-button-primary tf-button-size-sm" href={finance.icEntryAction.primary.href}>{finance.icEntryAction.primary.label}</Link>}
         {activeTab === "approvals" && canCreate && !finance.data.closed && (
           <Button size="sm" onClick={() => {
             if (!confirmDiscardChanges()) return;
@@ -416,6 +414,7 @@ export default function CostFlowPanel({ finance, user, projectHeading }: { finan
       </div>
     )}
     {activeTab === "settings" && <Panel><h2 className="mb-4 font-semibold">Phân công tài chính</h2><section className="mb-6" aria-label="Kiểm tra chuỗi duyệt"><h3 className="mb-3 text-sm font-semibold">Kiểm tra chuỗi duyệt</h3><ApprovalReadiness finance={finance} isAdmin={user.role === "ADMIN"} /></section><ActionForm finance={finance} command="CONFIGURE" label="Lưu phân công"><PersonSelect finance={finance} label="Kế toán" name="accountantId" defaultValue={finance.data.config.accountantId} /><PersonSelect finance={finance} label="CEO" name="ceoId" defaultValue={finance.data.config.ceoId} /><PersonSelect finance={finance} label="Quản lý phụ trách project (đóng/mở tài chính)" name="managerId" defaultValue={finance.data.config.managerId} /><fieldset className="space-y-2 rounded-lg border border-[var(--border)] p-3"><legend className="px-1 text-sm font-semibold">Operations theo dõi thanh toán NCC</legend><p className="tf-ui-help">Chỉ thành viên đang hoạt động của Project. Phân công này không cấp quyền DD, Kế toán, xác nhận tiền hoặc đóng tài chính.</p>{finance.project.members.map(member => { const person = finance.users.find(item => item.id === member.userId); return person ? <label key={person.id} className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" name="operationUserIds" value={person.id} defaultChecked={(finance.data.config.operationUserIds ?? []).includes(person.id)} /><span>{person.name}</span></label> : null; })}</fieldset><p className="tf-ui-help">Bước Quản lý khi trình IC/hồ sơ chi lấy theo quản lý trực tiếp của người lập.</p></ActionForm></Panel>}
+    {activeTab === "ic" && finance.icEntryAction?.notice && <Alert title={finance.icEntryAction.notice} />}
     {activeTab === "ic" && <InternalCostPanel finance={finance} user={user} canCreate={canCreate && !finance.data.closed} working={working} workingError={workingError} onOpenApproval={openApproval} onOpenAdvance={openAdvance} />}
     {activeTab === "expense" && <ActualCostPanel finance={finance} user={user} canCreate={canCreate} onSelectTab={setTab} />}
     {activeTab === "approvals" && <ApprovalRequestsPanel finance={finance} user={user} canCreate={canCreate} createIntent={createIntent} onConsumeCreateIntent={() => setCreateIntent(null)} />}

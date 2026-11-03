@@ -101,9 +101,7 @@ export default function WorksheetHeader({
               Lập IC từ Báo giá #{source.number}
             </Link>
             {versionAction}
-            <Button size="sm" disabled={pending} onClick={onFinalize}>
-              Chốt phiên bản báo giá
-            </Button>
+            <details><summary>Thao tác báo giá</summary><Button variant="secondary" size="sm" disabled={pending} onClick={onFinalize}>Chốt phiên bản báo giá</Button></details>
           </div>
         ) : !embedded && (
           <div className="tf-scope-version-actions" aria-label="Thao tác worksheet">

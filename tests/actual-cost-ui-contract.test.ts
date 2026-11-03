@@ -139,7 +139,7 @@ test("costflow visual polish hides redundant captions and keeps accessible table
   assert.match(presentation, /aria-label=\{caption\}/);
   assert.match(overview, /caption="Các hồ sơ cập nhật gần đây" hideCaption className="tf-overview-request-table"/);
   assert.match(css, /\.tf-overview-request-table thead th \{ background: var\(--primary\)/);
-  assert.match(internal, /Internal Cost & Ngân sách dự toán/);
+  assert.match(internal, /IC & Ngân sách dự toán/);
   assert.doesNotMatch(internal, /<Layers3 size=\{22\}/);
   assert.doesNotMatch(internal, /Các dòng hạng mục IC-R\{visibleRevision\.number\}/);
   assert.match(internal, /caption=\{`Các dòng chi phí và NCC[^`]+`\} hideCaption/);

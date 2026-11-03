@@ -1,5 +1,6 @@
 "use client";
 
+import { icSubmissionReadiness } from "@/lib/costflow/icSubmissionReadiness";
 import { useDirtyGuard } from "@/lib/ui/useDirtyGuard";
 
 import { useRouter } from "next/navigation";
@@ -316,6 +317,7 @@ export default function PairedQuotationIcEditor({
   }, [mode, rows, totalLayout, totalLines]);
 
   const { buyTotal, displayedTotals, itemSaleTotal, saleTotal } = pricing;
+  const icReadiness = useMemo(() => icSubmissionReadiness(rows, parameterConfig, files.map(file => file.id)), [rows, parameterConfig, files]);
   const marginReady = !saleTotal.incomplete && !buyTotal.incomplete;
   const estimatedMargin = subtract(exact(saleTotal.rawNet), exact(buyTotal.rawNet));
   const marginPercent =
@@ -748,6 +750,27 @@ export default function PairedQuotationIcEditor({
         )}
       </fieldset>
 
+      {mode !== "quote" && !locked && <section className="tf-panel" aria-label="Điều kiện gửi IC">
+        <h3 className="font-semibold">Trước khi gửi IC</h3>
+        <p className="tf-ui-help">Bạn vẫn lưu nháp được. Khi gửi, máy chủ kiểm tra lại phiên bản, người lập, dữ liệu và minh chứng.</p>
+        <ul className="mt-3 space-y-2 text-sm">
+          {!icReadiness.count && <li>Cần ít nhất một dòng chi phí.</li>}
+          {icReadiness.incomplete.map((name, index) => <li key={`data-${index}`}>Bổ sung nội dung, số lượng, số ngày, giá vốn và VAT: {name}.</li>)}
+          {icReadiness.missingFiles.map((name, index) => <li key={`file-${index}`}>Thêm file minh chứng: {name}. Lý do chưa có file chỉ dùng khi lưu nháp.</li>)}
+          {!!icReadiness.invalidFiles && <li>{icReadiness.invalidFiles} file cần tải lại hoặc đối chiếu với project hiện tại.</li>}
+          {icReadiness.parameterIssues.map((message, index) => <li key={`parameter-${index}`}>{message}</li>)}
+          {!draftId && <li>Lưu nháp để tạo hồ sơ IC trước khi gửi.</li>}
+          {dirty && <li>Lưu thay đổi đang nhập trước khi mở hồ sơ để gửi.</li>}
+          {finance.icSubmissionSetup ? <>
+            {!finance.icSubmissionSetup.managerReady && <li>Cần Admin bổ sung Quản lý trực tiếp đang hoạt động cho bạn.</li>}
+            {!finance.icSubmissionSetup.accountantReady && <li>Cần Admin phân công Kế toán đang hoạt động.</li>}
+            {!finance.icSubmissionSetup.ceoReady && <li>Cần Admin phân công CEO đang hoạt động.</li>}
+          </> : <li>Chưa tải được phân công duyệt. Kiểm tra trong hồ sơ trước khi gửi.</li>}
+          <li>Nhập lý do hoặc tóm tắt thay đổi tại hồ sơ IC khi gửi duyệt.</li>
+        </ul>
+        {revision && !dirty && <a className="tf-link mt-3 inline-block" href={`/projects/${finance.project.id}/costflow?tab=approvals#request-${revision.requestId}`}>Mở hồ sơ IC để kiểm tra và gửi</a>}
+      </section>}
+
       <WorksheetSaveBar
         mode={mode}
         locked={locked}
@@ -893,7 +916,7 @@ export default function PairedQuotationIcEditor({
         open={!!newBeneficiary}
         onClose={() => setNewBeneficiary(null)}
         title="Tạo nhà cung cấp trong danh bạ chung"
-        description="NCC theo JSON project đã chuyển sang chỉ đọc. Tạo NCC tại danh bạ toàn công ty rồi quay lại chọn phiên bản hiện hành."
+        description="Danh sách NCC cũ của dự án chỉ để tra cứu. Thêm NCC trong danh bạ công ty rồi quay lại chọn thông tin hiện hành."
       >
         <div className="flex items-center justify-between gap-3">
           <p className="tf-ui-help">File tham chiếu NCC đã có (không bắt buộc). Hoặc tải file tham chiếu mới (không bắt buộc); Kế toán xác nhận đúng phiên bản ở lần thanh toán đầu hoặc sau thay đổi.</p>

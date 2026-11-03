@@ -31,7 +31,7 @@ export default function QuotationIcLineage({
       ? "Nháp Báo giá đã lưu"
       : "Nháp Báo giá mới";
   const icLabel = mode === "quote"
-    ? "Chưa mở IC trong workspace"
+    ? "Đang soạn riêng Báo giá"
     : revisionNumber
       ? `IC-R${revisionNumber} · ${requestStateLabel(requestState)}`
       : mode === "paired" && saveIc
@@ -40,7 +40,7 @@ export default function QuotationIcLineage({
           ? "Chưa lưu kèm IC"
           : "Nháp IC mới";
 
-  return <section className="tf-quotation-lineage" aria-label="Liên kết Báo giá và Internal Cost">
+  return <section className="tf-quotation-lineage" aria-label="Liên kết Báo giá và IC">
     <div>
       <span>Báo giá</span>
       <strong>{quotationLabel}</strong>
