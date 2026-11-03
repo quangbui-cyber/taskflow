@@ -106,3 +106,5 @@ textarea.tf-field { resize: vertical; min-height: 104px; }
   .tf-button-size-sm, .tf-button-ghost { min-height: 44px; }
   .tf-ui-icon-button { width: 44px; }
 }
+
+.tf-ui-dialog.tf-expense-request-dialog { width: min(1100px, calc(100% - 32px)); }

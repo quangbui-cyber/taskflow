@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
 import ActionForm from "@/components/CostFlowActionForm";
 import ActualCostPanel from "@/components/ActualCostPanel";
-import ApprovalRequestsPanel from "@/components/ApprovalRequestsPanel";
+import ApprovalRequestsPanel, { type CreateRequestIntent } from "@/components/ApprovalRequestsPanel";
 import InternalCostPanel from "@/components/InternalCostPanel";
 import QuotationPanel from "@/components/QuotationPanel";
 import SettlementPanel from "@/components/SettlementPanel";
@@ -18,6 +18,7 @@ import { Alert, Badge, Panel, Table } from "@/components/ui/Presentation";
 import { ModuleTabs } from "@/components/ui/ModuleUI";
 import { workingIcRevision } from "@/lib/costflow/budgetRevisions";
 import { displayFinancialMetric, financialMetricHint } from "@/lib/costflow/financialSummary";
+import { confirmDiscardChanges } from "@/lib/ui/useDirtyGuard";
 import type { CustomerAccountingReadModel } from "@/lib/costflow/customerAccounting";
 import type { FinancialSummary } from "@/lib/costflow/financialSummary";
 import type { CashRow, FinanceData, IcRevision, RequestPayload } from "@/lib/costflow/types";
@@ -212,6 +213,7 @@ function SummaryItem({ label, value, hint, accent }: { label: string; value: str
 export default function CostFlowPanel({ finance, user, projectHeading, initialTab }: { finance: Finance; user: { id: string; role: string }; projectHeading: ReactNode; initialTab?: string }) {
   const [tab, setTabState] = useState<CostFlowTabId | null>(resolveTab(initialTab));
   const [scopeSubTab, setScopeSubTab] = useState<"quotes" | "acceptance" | "liquidation">("quotes");
+  const [createIntent, setCreateIntent] = useState<CreateRequestIntent | null>(null);
   const anchor = useSyncExternalStore(subscribeRequestAnchor, requestAnchor, serverRequestAnchor);
   const canCreate = finance.fullAccess && ["ADMIN", "ACCOUNT"].includes(user.role);
   const latestQuotation = finance.data.quotations?.at(-1);
@@ -242,7 +244,7 @@ export default function CostFlowPanel({ finance, user, projectHeading, initialTa
 
   const setTab = (next: string) => {
     const resolved = resolveTab(next);
-    if (!resolved) return;
+    if (!resolved || (resolved !== activeTab && !confirmDiscardChanges())) return false;
     setTabState(resolved);
     const url = new URL(window.location.href);
     url.searchParams.set("tab", resolved);
@@ -250,9 +252,11 @@ export default function CostFlowPanel({ finance, user, projectHeading, initialTa
     if (clearedRequestAnchor) url.hash = "";
     window.history.pushState(null, "", `${url.pathname}${url.search}${url.hash}`);
     if (clearedRequestAnchor) window.dispatchEvent(new HashChangeEvent("hashchange"));
+    return true;
   };
 
   const openApproval = (requestId: string) => {
+    if (!confirmDiscardChanges()) return;
     setTabState("approvals");
     const url = new URL(window.location.href);
     url.searchParams.set("tab", "approvals");
@@ -262,17 +266,13 @@ export default function CostFlowPanel({ finance, user, projectHeading, initialTa
   };
 
   const openAdvance = (params: { kind: "ADVANCE" | "VENDOR_PAYMENT"; recipientKey: string; amount: string; title: string; scheduleMilestoneId?: string }) => {
+    if (!confirmDiscardChanges()) return;
     setTabState("approvals");
     const url = new URL(window.location.href);
     url.searchParams.set("tab", "approvals");
-    url.searchParams.set("kind", params.kind);
-    url.searchParams.set("recipientKey", params.recipientKey);
-    url.searchParams.set("amount", params.amount);
-    if (params.title) url.searchParams.set("title", params.title);
-    if (params.scheduleMilestoneId) url.searchParams.set("scheduleMilestoneId", params.scheduleMilestoneId);
     url.hash = "";
     window.history.pushState(null, "", `${url.pathname}${url.search}`);
-    window.dispatchEvent(new Event("popstate"));
+    setCreateIntent(params);
   };
 
   const worksheetHref = (revision?: IcRevision) => {
@@ -316,12 +316,9 @@ export default function CostFlowPanel({ finance, user, projectHeading, initialTa
         )}
         {activeTab === "approvals" && canCreate && !finance.data.closed && (
           <Button size="sm" onClick={() => {
+            if (!confirmDiscardChanges()) return;
             setTab("approvals");
-            const url = new URL(window.location.href);
-            url.searchParams.set("tab", "approvals");
-            url.searchParams.set("openCreateRequest", "1");
-            window.history.pushState(null, "", `${url.pathname}${url.search}`);
-            window.dispatchEvent(new Event("popstate"));
+            setCreateIntent({});
           }}><FilePlus2 size={15} aria-hidden="true" />Lập hồ sơ chi</Button>
         )}
       </div></div>
@@ -400,7 +397,7 @@ export default function CostFlowPanel({ finance, user, projectHeading, initialTa
         <div className="flex flex-wrap items-center gap-2 border-b border-[var(--border)] pb-3">
           <button
             type="button"
-            onClick={() => setScopeSubTab("quotes")}
+            onClick={() => { if (scopeSubTab === "quotes" || confirmDiscardChanges()) setScopeSubTab("quotes"); }}
             className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
               scopeSubTab === "quotes"
                 ? "bg-[var(--primary)] text-white shadow-xs"
@@ -411,7 +408,7 @@ export default function CostFlowPanel({ finance, user, projectHeading, initialTa
           </button>
           <button
             type="button"
-            onClick={() => setScopeSubTab("acceptance")}
+            onClick={() => { if (scopeSubTab === "acceptance" || confirmDiscardChanges()) setScopeSubTab("acceptance"); }}
             className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
               scopeSubTab === "acceptance"
                 ? "bg-[var(--primary)] text-white shadow-xs"
@@ -422,7 +419,7 @@ export default function CostFlowPanel({ finance, user, projectHeading, initialTa
           </button>
           <button
             type="button"
-            onClick={() => setScopeSubTab("liquidation")}
+            onClick={() => { if (scopeSubTab === "liquidation" || confirmDiscardChanges()) setScopeSubTab("liquidation"); }}
             className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
               scopeSubTab === "liquidation"
                 ? "bg-[var(--primary)] text-white shadow-xs"
@@ -451,7 +448,7 @@ export default function CostFlowPanel({ finance, user, projectHeading, initialTa
     {activeTab === "settings" && <Panel><h2 className="mb-4 font-semibold">Phân công tài chính</h2><section className="mb-6" aria-label="Kiểm tra chuỗi duyệt"><h3 className="mb-3 text-sm font-semibold">Kiểm tra chuỗi duyệt</h3><ApprovalReadiness finance={finance} isAdmin={user.role === "ADMIN"} /></section><ActionForm finance={finance} command="CONFIGURE" label="Lưu phân công"><PersonSelect finance={finance} label="Kế toán" name="accountantId" defaultValue={finance.data.config.accountantId} /><PersonSelect finance={finance} label="CEO" name="ceoId" defaultValue={finance.data.config.ceoId} /><PersonSelect finance={finance} label="Quản lý phụ trách project (đóng/mở tài chính)" name="managerId" defaultValue={finance.data.config.managerId} /><fieldset className="space-y-2 rounded-lg border border-[var(--border)] p-3"><legend className="px-1 text-sm font-semibold">Operations theo dõi thanh toán NCC</legend><p className="tf-ui-help">Chỉ thành viên đang hoạt động của Project. Phân công này không cấp quyền DD, Kế toán, xác nhận tiền hoặc đóng tài chính.</p>{finance.project.members.map(member => { const person = finance.users.find(item => item.id === member.userId); return person ? <label key={person.id} className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" name="operationUserIds" value={person.id} defaultChecked={(finance.data.config.operationUserIds ?? []).includes(person.id)} /><span>{person.name}</span></label> : null; })}</fieldset><p className="tf-ui-help">Bước Quản lý khi trình IC/hồ sơ chi lấy theo quản lý trực tiếp của người lập.</p></ActionForm></Panel>}
     {activeTab === "ic" && <InternalCostPanel finance={finance} user={user} canCreate={canCreate && !finance.data.closed} working={working} workingError={workingError} onOpenApproval={openApproval} onOpenAdvance={openAdvance} />}
     {activeTab === "expense" && <ActualCostPanel finance={finance} user={user} canCreate={canCreate} onSelectTab={setTab} />}
-    {activeTab === "approvals" && <ApprovalRequestsPanel finance={finance} user={user} canCreate={canCreate} />}
+    {activeTab === "approvals" && <ApprovalRequestsPanel finance={finance} user={user} canCreate={canCreate} createIntent={createIntent} onConsumeCreateIntent={() => setCreateIntent(null)} />}
     {activeTab === "close" && <SettlementPanel finance={finance} user={user} canCreate={canCreate} />}
   </div>;
 }

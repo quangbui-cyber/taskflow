@@ -1,6 +1,9 @@
 "use client";
 
-import { useActionState, useState } from "react";
+import { useState } from "react";
+import { useFormStatus } from "react-dom";
+import ActionForm from "@/components/CostFlowActionForm";
+import { confirmDiscardChanges } from "@/lib/ui/useDirtyGuard";
 import { vendorPaymentAction } from "@/app/actions/costflow";
 import type { Finance } from "@/components/CostFlowPanel";
 import { SignaturePad } from "@/components/SignaturePad";
@@ -18,7 +21,7 @@ export function VendorInvoiceEditor({ finance, onBack, onCreated }: { finance: F
   const [signaturePin, setSignaturePin] = useState("");
   const [signOpen, setSignOpen] = useState(false);
   const [idempotencyKey] = useState(() => crypto.randomUUID());
-  const [state, action, pending] = useActionState(vendorPaymentAction, {});
+  const [created, setCreated] = useState(false);
   const supplierId = recipientKey.split(":")[1];
   const supplier = finance.suppliers.find(item => item.id === supplierId);
   const rows = eligible.filter(line => line.recipientKey === recipientKey);
@@ -28,8 +31,8 @@ export function VendorInvoiceEditor({ finance, onBack, onCreated }: { finance: F
   });
 
   return <Panel className="space-y-5">
-    <div className="flex flex-wrap items-start justify-between gap-3"><div><h3 className="font-bold">ĐNTT sau AC</h3><p className="tf-ui-help">Chỉ dùng AC đã được DD duyệt với nguồn VENDOR_PAYMENT. Hóa đơn VAT là chứng từ thanh toán; minh chứng IC chỉ hiển thị qua lineage lịch sử.</p></div><Button variant="ghost" onClick={onBack}>ĐNTU trước AC</Button></div>
-    {!eligible.length ? <Alert tone="warning" title="Chưa có AC đủ điều kiện">Cần AC normalized đã duyệt, nguồn Thanh toán NCC và NCC đã chọn từ danh bạ công ty.</Alert> : <form action={action} className="space-y-4">
+    <div className="flex flex-wrap items-start justify-between gap-3"><div><h3 className="font-bold">ĐNTT sau AC</h3><p className="tf-ui-help">Chỉ dùng AC đã được DD duyệt với nguồn VENDOR_PAYMENT. Hóa đơn VAT là chứng từ thanh toán; minh chứng IC chỉ hiển thị qua lineage lịch sử.</p></div><Button variant="ghost" onClick={() => { if (confirmDiscardChanges()) onBack(); }}>ĐNTU trước AC</Button></div>
+    {!eligible.length ? <Alert tone="warning" title="Chưa có AC đủ điều kiện">Cần AC normalized đã duyệt, nguồn Thanh toán NCC và NCC đã chọn từ danh bạ công ty.</Alert> : <ActionForm finance={finance} command="VENDOR_PAYMENT" serverAction={vendorPaymentAction} showSubmit={false} onSensitiveReset={() => { setSignatureData(""); setSignaturePin(""); }} onSuccess={() => setCreated(true)}>
       <input type="hidden" name="projectId" value={finance.project.id} />
       <input type="hidden" name="recipientKey" value={recipientKey} />
       <input type="hidden" name="acSelections" value={JSON.stringify(selections)} />
@@ -58,10 +61,14 @@ export function VendorInvoiceEditor({ finance, onBack, onCreated }: { finance: F
         return <tr key={line.id}><td><Input aria-label={`Số tiền áp dụng ${line.description}`} inputMode="numeric" value={amounts[line.id] ?? ""} onChange={event => setAmounts(current => ({ ...current, [line.id]: event.target.value.replace(/\D/g, "") }))} placeholder={remaining.toString()} /></td><td>{line.description}</td><td>{displayMoney(line.amount)}</td><td>{displayMoney(line.vendorInvoiceAppliedAmount)}</td><td>IC {line.revisionId ?? "phát sinh"}/{line.icLineId ?? "ngoài IC"}</td></tr>;
       })}</tbody></Table>
       <Alert tone="info" title="Một nghĩa vụ cho một hóa đơn">Có thể tải XML, PDF hoặc cả hai nếu cùng metadata. Hai file không tạo hai nghĩa vụ thanh toán.</Alert>
-      {state.error && <Alert tone="danger" title="Chưa trình được ĐNTT">{state.error}</Alert>}
-      {state.success && <Alert tone="success" title="Đã tạo hồ sơ"><span>{state.success}</span><Button size="sm" variant="ghost" onClick={onCreated}>Đóng</Button></Alert>}
-      <div className="flex flex-wrap justify-end gap-2"><Button variant="secondary" onClick={() => setSignOpen(true)}>{signatureData ? "Ký lại" : "Ký số người lập"}</Button><Button type="submit" disabled={pending || !signatureData || !selections.length}>{pending ? "Đang trình…" : "Trình ĐNTT sau AC"}</Button></div>
-    </form>}
+      {created && <Button size="sm" variant="ghost" onClick={onCreated}>Đóng hồ sơ đã tạo</Button>}
+      <div className="flex flex-wrap justify-end gap-2"><Button variant="secondary" onClick={() => setSignOpen(true)}>{signatureData ? "Ký lại" : "Ký số người lập"}</Button><VendorSubmit disabled={!signatureData || !selections.length} /></div>
+    </ActionForm>}
     <SignaturePad open={signOpen} onClose={() => setSignOpen(false)} onConfirm={(data, pin) => { setSignatureData(data); setSignaturePin(pin ?? ""); setSignOpen(false); }} title="Ký số người lập — ĐNTT sau AC" />
   </Panel>;
+}
+
+function VendorSubmit({ disabled }: { disabled: boolean }) {
+  const { pending } = useFormStatus();
+  return <Button type="submit" disabled={pending || disabled}>{pending ? "Đang trình…" : "Trình ĐNTT sau AC"}</Button>;
 }

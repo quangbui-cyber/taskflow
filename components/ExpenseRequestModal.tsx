@@ -1,13 +1,10 @@
 "use client";
 
-import { useState, useMemo, useId } from "react";
+import { useState, useMemo, useRef } from "react";
 import Link from "next/link";
 import {
-  FileText,
   CreditCard,
   AlertCircle,
-  X,
-  Building2,
   Receipt,
   CheckCircle2,
   PenTool,
@@ -20,6 +17,8 @@ import { Alert, Badge } from "@/components/ui/Presentation";
 import ActionForm from "@/components/CostFlowActionForm";
 import AdvanceSettlementAllocator from "@/components/costflow/payments/AdvanceSettlementAllocator";
 import { PaymentRequestEditor } from "@/components/costflow/payments/PaymentRequestEditor";
+import { Dialog } from "@/components/ui/Dialog";
+import { confirmDiscardChanges } from "@/lib/ui/useDirtyGuard";
 import { SignaturePad } from "@/components/SignaturePad";
 import { displayMoney } from "@/lib/costflow/money";
 
@@ -62,7 +61,8 @@ export default function ExpenseRequestModal({
     cost: line.cost ?? { gross: line.amount },
     approved: line.reviewState === "approved",
   }));
-  const dialogId = useId();
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const handleClose = () => { if (confirmDiscardChanges(dialogRef.current)) onClose(); };
   const [activeTab, setActiveTab] = useState<"create" | "beneficiary">(initialTab);
   const [kind, setKind] = useState(initialKind);
   const [advanceMode, setAdvanceMode] = useState<"MULTI" | "SINGLE">("MULTI");
@@ -80,12 +80,14 @@ export default function ExpenseRequestModal({
   if (open !== prevOpen) {
     setPrevOpen(open);
     if (open) {
-      if (initialKind) setKind(initialKind);
-      if (initialRecipientKey) setSelectedRecipientKey(initialRecipientKey);
-      if (initialAmount) setAmountInput(initialAmount);
-      if (initialTitle) setTitleInput(initialTitle);
-      if (initialExpenseIds?.length) setSelectedExpenseIds(initialExpenseIds);
-      if (initialTab) setActiveTab(initialTab);
+      setKind(initialKind);
+      setSelectedRecipientKey(initialRecipientKey);
+      setAmountInput(initialAmount);
+      setTitleInput(initialTitle);
+      setSelectedExpenseIds(initialExpenseIds);
+      setActiveTab(initialTab);
+      setRequestSource("");
+      setAdvanceMode("MULTI");
       setFeedbackNotice("");
       setSignatureData(null);
       setSignaturePin(null);
@@ -114,45 +116,14 @@ export default function ExpenseRequestModal({
   const isMultiAdvance = kind === "ADVANCE" && advanceMode === "MULTI" && !requestSource;
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/50 backdrop-blur-sm animate-in fade-in"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby={dialogId}
-    >
-      <div className={`relative w-full ${isMultiAdvance ? "max-w-4xl lg:max-w-5xl" : "max-w-3xl"} max-h-[92vh] overflow-y-auto rounded-2xl bg-[var(--surface)] border border-[var(--border)] shadow-2xl p-5 sm:p-7 space-y-5 transition-all`}>
-        {/* Header */}
-        <div className="flex items-start justify-between pb-3 border-b border-[var(--border)]">
-          <div className="flex items-center gap-3">
-            <div className="p-2.5 rounded-xl bg-blue-100 text-blue-800 dark:bg-blue-950/60 dark:text-blue-300">
-              {activeTab === "create" ? <FileText size={22} aria-hidden="true" /> : <Building2 size={22} aria-hidden="true" />}
-            </div>
-            <div>
-              <h2 id={dialogId} className="text-lg font-bold text-[var(--foreground)]">
-                {activeTab === "create" ? "Trình soạn thảo hồ sơ đề nghị chi" : "Quản lý người thụ hưởng & Nhà cung cấp"}
-              </h2>
-              <p className="text-xs text-[var(--text-secondary)] mt-0.5">
-                {activeTab === "create"
-                  ? "Soạn thảo đề xuất tạm ứng (ĐNTU), thanh toán NCC (ĐNTT) hoặc hoàn ứng (ĐNHTU) để trình duyệt 3 cấp."
-                  : "Đăng ký đối tác NCC và số tài khoản ngân hàng được dùng để thanh toán."}
-              </p>
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="p-1.5 rounded-lg text-[var(--text-secondary)] hover:text-[var(--foreground)] hover:bg-[var(--surface-soft)]"
-            aria-label="Đóng"
-          >
-            <X size={18} />
-          </button>
-        </div>
-
+    <Dialog open={open} onClose={handleClose} title={activeTab === "create" ? "Trình soạn thảo hồ sơ đề nghị chi" : "Quản lý người thụ hưởng & Nhà cung cấp"} className="tf-expense-request-dialog">
+      <div ref={dialogRef} className="space-y-5">
+        <p className="text-sm text-[var(--text-secondary)]">{activeTab === "create" ? "Lập tạm ứng, thanh toán hoặc hoàn ứng để trình duyệt." : "Thông tin người thụ hưởng dùng để đối soát thanh toán."}</p>
         {/* Tab Switcher */}
         <div className="flex border-b border-[var(--border)] gap-6 text-xs font-semibold">
           <button
             type="button"
-            onClick={() => setActiveTab("create")}
+            onClick={() => { if (activeTab === "create" || confirmDiscardChanges(dialogRef.current)) setActiveTab("create"); }}
             className={`pb-2.5 transition-colors relative flex items-center gap-1.5 ${
               activeTab === "create"
                 ? "text-[var(--primary)] border-b-2 border-[var(--primary)] font-bold"
@@ -165,7 +136,7 @@ export default function ExpenseRequestModal({
 
           <button
             type="button"
-            onClick={() => setActiveTab("beneficiary")}
+            onClick={() => { if (activeTab === "beneficiary" || confirmDiscardChanges(dialogRef.current)) setActiveTab("beneficiary"); }}
             className={`pb-2.5 transition-colors relative flex items-center gap-1.5 ${
               activeTab === "beneficiary"
                 ? "text-[var(--primary)] border-b-2 border-[var(--primary)] font-bold"
@@ -208,6 +179,7 @@ export default function ExpenseRequestModal({
                     type="button"
                     disabled={!!requestSource}
                     onClick={() => {
+                      if (kind !== opt.id && !confirmDiscardChanges(dialogRef.current)) return;
                       setKind(opt.id);
                       setSelectedExpenseIds([]);
                     }}
@@ -230,7 +202,7 @@ export default function ExpenseRequestModal({
                 <span className="text-[var(--text-secondary)] px-2">Hình thức:</span>
                 <button
                   type="button"
-                  onClick={() => setAdvanceMode("MULTI")}
+                  onClick={() => { if (advanceMode === "MULTI" || confirmDiscardChanges(dialogRef.current)) setAdvanceMode("MULTI"); }}
                   className={`px-3 py-1 rounded-md transition-all ${
                     advanceMode === "MULTI"
                       ? "bg-[var(--surface)] text-[var(--foreground)] shadow-sm font-semibold"
@@ -241,7 +213,7 @@ export default function ExpenseRequestModal({
                 </button>
                 <button
                   type="button"
-                  onClick={() => setAdvanceMode("SINGLE")}
+                  onClick={() => { if (advanceMode === "SINGLE" || confirmDiscardChanges(dialogRef.current)) setAdvanceMode("SINGLE"); }}
                   className={`px-3 py-1 rounded-md transition-all ${
                     advanceMode === "SINGLE"
                       ? "bg-[var(--surface)] text-[var(--foreground)] shadow-sm font-semibold"
@@ -276,6 +248,7 @@ export default function ExpenseRequestModal({
                     key={requestSource || "new-request"}
                     finance={finance}
                     command={kind === "ADVANCE" ? "CREATE_REQUEST" : kind === "VENDOR_PAYMENT" ? "PAYMENT" : "ADVANCE_SETTLEMENT"}
+                    onSensitiveReset={() => { setSignatureData(null); setSignaturePin(null); }}
                     label="Gửi duyệt hồ sơ"
                     showSubmit={false}
                     onSuccess={() => {
@@ -295,6 +268,7 @@ export default function ExpenseRequestModal({
                       value={requestSource}
                       onChange={e => {
                         const id = e.target.value;
+                        if (id !== requestSource && !confirmDiscardChanges(dialogRef.current)) return;
                         setRequestSource(id);
                         const source = finance.requests.find(r => r.id === id);
                         if (source) setKind(source.kind);
@@ -608,7 +582,7 @@ export default function ExpenseRequestModal({
 
         {/* Footer */}
         <div className="flex justify-end pt-3 border-t border-[var(--border)]">
-          <Button variant="secondary" size="sm" onClick={onClose}>
+          <Button variant="secondary" size="sm" onClick={handleClose}>
             Đóng
           </Button>
         </div>
@@ -632,6 +606,6 @@ export default function ExpenseRequestModal({
           }`}
         />
       )}
-    </div>
+    </Dialog>
   );
 }

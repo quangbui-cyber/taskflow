@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import { ArrowDown, ArrowUp, Copy, Plus, Trash2, CheckCircle2, PenTool, ShieldCheck } from "lucide-react";
 import ActionForm from "@/components/CostFlowActionForm";
+import { confirmDiscardChanges } from "@/lib/ui/useDirtyGuard";
 import { Button, IconButton } from "@/components/ui/Button";
 import { Input, Select, Textarea } from "@/components/ui/Field";
 import { Dialog } from "@/components/ui/Dialog";
@@ -97,12 +98,12 @@ export function PaymentRequestEditor({ finance, onCreated, draft, initialSchedul
   if (!draft && entryMode === "VENDOR_PAYMENT") return <VendorInvoiceEditor finance={finance} onCreated={onCreated} onBack={() => setEntryMode("ADVANCE")} />;
   if (!revision) return <Alert tone="warning" title="Chưa có IC hiệu lực">Đề nghị tạm ứng đa khoản chỉ được lập từ một IC đang có hiệu lực ngân sách.</Alert>;
   return <Panel className="space-y-5">
-    {!draft && <div className="flex flex-wrap gap-2" aria-label="Chọn loại hồ sơ chi"><Button size="sm" variant="primary">ĐNTU trước AC</Button><Button size="sm" variant="secondary" onClick={() => setEntryMode("VENDOR_PAYMENT")}>ĐNTT sau AC</Button></div>}
+    {!draft && <div className="flex flex-wrap gap-2" aria-label="Chọn loại hồ sơ chi"><Button size="sm" variant="primary">ĐNTU trước AC</Button><Button size="sm" variant="secondary" onClick={() => { if (confirmDiscardChanges()) setEntryMode("VENDOR_PAYMENT"); }}>ĐNTT sau AC</Button></div>}
     <div>
       <h3 className="font-bold text-base text-[var(--foreground)]">{draft ? "Sửa và gửi lại ĐNTU" : "Đề nghị tạm ứng đa khoản"}</h3>
       <p className="tf-ui-help">Một hồ sơ có thể gồm nhiều NCC/nhân viên. Từng khoản giữ nguồn IC riêng; tổng hiển thị chỉ là xem trước và được server tính lại. Bản đã gửi trước đó không bị sửa.</p>
     </div>
-    <ActionForm finance={finance} command={draft ? "RESUBMIT_PAYMENT_DOSSIER" : "CREATE_PAYMENT_DOSSIER"} requestId={draft?.requestId} label={draft ? "Gửi lại toàn bộ ĐNTU" : "Gửi duyệt ĐNTU đa khoản"} showSubmit={false} onSuccess={onCreated}>
+    <ActionForm finance={finance} command={draft ? "RESUBMIT_PAYMENT_DOSSIER" : "CREATE_PAYMENT_DOSSIER"} requestId={draft?.requestId} label={draft ? "Gửi lại toàn bộ ĐNTU" : "Gửi duyệt ĐNTU đa khoản"} showSubmit={false} onSensitiveReset={() => { setSignatureData(null); setSignaturePin(null); }} onSuccess={onCreated}>
       <input type="hidden" name="kind" value="ADVANCE" />
       <input type="hidden" name="scheduleMilestoneId" value={scheduleMilestone?.id ?? ""} />
       <input type="hidden" name="lines" value={JSON.stringify(submittedLines)} />

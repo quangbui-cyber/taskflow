@@ -43,9 +43,13 @@ type Props = {
   finance: Finance;
   user: { id: string; role: string };
   canCreate: boolean;
+  createIntent?: CreateRequestIntent | null;
+  onConsumeCreateIntent?: () => void;
 };
 
-export default function ApprovalRequestsPanel({ finance, user, canCreate }: Props) {
+export type CreateRequestIntent = { kind?: string; recipientKey?: string; amount?: string; title?: string; scheduleMilestoneId?: string };
+
+export default function ApprovalRequestsPanel({ finance, user, canCreate, createIntent, onConsumeCreateIntent }: Props) {
   const [search, setSearch] = useState("");
   const [kindFilter, setKindFilter] = useState("ALL");
   const [stateFilter, setStateFilter] = useState("ALL");
@@ -99,8 +103,25 @@ export default function ApprovalRequestsPanel({ finance, user, canCreate }: Prop
         setModalInitialTab("create");
         setCreateModalOpen(true);
       }
+      if (urlKind || urlBeneficiary === "1" || urlOpen === "1") {
+        const url = new URL(window.location.href);
+        for (const key of ["kind", "recipientKey", "amount", "title", "expenseIds", "openCreateRequest", "beneficiary", "scheduleMilestoneId"]) url.searchParams.delete(key);
+        window.history.replaceState(null, "", url.toString());
+      }
     }
   }, []);
+  useEffect(() => {
+    if (!createIntent) return;
+    setModalInitialKind(createIntent.kind ?? "ADVANCE");
+    setModalInitialRecipientKey(createIntent.recipientKey ?? "");
+    setModalInitialAmount(createIntent.amount ?? "");
+    setModalInitialTitle(createIntent.title ?? "");
+    setModalInitialExpenseIds([]);
+    setModalInitialScheduleMilestoneId(createIntent.scheduleMilestoneId ?? "");
+    setModalInitialTab("create");
+    setCreateModalOpen(true);
+    onConsumeCreateIntent?.();
+  }, [createIntent, onConsumeCreateIntent]);
   /* eslint-enable react-hooks/set-state-in-effect */
 
   // Sync hash deep-link (#request-{id})
@@ -1239,6 +1260,7 @@ function RequestInspectionModal({
           <ActionForm
             finance={finance}
             command="DECIDE"
+            onSensitiveReset={() => { setApproverSignedData(null); setApproverSignedPin(""); }}
             requestId={request.id}
             request={request}
             showSubmit={!(isSignedKind && decision === "APPROVE" && !approverSignedData)}
