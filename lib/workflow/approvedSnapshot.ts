@@ -34,8 +34,32 @@ export function buildApprovedProjection(input: ApprovedProjectionInput) {
 export type WorkflowApprovedProjection = ReturnType<typeof buildApprovedProjection>;
 export type ProjectionAttestation = { keyId: "v1"; algorithm: "HMAC-SHA256"; value: string };
 
+/** Schema1 used the issuance field order below before PostgreSQL JSONB sorted
+ * object keys. Reconstruct that exact serialization, never the stored digest.
+ * Unknown fields fail closed rather than disappearing from the signed input. */
+function schema1Projection(projection: WorkflowApprovedProjection) {
+  const ordered = (value: object, keys: string[]) => {
+    if (!value || typeof value !== "object" || Array.isArray(value) || Object.keys(value).some(key => !keys.includes(key))) throw new Error("Snapshot schema1 có trường không hợp lệ.");
+    return Object.fromEntries(keys.filter(key => Object.hasOwn(value, key)).map(key => [key, (value as Record<string, unknown>)[key]]));
+  };
+  if (projection.schemaVersion !== 1) throw new Error("Snapshot schema không được hỗ trợ.");
+  ordered(projection, ["schemaVersion", "request", "template", "document", "finance", "files", "decisions", "signatures"]);
+  const finance = ordered(projection.finance, ["source", "snapshotId", "amount", "lines"]);
+  finance.lines = projection.finance.lines.map(line => ordered(line, ["id", "description", "amount"]));
+  return {
+    schemaVersion: 1,
+    request: ordered(projection.request, ["id", "version", "module", "kind", "creatorId", "creatorName", "title", "approvedAt"]),
+    template: ordered(projection.template, ["familyId", "version", "name"]),
+    document: ordered(projection.document, ["purpose", "content", "counterparty", "beneficiary", "bankAccount", "bankName", "dueDate"]),
+    finance,
+    files: projection.files.map(file => ordered(file, ["id", "kind", "name", "sha256"])),
+    decisions: projection.decisions.map(decision => ordered(decision, ["step", "role", "actorId", "action", "decidedAt"])),
+    signatures: projection.signatures.map(signature => ordered(signature, ["role", "actorId", "actorName", "signedAt", "imageSha256", "eventHash"])),
+  };
+}
+
 export function computeApprovedProjectionSha256(projection: WorkflowApprovedProjection) {
-  return createHash("sha256").update(JSON.stringify(projection), "utf8").digest("hex");
+  return createHash("sha256").update(JSON.stringify(schema1Projection(projection)), "utf8").digest("hex");
 }
 
 function attestationKeyV1() {

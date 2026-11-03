@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import test from "node:test";
 import { attestApprovedProjection, buildApprovedProjection, computeApprovedProjectionSha256, verifyApprovedProjectionAttestation } from "../lib/workflow/approvedSnapshot";
+import { readFinalizedSettlementExportArtifact } from "../lib/costflow/settlementSecurity";
 
 const fixture = () => buildApprovedProjection({
   request: { id: "historical-test", version: 0, module: "COSTFLOW", kind: "ADVANCE", creatorId: "creator", creatorName: "Người lập", title: "Phiếu thử", approvedAt: "2026-11-02T00:00:00.000Z" },
@@ -11,6 +12,15 @@ const fixture = () => buildApprovedProjection({
   files: [{ id: "file", kind: "PROOF", name: "test.pdf", sha256: "a".repeat(64) }],
   decisions: [{ step: 0, role: "MANAGER", actorId: "manager", action: "APPROVE", decidedAt: "2026-11-02T00:00:00.000Z" }],
   signatures: [{ role: "CREATOR", actorId: "creator", actorName: "Người lập", signedAt: "2026-11-02T00:00:00.000Z", imageSha256: "b".repeat(64), eventHash: "c".repeat(64) }],
+});
+
+test("repeat download returns retained artifact bytes and rejects corrupted retained bytes", async () => {
+  const bytes = Buffer.from("issued-XLSX-container-with-original-metadata");
+  const audit = { artifactStatus: "FINALIZED", artifactBytes: bytes, artifactByteLength: bytes.length, fileSha256: createHash("sha256").update(bytes).digest("hex"), canonicalHash: "source-hash", sourceProjection: { projectionHash: "source-hash" } };
+  const client = { settlementExportAudit: { findUnique: async () => audit } } as unknown as Parameters<typeof readFinalizedSettlementExportArtifact>[0];
+  assert.deepEqual(Buffer.from((await readFinalizedSettlementExportArtifact(client, "test-audit")).bytes), bytes);
+  audit.artifactBytes = Buffer.from("corrupted");
+  await assert.rejects(readFinalizedSettlementExportArtifact(client, "test-audit"), /tamper|hash/);
 });
 const jsonbRoundTrip = (value: unknown): unknown => Array.isArray(value) ? value.map(jsonbRoundTrip) : value && typeof value === "object" ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => a.length - b.length || a.localeCompare(b)).map(([key, child]) => [key, jsonbRoundTrip(child)])) : value;
 

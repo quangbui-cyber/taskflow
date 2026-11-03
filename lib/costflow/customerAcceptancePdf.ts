@@ -1,6 +1,7 @@
 import "server-only";
 
 import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { customerAcceptanceArtifactRows, customerAcceptanceProjectionHash, type CustomerAcceptanceProjection } from "./customerAcceptanceProjection";
 
 type FontMetrics = { glyph: (code: number) => number; width: (glyph: number) => number; unitsPerEm: number; bbox: [number, number, number, number]; ascent: number; descent: number };
@@ -116,7 +117,7 @@ export function customerAcceptancePdf(projection: CustomerAcceptanceProjection) 
   for (let index = 0; index < items.length || index === 0; index += 5) pages.push(items.slice(index, index + 5));
   const allText = artifactRows.flat().join("\n") + "ĐVT Hợp đồng Thực tế Chênh lệch Đơn giá bán NET VAT GROSS Trang Phiên bản : . × / , 0123456789";
   const codes = [...new Set([...allText].map(character => character.codePointAt(0) ?? 32).filter(code => code <= 0xffff))].sort((a, b) => a - b);
-  const font = readFileSync(new URL("../../node_modules/next/dist/compiled/@vercel/og/Geist-Regular.ttf", import.meta.url));
+  const font = readFileSync(join(process.cwd(), "node_modules/next/dist/compiled/@vercel/og/Geist-Regular.ttf"));
   const metrics = fontMetrics(font);
   const cidMap = Buffer.alloc((Math.max(...codes, 0) + 1) * 2);
   for (const code of codes) cidMap.writeUInt16BE(metrics.glyph(code), code * 2);
