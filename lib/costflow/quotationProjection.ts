@@ -71,6 +71,8 @@ export function projectQuotation(quote: Quotation): CustomerQuotation {
     const rows = normalizePairedRows(quote.salesRows.map(row => ({ ...row, buy: blankPairedRow(row.itemId).buy })));
     return { ...projectSales(rows, quote.title, quote.customer, quote.notes, quote.totalLines, quote.totalLayout), number: quote.number, id: quote.id, createdAt: quote.createdAt };
   }
-  return { title: quote.title, customer: quote.customer, notes: quote.notes, number: quote.number, id: quote.id, createdAt: quote.createdAt, incomplete: false, amountIncomplete: false, issues: [],
-    rows: quote.lines.map((line, index) => ({ id: line.id, name: line.description, description: "", depth: 0, role: "ITEM" as const, numberLabel: String(index + 1), childCount: 0, showSubtotal: true, unit: line.unit, quantity: line.quantity, days: line.days || "1", unitPrice: line.unitPrice, basis: line.basis, vat: `${line.vatPercent}%`, notes: "", amount: line.cost, summary: false })), amount: totals(quote.lines.map(l => l.cost)) };
+  const calculated = calculateQuotationTotals(totals(quote.lines.map(line => line.cost)), quote.totalLines ?? []);
+  return { title: quote.title, customer: quote.customer, notes: quote.notes, number: quote.number, id: quote.id, createdAt: quote.createdAt, incomplete: calculated.incomplete || !quote.lines.length, amountIncomplete: calculated.incomplete, issues: [],
+    totalLines: calculated.lines, totalLayout: normalizeQuotationTotalLayout(quote.totalLines ?? [], quote.totalLayout),
+    rows: quote.lines.map((line, index) => ({ id: line.id, name: line.description, description: "", depth: 0, role: "ITEM" as const, numberLabel: String(index + 1), childCount: 0, showSubtotal: true, unit: line.unit, quantity: line.quantity, days: line.days || "1", unitPrice: line.unitPrice, basis: line.basis, vat: `${line.vatPercent}%`, notes: "", amount: line.cost, summary: false })), amount: calculated.amount };
 }

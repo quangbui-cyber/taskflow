@@ -68,7 +68,7 @@ test("financial summary: zero finalized revenue is present and never fabricates 
 
 test("financial summary: a PO is a before-VAT reference, never a gross receivable target", () => {
   const state = input();
-  state.data.pos = [{ id: "po", number: "PO-test", net: "1000000", name: "Synthetic PO", evidenceId: "po-proof" }];
+  state.data.pos = [{ id: "po", number: "PO-test", net: "1000000", sourceId: "po-proof" }];
   state.actualCosts = [recorded()];
   const result = deriveFinancialSummary(state);
   assert.equal(result.revenue.value, "1000000");
@@ -80,7 +80,7 @@ test("financial summary: a PO is a before-VAT reference, never a gross receivabl
 });
 
 test("financial summary: an existing zero PO remains a valid provisional source", () => {
-  const state = input(); state.data.pos = [{ id: "po", number: "PO-zero", net: "0", name: "Zero PO", evidenceId: "proof" }];
+  const state = input(); state.data.pos = [{ id: "po", number: "PO-zero", net: "0", sourceId: "proof" }];
   const result = deriveFinancialSummary(state);
   assert.equal(result.revenue.value, "0");
   assert.equal(result.revenue.source, "CURRENT_PO_NET");
@@ -101,6 +101,7 @@ test("financial summary: restricted AC may show its scope but never a project pr
   assert.equal(result.ac.scope, "RESTRICTED");
   assert.equal(result.profit.value, null);
   assert.equal(result.profit.state, "KHONG_DU_QUYEN");
+  assert.equal(result.profit.scope, "RESTRICTED");
 });
 
 test("financial summary: no AC never becomes a 100 percent margin", () => {
@@ -128,4 +129,24 @@ test("financial summary: cash remains exact gross actual money and is not incurr
   assert.equal(result.cash.netOutGross, "9007199254740992");
   assert.equal(result.cash.basis, "GOM_VAT");
   assert.equal(result.ac.value, null);
+});
+
+test("financial summary: customer gross receipts reduce gross AR, independently of incurred costs", () => {
+  const state = input(); state.liquidations = [liquidation()];
+  state.cashIns = [{ id: "receipt", liquidationId: "tl", milestone: "Final", occurredAt: "2026-11-03T00:00:00.000Z", amount: "100000", reference: "test-receipt", evidence: null, createdAt: "2026-11-03T00:00:00.000Z" }];
+  const result = deriveFinancialSummary(state);
+  assert.equal(result.receivable.value, "872000");
+  assert.equal(result.receivable.basis, "GOM_VAT");
+  assert.equal(result.revenue.value, "900000");
+  assert.equal(result.profit.value, null);
+});
+
+test("financial summary: incomplete IC retains qualified valid subtotal and cannot become an effective card value", () => {
+  const state = input();
+  state.data.revisions = [{ id: "incomplete", number: 1, effective: true, requestId: "request", lines: [icLine(), { ...icLine(), id: "missing", unitPrice: "", cost: null }], poIds: [], createdBy: "creator" }];
+  const result = deriveFinancialSummary(state);
+  assert.equal(result.ic.value, null);
+  assert.equal(result.budgets.incomplete.amount.net, "600000");
+  assert.equal(result.budgets.incomplete.invalidLines, 1);
+  assert.equal(result.budgets.incomplete.complete, false);
 });

@@ -45,7 +45,7 @@ const unitSuites = [
   "tests/ai-review-ui-contract.test.ts", "tests/ai-retrieval.test.ts", "tests/ai-findings.test.ts",
   "tests/ai-findings-ui-contract.test.ts", "tests/ai-excel-adapter.test.ts",
   "tests/ai-excel-ui-contract.test.ts", "tests/ai-assistant-ui-contract.test.ts",
-  "tests/costflow.test.ts", "tests/budget.test.ts", "tests/ic-effectiveness.test.ts", "tests/payment-policy.test.ts",
+  "tests/costflow.test.ts", "tests/costflow-financial-summary.test.ts", "tests/budget.test.ts", "tests/ic-effectiveness.test.ts", "tests/payment-policy.test.ts",
   "tests/payment-diff.test.ts", "tests/payment-read-model.test.ts", "tests/payment-security.test.ts", "tests/payment-ui-contract.test.ts", "tests/ic-approval-review.test.ts",
   "tests/vendor-payment-flow.test.ts", "tests/vendor-payment-ui-contract.test.ts",
   "tests/paired.test.ts", "tests/paired-ui-contract.test.ts", "tests/paired-performance.test.ts", "tests/excel-intake-contract.test.ts", "tests/excel-intake-template.test.ts",
