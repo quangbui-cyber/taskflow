@@ -1,4 +1,5 @@
 import { compare, decimal } from "./money";
+import { publicCostFlowFailure } from "./publicError";
 import type {
   NormalizedPaymentLine,
   PaymentDossierProjection,
@@ -14,7 +15,7 @@ function requiredText(value: string, label: string, maxLength: number) {
 }
 
 export function publicPaymentErrorMessage(error: unknown) {
-  const message = error instanceof Error ? error.message : "Không lưu được hồ sơ.";
+  const message = publicCostFlowFailure(error).message;
   return message
     .replace(/\b\d{8,19}\b/g, "[đã ẩn]")
     // Chỉ che giá trị có chữ số; "Account" còn là tên vai trò nên không được bắt "Accountant" hay chữ thường phía sau.

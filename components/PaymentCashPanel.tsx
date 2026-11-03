@@ -344,7 +344,7 @@ export default function PaymentCashPanel({
                       {
                         id: "VENDOR_PAYMENT",
                         label: "Đề nghị thanh toán (ĐNTT)",
-                        desc: "Chi trả hóa đơn nhà cung cấp / đối tác (VENDOR_DIRECT)"
+                        desc: "Chi trả hóa đơn nhà cung cấp / đối tác"
                       },
                       {
                         id: "REIMBURSEMENT",
@@ -475,7 +475,7 @@ export default function PaymentCashPanel({
                           })}
                       </div>
                     ) : (
-                      <p className="text-xs text-[var(--text-secondary)]">Chưa có khoản chi VENDOR_DIRECT nào được báo cho đối tác này.</p>
+                      <p className="text-xs text-[var(--text-secondary)]">Chưa có khoản chi trực tiếp nào được ghi nhận cho đối tác này.</p>
                     )}
                     <input type="hidden" name="expenseIds" value={JSON.stringify(selectedExpenseIds)} />
                   </div>

@@ -1,3 +1,5 @@
+import { COSTFLOW_ROLE_LABELS } from "./terminology";
+
 export const KIND_LABELS: Record<string, string> = {
   IC: "Dự toán IC",
   ACTUAL_COST_APPROVAL: "Duyệt toàn bộ Bảng AC",
@@ -73,12 +75,7 @@ export const ACTION_LABELS: Record<string, string> = {
   CREATE_REQUEST: "Lập hồ sơ",
 };
 
-export const ROLE_LABELS: Record<string, string> = {
-  MANAGER: "Quản lý",
-  ACCOUNTANT: "Kế toán",
-  CEO: "CEO",
-  AC_DD: "Phó Giám đốc (Duyệt AC)",
-};
+export const ROLE_LABELS = COSTFLOW_ROLE_LABELS;
 
 export function recipientDisplayName(
   key: string,
