@@ -51,3 +51,12 @@ test("old and new attestations verify without accepting changed or unknown paylo
     if (previous === undefined) delete process.env.DOCUMENT_ATTESTATION_KEY_V1; else process.env.DOCUMENT_ATTESTATION_KEY_V1 = previous;
   }
 });
+
+test("new display-template version is hash-bound without changing legacy serialization", () => {
+  const legacy = fixture();
+  const modern = buildApprovedProjection(legacy, { printTemplateVersion: 2 });
+  assert.equal(legacy.printTemplateVersion, undefined);
+  assert.equal(modern.printTemplateVersion, 2);
+  assert.notEqual(computeApprovedProjectionSha256(modern), computeApprovedProjectionSha256(legacy));
+  assert.equal(computeApprovedProjectionSha256(jsonbRoundTrip(modern) as typeof modern), computeApprovedProjectionSha256(modern));
+});

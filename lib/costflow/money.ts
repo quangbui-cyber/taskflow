@@ -134,6 +134,11 @@ export function moneyInWords(value: string) {
   return text[0].toUpperCase() + text.slice(1);
 }
 
+export function documentMoneyInWords(value: string) {
+  if (compare(exact(value), decimal("0")) < 0) throw new Error("Số tiền trên phiếu không được âm.");
+  return moneyInWords(value);
+}
+
 const PERCENT_FORMATTER = new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 2 });
 const NUMBER_FORMATTER = new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 6 });
 

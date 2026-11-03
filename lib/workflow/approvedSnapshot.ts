@@ -12,7 +12,7 @@ export type ApprovedProjectionInput = {
   signatures: readonly { role: string; actorId: string; actorName?: string; signedAt: string; imageSha256: string; eventHash: string }[];
 };
 
-export function buildApprovedProjection(input: ApprovedProjectionInput) {
+export function buildApprovedProjection(input: ApprovedProjectionInput, options?: { printTemplateVersion: 2 }) {
   return {
     schemaVersion: 1 as const,
     request: { ...input.request, creatorName: input.request.creatorName ?? "" },
@@ -28,6 +28,7 @@ export function buildApprovedProjection(input: ApprovedProjectionInput) {
     decisions: [...input.decisions].map((decision) => ({ ...decision })).sort((a, b) => a.step - b.step || a.role.localeCompare(b.role)),
     signatures: [...input.signatures].map((signature) => ({ ...signature, actorName: signature.actorName ?? "" })).sort((a, b) =>
       (ROLE_ORDER.get(a.role) ?? 99) - (ROLE_ORDER.get(b.role) ?? 99) || a.role.localeCompare(b.role)),
+    ...(options ? { printTemplateVersion: options.printTemplateVersion } : {}),
   };
 }
 
@@ -43,7 +44,8 @@ function schema1Projection(projection: WorkflowApprovedProjection) {
     return Object.fromEntries(keys.filter(key => Object.hasOwn(value, key)).map(key => [key, (value as Record<string, unknown>)[key]]));
   };
   if (projection.schemaVersion !== 1) throw new Error("Snapshot schema không được hỗ trợ.");
-  ordered(projection, ["schemaVersion", "request", "template", "document", "finance", "files", "decisions", "signatures"]);
+  ordered(projection, ["schemaVersion", "request", "template", "document", "finance", "files", "decisions", "signatures", "printTemplateVersion"]);
+  if (projection.printTemplateVersion !== undefined && projection.printTemplateVersion !== 2) throw new Error("Snapshot print template version không được hỗ trợ.");
   const finance = ordered(projection.finance, ["source", "snapshotId", "amount", "lines"]);
   finance.lines = projection.finance.lines.map(line => ordered(line, ["id", "description", "amount"]));
   return {
@@ -55,6 +57,7 @@ function schema1Projection(projection: WorkflowApprovedProjection) {
     files: projection.files.map(file => ordered(file, ["id", "kind", "name", "sha256"])),
     decisions: projection.decisions.map(decision => ordered(decision, ["step", "role", "actorId", "action", "decidedAt"])),
     signatures: projection.signatures.map(signature => ordered(signature, ["role", "actorId", "actorName", "signedAt", "imageSha256", "eventHash"])),
+    ...(projection.printTemplateVersion ? { printTemplateVersion: projection.printTemplateVersion } : {}),
   };
 }
 

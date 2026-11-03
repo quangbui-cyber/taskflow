@@ -255,7 +255,7 @@ export async function finalizeDigitalApprovedSnapshot(
       imageSha256: item.signatureImageSha256,
       eventHash: item.eventHash,
     })),
-  });
+  }, { printTemplateVersion: 2 });
   const attestation = attestApprovedProjection(projection);
   const snapshot = await tx.workflowApprovedSnapshot.upsert({
     where: { requestId_version: { requestId: request.id, version: input.version } },
@@ -297,7 +297,7 @@ export async function finalizePhysicalApprovedSnapshot(tx: Prisma.TransactionCli
     files: request.files,
     decisions: request.decisions.map(decision => ({ step: decision.step, role: DIGITAL_SIGNING_ROLES[decision.step + 1] ?? "UNKNOWN", actorId: decision.actorId, action: decision.action, decidedAt: decision.createdAt.toISOString() })),
     signatures: [],
-  });
+  }, { printTemplateVersion: 2 });
   const attestation = attestApprovedProjection(projection);
   const snapshot = await tx.workflowApprovedSnapshot.create({ data: { requestId: request.id, version: input.version, mode: "PHYSICAL", evidenceState: "CHO_KY", projection: json(projection), projectionSha256: computeApprovedProjectionSha256(projection), attestationKeyId: attestation.keyId, attestation: attestation.value } });
   await tx.workflowSigningLifecycle.update({ where: { requestId: request.id }, data: { snapshotId: snapshot.id } });

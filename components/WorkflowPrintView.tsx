@@ -18,7 +18,7 @@ import { Dialog } from "@/components/ui/Dialog";
 import { Textarea } from "@/components/ui/Field";
 import { Alert } from "@/components/ui/Presentation";
 import { SignaturePad } from "@/components/SignaturePad";
-import { moneyInWords } from "@/lib/costflow/money";
+import { documentMoneyInWords, moneyInWords } from "@/lib/costflow/money";
 import { workflowQueueAction } from "@/app/actions/workflow";
 import { CreativeStationLogo } from "@/components/CreativeStationLogo";
 import { DocumentFooter } from "@/components/DocumentFooter";
@@ -44,6 +44,7 @@ export type WorkflowPrintDocument = {
   creatorPhone?: string;
   projectName?: string;
   templateCode?: string;
+  printTemplateVersion?: 1 | 2;
   expectedSettlementDate?: string;
   createdDate?: string;
   amount: string;
@@ -115,6 +116,7 @@ export function WorkflowPrintView({ doc, backHref }: { doc: WorkflowPrintDocumen
 
   // Template codes and titles
   const templateCode = doc.templateCode || TEMPLATE_CODE_BY_KIND[doc.kind] || "CS-DOC.2026";
+  const currentTemplate = doc.printTemplateVersion === 2 || doc.isDraft;
   const formTitle = FORM_LABEL[doc.kind] ?? doc.title;
 
   const currentRoleTitle = doc.currentActorRole ? ROLE_LABEL[doc.currentActorRole] ?? doc.currentActorRole : "";
@@ -432,7 +434,7 @@ export function WorkflowPrintView({ doc, backHref }: { doc: WorkflowPrintDocumen
               {/^\d+$/.test(doc.amount) && (
                 <div className="mt-2 text-xs text-zinc-950">
                   <span>Bằng chữ: </span>
-                  <span className="italic font-medium">{moneyInWords(doc.amount)} đồng ./.</span>
+                  <span className="italic font-medium">{currentTemplate ? documentMoneyInWords(doc.amount) : `${moneyInWords(doc.amount)} đồng`} ./.</span>
                 </div>
               )}
             </section>
@@ -498,10 +500,10 @@ export function WorkflowPrintView({ doc, backHref }: { doc: WorkflowPrintDocumen
                           type="button"
                           onClick={() => setSignPadOpen(true)}
                           className="group flex w-full flex-col items-center justify-center rounded border-2 border-dashed border-amber-400 bg-amber-50/70 p-1.5 transition-all hover:bg-amber-100 print:hidden cursor-pointer"
-                          title="Bấm để ký số"
+                          title={currentTemplate ? "Ký xác nhận nội bộ" : "Bấm để ký số"}
                         >
                           <PenTool size={13} className="text-amber-600 mb-0.5 group-hover:scale-110 transition-transform" />
-                          <span className="text-[10px] font-bold text-amber-900">Bấm để ký số</span>
+                          <span className="text-[10px] font-bold text-amber-900">{currentTemplate ? "Ký xác nhận nội bộ" : "Bấm để ký số"}</span>
                         </button>
                       ) : (
                         <div className="h-10"></div>
@@ -571,7 +573,7 @@ export function WorkflowPrintView({ doc, backHref }: { doc: WorkflowPrintDocumen
                           type="button"
                           onClick={() => setSignPadOpen(true)}
                           className="group flex w-full flex-col items-center justify-center rounded border-2 border-dashed border-amber-400 bg-amber-50/70 p-1.5 transition-all hover:bg-amber-100 print:hidden cursor-pointer"
-                          title="CEO nhấp để phê duyệt và ký số"
+                          title={currentTemplate ? "CEO phê duyệt và ký xác nhận nội bộ" : "CEO nhấp để phê duyệt và ký số"}
                         >
                           <PenTool size={13} className="text-amber-600 mb-0.5 group-hover:scale-110 transition-transform" />
                           <span className="text-[10px] font-bold text-amber-900">CEO phê duyệt</span>
@@ -601,7 +603,7 @@ export function WorkflowPrintView({ doc, backHref }: { doc: WorkflowPrintDocumen
               <p className="text-[10px] leading-tight">
                 {doc.isDraft
                   ? "Bản xem trước được cấp cho người có quyền; không phải bản đã xác minh."
-                  : "Bản in lấy từ snapshot bất biến đã duyệt và bằng chứng phát hành nội bộ."}
+                  : currentTemplate ? "Bản in từ hồ sơ đã duyệt, có kiểm tra mã băm và xác thực nguồn phát hành." : "Bản in lấy từ snapshot bất biến đã duyệt và bằng chứng phát hành nội bộ."}
               </p>
               {doc.projectionSha256 && (
                 <p className="break-all font-mono text-[9px] text-zinc-500">
@@ -609,6 +611,7 @@ export function WorkflowPrintView({ doc, backHref }: { doc: WorkflowPrintDocumen
                 </p>
               )}
               <p className="text-[9px] text-zinc-400">Không phải chứng thư hoặc chữ ký số CA.</p>
+              {currentTemplate && <p className="text-[9px] text-zinc-400">Mẫu hiển thị v2 · Ký xác nhận nội bộ</p>}
             </div>
 
             {!doc.isDraft && doc.qrDataUrl && (
