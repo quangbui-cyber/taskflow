@@ -1,6 +1,9 @@
 "use client";
 
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
+import { COSTFLOW_BUSINESS_TABS, permittedCostFlowTab, resolveCostFlowTab, type CostFlowTabId } from "@/lib/costflow/navigation";
+export type { CostFlowTabId } from "@/lib/costflow/navigation";
 import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
 import ActionForm from "@/components/CostFlowActionForm";
 import ActualCostPanel from "@/components/ActualCostPanel";
@@ -10,7 +13,6 @@ import QuotationPanel from "@/components/QuotationPanel";
 import SettlementPanel from "@/components/SettlementPanel";
 import CustomerLiquidationPanel from "@/components/costflow/customer/CustomerLiquidationPanel";
 import CustomerAcceptanceExport from "@/components/costflow/customer/CustomerAcceptanceExport";
-import FinancialLifecycleBar from "@/components/costflow/navigation/FinancialLifecycleBar";
 import CostFlowActionBanner, { type CostFlowIssue } from "@/components/costflow/navigation/CostFlowActionBanner";
 import PersonalWorkList from "@/components/costflow/overview/PersonalWorkList";
 import FinancialSummaryCards from "@/components/costflow/overview/FinancialSummaryCards";
@@ -25,7 +27,7 @@ import type { CustomerAccountingReadModel } from "@/lib/costflow/customerAccount
 import type { FinancialSummary } from "@/lib/costflow/financialSummary";
 import type { CashRow, FinanceData, IcRevision, RequestPayload } from "@/lib/costflow/types";
 import type { ApprovalStep } from "@/lib/workflow/approval";
-import { FilePlus2, Plus } from "lucide-react";
+import { FilePlus2, Plus, Settings2 } from "lucide-react";
 
 export type Request = {
   id: string;
@@ -136,15 +138,6 @@ const subscribeRequestAnchor = (listener: () => void) => {
 };
 const serverRequestAnchor = () => "";
 
-export type CostFlowTabId = "overview" | "scope" | "ic" | "approvals" | "expense" | "requests" | "close" | "settings";
-const COSTFLOW_TABS = new Set<CostFlowTabId>(["overview", "scope", "ic", "approvals", "expense", "requests", "close", "settings"]);
-
-function resolveTab(t: string | null | undefined): CostFlowTabId | null {
-  if (!t) return null;
-  if (t === "requests") return "approvals";
-  return COSTFLOW_TABS.has(t as CostFlowTabId) ? (t as CostFlowTabId) : null;
-}
-
 function PersonSelect({ finance, name, label, defaultValue }: { finance: Finance; name: string; label: string; defaultValue?: string }) {
   return <Select name={name} label={label} required defaultValue={defaultValue}><option value="">Chọn người xử lý</option>{finance.users.map(person => <option key={person.id} value={person.id}>{person.name}</option>)}</Select>;
 }
@@ -203,8 +196,8 @@ function ApprovalReadiness({ finance, isAdmin, onlyProblems = false }: { finance
   </div>;
 }
 
-export default function CostFlowPanel({ finance, user, projectHeading, initialTab }: { finance: Finance; user: { id: string; role: string }; projectHeading: ReactNode; initialTab?: string }) {
-  const [tab, setTabState] = useState<CostFlowTabId | null>(resolveTab(initialTab));
+export default function CostFlowPanel({ finance, user, projectHeading }: { finance: Finance; user: { id: string; role: string }; projectHeading: ReactNode; initialTab?: string }) {
+  const searchParams = useSearchParams();
   const [scopeSubTab, setScopeSubTab] = useState<"quotes" | "acceptance" | "liquidation">("quotes");
   const [createIntent, setCreateIntent] = useState<CreateRequestIntent | null>(null);
   const anchor = useSyncExternalStore(subscribeRequestAnchor, requestAnchor, serverRequestAnchor);
@@ -221,18 +214,10 @@ export default function CostFlowPanel({ finance, user, projectHeading, initialTa
   let workingError = "";
   try { working = workingIcRevision(finance.data, finance.requests); } catch (error) { workingError = error instanceof Error ? error.message : "Cần đối soát revision"; }
 
-  const tabs: [CostFlowTabId, string][] = finance.fullAccess
-    ? [
-        ["overview", "Tổng quan"],
-        ["scope", "Scope & Báo giá"],
-        ["ic", "Internal Cost"],
-        ["expense", "Actual Cost"],
-        ["approvals", "Hồ sơ & Trình duyệt"],
-        ["close", "Tiền & Quyết toán"],
-        ...(user.role === "ADMIN" ? [["settings", "Phân công"]] as [CostFlowTabId, string][] : [])
-      ]
-    : [["approvals", "Hồ sơ được giao"]];
-  const activeTab: CostFlowTabId = anchor ? "approvals" : tab && tabs.some(([id]) => id === tab) ? tab : finance.fullAccess ? "overview" : "approvals";
+  const tabs: { id: CostFlowTabId; label: string }[] = finance.fullAccess
+    ? [...COSTFLOW_BUSINESS_TABS]
+    : [{ id: "approvals", label: "Hồ sơ được giao" }];
+  const activeTab = permittedCostFlowTab(searchParams.get("tab"), { fullAccess: finance.fullAccess, isAdmin: user.role === "ADMIN", requestAnchor: !!anchor });
 
   const projectIssues: CostFlowIssue[] = finance.fullAccess && !finance.data.closed
     ? approvalReadiness(finance).filter(item => !item.ok).map(item => ({
@@ -262,9 +247,8 @@ export default function CostFlowPanel({ finance, user, projectHeading, initialTa
   });
 
   const setTab = (next: string) => {
-    const resolved = resolveTab(next);
+    const resolved = resolveCostFlowTab(next);
     if (!resolved || (resolved !== activeTab && !confirmDiscardChanges())) return false;
-    setTabState(resolved);
     const url = new URL(window.location.href);
     url.searchParams.set("tab", resolved);
     const clearedRequestAnchor = resolved !== "approvals" && url.hash.startsWith("#request-");
@@ -276,7 +260,6 @@ export default function CostFlowPanel({ finance, user, projectHeading, initialTa
 
   const openApproval = (requestId: string) => {
     if (!confirmDiscardChanges()) return;
-    setTabState("approvals");
     const url = new URL(window.location.href);
     url.searchParams.set("tab", "approvals");
     url.hash = `request-${requestId}`;
@@ -286,11 +269,11 @@ export default function CostFlowPanel({ finance, user, projectHeading, initialTa
 
   const openAdvance = (params: { kind: "ADVANCE" | "VENDOR_PAYMENT"; recipientKey: string; amount: string; title: string; scheduleMilestoneId?: string }) => {
     if (!confirmDiscardChanges()) return;
-    setTabState("approvals");
     const url = new URL(window.location.href);
     url.searchParams.set("tab", "approvals");
     url.hash = "";
     window.history.pushState(null, "", `${url.pathname}${url.search}`);
+    window.dispatchEvent(new HashChangeEvent("hashchange"));
     setCreateIntent(params);
   };
 
@@ -307,14 +290,6 @@ export default function CostFlowPanel({ finance, user, projectHeading, initialTa
     return `/projects/${finance.project.id}/costflow/paired${latestQuotation ? `?quotationId=${encodeURIComponent(latestQuotation.id)}` : ""}`;
   };
 
-  useEffect(() => {
-    const syncFromUrl = () => {
-      const next = new URL(window.location.href).searchParams.get("tab");
-      if (next && COSTFLOW_TABS.has(next as CostFlowTabId)) setTabState(next as CostFlowTabId);
-    };
-    window.addEventListener("popstate", syncFromUrl);
-    return () => window.removeEventListener("popstate", syncFromUrl);
-  }, []);
   useEffect(() => {
     if (activeTab === "approvals" && anchor) document.getElementById(anchor)?.scrollIntoView({ block: "start" });
   }, [activeTab, anchor]);
@@ -340,17 +315,20 @@ export default function CostFlowPanel({ finance, user, projectHeading, initialTa
             setCreateIntent({});
           }}><FilePlus2 size={15} aria-hidden="true" />Lập hồ sơ chi</Button>
         )}
+        {finance.fullAccess && user.role === "ADMIN" && <Button className="tf-costflow-settings-link" variant="ghost" size="sm" aria-pressed={activeTab === "settings"} onClick={() => setTab("settings")}><Settings2 size={15} aria-hidden="true" />Thiết lập</Button>}
       </div></div>
-      <ModuleTabs
+      <div className="tf-costflow-tabs-desktop"><ModuleTabs
         label="CostFlow"
-        tabs={tabs.map(([id, label]) => ({
+        tabs={tabs.map(({ id, label }) => ({
           id,
           label,
           ...(id === "approvals" ? { count: myActionCount > 0 ? myActionCount : pendingRequests } : {})
         }))}
         active={activeTab}
         onChange={setTab}
-      />
+      /></div>
+      <nav className="tf-costflow-tabs-mobile" aria-label="CostFlow"><Select label="Chọn mục CostFlow" value={activeTab} onChange={event => setTab(event.target.value)}>{tabs.map(tab => <option key={tab.id} value={tab.id}>{tab.label}</option>)}{finance.fullAccess && user.role === "ADMIN" && <option value="settings">Thiết lập</option>}</Select></nav>
+      {finance.fullAccess && user.role === "ADMIN" && activeTab === "settings" && <p className="tf-ui-help">Phân công tài chính hiện ở Thiết lập.</p>}
     </section>
 
     {canCreate && !finance.data.closed && ["scope", "ic", "approvals"].includes(activeTab) && !finance.users.find(person => person.id === user.id)?.managerId && (
@@ -358,14 +336,6 @@ export default function CostFlowPanel({ finance, user, projectHeading, initialTa
         Bạn vẫn lập và lưu nháp được, nhưng IC và hồ sơ chi do bạn lập chưa gửi duyệt được, vì bước Quản lý lấy theo Quản lý trực tiếp của người lập.
         {user.role === "ADMIN" && <span className="mt-2 block"><Link className="tf-link" href="/admin?tab=users">Bổ sung Quản lý trực tiếp</Link></span>}
       </Alert>
-    )}
-
-    {finance.fullAccess && (
-      <FinancialLifecycleBar
-        finance={finance}
-        activeTab={activeTab}
-        onSelectTab={setTab}
-      />
     )}
 
     {finance.fullAccess && activeTab === "overview" && <div className="space-y-4">

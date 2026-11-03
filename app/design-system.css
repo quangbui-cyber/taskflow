@@ -141,3 +141,15 @@ textarea.tf-field { resize: vertical; min-height: 104px; }
 @media (pointer: coarse) {
   .tf-ui-term-hint > button { width: 44px; min-height: 44px; }
 }
+.tf-costflow-tabs-mobile { display: none; }
+@media (max-width: 640px) {
+  .tf-costflow-tabs-desktop, .tf-costflow-settings-link { display: none; }
+  .tf-costflow-tabs-mobile { display: block; }
+}
+.tf-ic-mobile-list { display: none; }
+.tf-ic-mobile-item { min-width: 0; padding: 16px 0; border-bottom: 1px solid var(--border); overflow-wrap: anywhere; }
+@media (max-width: 640px) {
+  .tf-ic-desktop-table { display: none; }
+  .tf-ic-mobile-list { display: block; }
+  .tf-ic-other-actions { max-width: 100%; }
+}

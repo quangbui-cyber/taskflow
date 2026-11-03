@@ -92,8 +92,8 @@ test("payment UI: workspace keeps shared approval and money surfaces distinct", 
 
   assert.match(workspace, /ApprovalRequestsPanel/);
   assert.match(workspace, /SettlementPanel/);
-  assert.match(workspace, /Hồ sơ & Trình duyệt/);
-  assert.match(workspace, /Tiền & Quyết toán/);
+  assert.match(source("lib/costflow/navigation.ts"), /Hồ sơ & Trình duyệt/);
+  assert.match(source("lib/costflow/navigation.ts"), /Tiền & Quyết toán/);
   assert.match(approval, /AdvanceSettlementAllocator/);
   assert.doesNotMatch(approval, /duyệt ngoại lệ/i);
   assert.doesNotMatch(`${workspace}\n${approval}`, /PAY-06/);
