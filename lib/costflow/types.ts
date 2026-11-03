@@ -2,6 +2,17 @@ import type { QuotationTotalLayoutRow, QuotationTotalLine } from "./quotationTot
 import type { CalculatedCost, CostInput, LinePricingInput } from "./money";
 import type { ParameterBinding, QuotationParameterSnapshot } from "./quotationParameters";
 
+export type PersonalWorkGroup = "BLOCKING" | "RETURNED" | "NEW" | "WAITING";
+export type PersonalWorkItem = {
+  id: string;
+  kind: "SETUP" | "DECISION" | "SETTLEMENT_DECISION" | "DRAFT" | "RETURNED" | "CASH" | "AC_REVIEW" | "AC_PREPARE" | "CLOSE_DECISION" | "LIQUIDATION" | "WAITING";
+  group: PersonalWorkGroup;
+  title: string;
+  reason: string;
+  action: { label: string; href: string };
+};
+export type PersonalWork = { items: PersonalWorkItem[]; counts: Record<PersonalWorkGroup, number>; actionableCount: number; waitingCount: number };
+
 export type IcLine = LinePricingInput & { id: string; description: string; unit: string; cost: CalculatedCost | null; parameterBinding?: ParameterBinding; quotationId?: string; quotationLineId?: string; originLines?: { revisionId: string; lineId: string }[]; vendorId?: string; itemId?: string; evidenceIds?: string[]; evidenceReason?: string; internalNotes?: string };
 export type PairedSide = LinePricingInput & { unit: string; notes: string; parameterBinding?: ParameterBinding };
 export type PairedRow = { itemId: string; parentItemId: string | null; rowType: "GROUP" | "ITEM"; description: string; name: string; pricingMode: "PACKAGE" | "DETAIL"; showChildren: boolean; showGroupSubtotal: boolean; packageChildDisplay: "CONTENT" | "QUANTITY"; saleRemoved?: boolean; quotationLineId?: string; icLineId?: string; sell: PairedSide; buy: PairedSide & { vendorId: string; evidenceIds: string[]; evidenceReason: string } };
