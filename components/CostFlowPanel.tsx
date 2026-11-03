@@ -329,9 +329,9 @@ export default function CostFlowPanel({ finance, user, projectHeading }: { finan
       {finance.fullAccess && user.role === "ADMIN" && activeTab === "settings" && <p className="tf-ui-help">Phân công tài chính hiện ở Thiết lập.</p>}
     </section>
 
-    {canCreate && !finance.data.closed && ["scope", "ic", "approvals"].includes(activeTab) && !finance.users.find(person => person.id === user.id)?.managerId && (
+    {canCreate && !finance.data.closed && ["scope", "approvals"].includes(activeTab) && !finance.users.find(person => person.id === user.id)?.managerId && (
       <Alert tone="warning" title="Tài khoản của bạn chưa có Quản lý trực tiếp">
-        Bạn vẫn lập và lưu nháp được, nhưng IC và hồ sơ chi do bạn lập chưa gửi duyệt được, vì bước Quản lý lấy theo Quản lý trực tiếp của người lập.
+        Bạn vẫn lưu nháp được. Cần bổ sung Quản lý trực tiếp trước khi gửi duyệt.
         {user.role === "ADMIN" && <span className="mt-2 block"><Link className="tf-link" href="/admin?tab=users">Bổ sung Quản lý trực tiếp</Link></span>}
       </Alert>
     )}
@@ -414,7 +414,6 @@ export default function CostFlowPanel({ finance, user, projectHeading }: { finan
       </div>
     )}
     {activeTab === "settings" && <Panel><h2 className="mb-4 font-semibold">Phân công tài chính</h2><section className="mb-6" aria-label="Kiểm tra chuỗi duyệt"><h3 className="mb-3 text-sm font-semibold">Kiểm tra chuỗi duyệt</h3><ApprovalReadiness finance={finance} isAdmin={user.role === "ADMIN"} /></section><ActionForm finance={finance} command="CONFIGURE" label="Lưu phân công"><PersonSelect finance={finance} label="Kế toán" name="accountantId" defaultValue={finance.data.config.accountantId} /><PersonSelect finance={finance} label="CEO" name="ceoId" defaultValue={finance.data.config.ceoId} /><PersonSelect finance={finance} label="Quản lý phụ trách project (đóng/mở tài chính)" name="managerId" defaultValue={finance.data.config.managerId} /><fieldset className="space-y-2 rounded-lg border border-[var(--border)] p-3"><legend className="px-1 text-sm font-semibold">Operations theo dõi thanh toán NCC</legend><p className="tf-ui-help">Chỉ thành viên đang hoạt động của Project. Phân công này không cấp quyền DD, Kế toán, xác nhận tiền hoặc đóng tài chính.</p>{finance.project.members.map(member => { const person = finance.users.find(item => item.id === member.userId); return person ? <label key={person.id} className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" name="operationUserIds" value={person.id} defaultChecked={(finance.data.config.operationUserIds ?? []).includes(person.id)} /><span>{person.name}</span></label> : null; })}</fieldset><p className="tf-ui-help">Bước Quản lý khi trình IC/hồ sơ chi lấy theo quản lý trực tiếp của người lập.</p></ActionForm></Panel>}
-    {activeTab === "ic" && finance.icEntryAction?.notice && <Alert title={finance.icEntryAction.notice} />}
     {activeTab === "ic" && <InternalCostPanel finance={finance} user={user} canCreate={canCreate && !finance.data.closed} working={working} workingError={workingError} onOpenApproval={openApproval} onOpenAdvance={openAdvance} />}
     {activeTab === "expense" && <ActualCostPanel finance={finance} user={user} canCreate={canCreate} onSelectTab={setTab} />}
     {activeTab === "approvals" && <ApprovalRequestsPanel finance={finance} user={user} canCreate={canCreate} createIntent={createIntent} onConsumeCreateIntent={() => setCreateIntent(null)} />}

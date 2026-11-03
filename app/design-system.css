@@ -153,3 +153,10 @@ textarea.tf-field { resize: vertical; min-height: 104px; }
   .tf-ic-mobile-list { display: block; }
   .tf-ic-other-actions { max-width: 100%; }
 }
+.tf-ic-focus-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+.tf-ic-focus-amount { font-size: 30px; line-height: 1.3; font-weight: 700; font-variant-numeric: tabular-nums; margin: 4px 0; }
+.tf-ic-compact-list { display: block; }
+@media (min-width: 641px) {
+  .tf-ic-compact-list .tf-ic-mobile-item { display: grid; grid-template-columns: minmax(180px, 1fr) minmax(160px, .6fr) auto; align-items: center; gap: 12px; padding: 14px 0; }
+  .tf-ic-compact-list .tf-ic-mobile-item > * { margin-top: 0; }
+}
