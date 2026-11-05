@@ -5,6 +5,14 @@ export type NextStepPreview = { label: string; version: number; state: string; n
 type Request = ApprovalRecord & { kind: string; version: number };
 const signedKinds = ["ADVANCE", "VENDOR_PAYMENT", "REIMBURSEMENT"];
 
+export function paymentSubmissionPreview(version: number, manager: { id: string; name: string } | undefined): NextStepPreview {
+  return { version, label: "Gửi duyệt hồ sơ chi", state: "SUBMITTED", nextAssigneeId: manager?.id ?? null, lines: [
+    manager ? `Người nhận bước tiếp theo: ${manager.name} (Quản lý trực tiếp).` : "Chưa có Quản lý trực tiếp đang hoạt động; cần bổ sung phân công trước khi gửi.",
+    "Người lập được rút hồ sơ chưa hoàn tất duyệt; không sửa trực tiếp phiên bản đang trình.",
+    "Máy chủ kiểm tra nguồn, chứng từ, chữ ký và phiên bản khi gửi. Gửi duyệt chưa cấp quyền chi và chưa ghi nhận tiền thực tế.",
+  ] };
+}
+
 /** Read-only explanation of the existing approval engine; never a mutation permit.
  * Called from loadFinance after its visibility/actor filtering.
  */

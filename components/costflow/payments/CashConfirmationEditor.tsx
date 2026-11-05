@@ -38,10 +38,10 @@ export default function CashConfirmationEditor({ finance, request, dossier, reci
   return <section className="tf-payment-cash-editor space-y-4 rounded-xl border border-[var(--border)] p-4">
     <div className="flex flex-wrap items-center justify-between gap-2">
       <div><h4 className="font-semibold">{recipient.displayName}</h4><p className="text-xs text-[var(--text-secondary)]">{recipient.bankName ?? "Chưa có ngân hàng"}{recipient.accountLast4 ? ` · •••• ${recipient.accountLast4}` : ""}</p></div>
-      <Badge tone={recipient.progress === "DA_CHI_DU" ? "success" : recipient.progress === "DANG_CHI_MOT_PHAN" ? "warning" : "neutral"}>{PROGRESS[recipient.progress]}</Badge>
+      <Badge tone={recipient.progress === "DA_CHI_DU" ? "success" : recipient.progress === "DANG_CHI_MOT_PHAN" ? "warning" : "neutral"}>{direction === "IN" ? recipient.progress === "DA_CHI_DU" ? "Đã thu hoàn đủ" : recipient.progress === "DANG_CHI_MOT_PHAN" ? "Đã thu hoàn một phần" : "Chưa thu hoàn" : PROGRESS[recipient.progress]}</Badge>
     </div>
-    <p className="text-sm">Đã chi <strong>{displayMoney(recipient.paidOutAmount)}</strong> / {displayMoney(recipient.totalAmount)} · Còn {displayMoney(recipient.remainingAmount)}</p>
-    {!canConfirm ? <Alert tone="warning" title={!signingConfirmed ? "Cần đủ 4 chữ ký hoặc xác nhận bản ký giấy trước khi thực hiện chi/thu tiền (Cash OUT/IN)." : BigInt(amount) === BigInt(0) ? "Nghĩa vụ tiền của người nhận này đã được ghi nhận đủ." : "Chỉ Account/Admin được phân công mới có thể ghi nhận tiền của hồ sơ đã duyệt."} /> : <ActionForm finance={finance} command="CASH" requestId={request.id} label={direction === "IN" ? "Xác nhận Cash IN hoàn trả" : "Xác nhận Cash OUT"} onSuccess={onSuccess}>
+    <p className="text-sm">{direction === "IN" ? "Đã thu hoàn" : "Đã chi"} <strong>{displayMoney(recipient.paidAmount ?? recipient.paidOutAmount)}</strong> / {displayMoney(recipient.totalAmount)} · Còn {displayMoney(recipient.remainingAmount)}</p>
+    {!canConfirm ? <Alert tone="warning" title={!signingConfirmed ? "Cần đủ 4 chữ ký hoặc xác nhận bản ký giấy trước khi thực hiện chi/thu tiền (Cash OUT/IN)." : BigInt(amount) === BigInt(0) ? "Nghĩa vụ tiền của người nhận này đã được ghi nhận đủ." : "Chỉ Account/Admin được phân công mới có thể ghi nhận tiền của hồ sơ đã duyệt."} /> : <ActionForm finance={finance} command="CASH" requestId={request.id} label={direction === "IN" ? "Xác nhận tiền hoàn trả" : "Xác nhận chi tiền"} onSuccess={onSuccess}>
       <input type="hidden" name="recipientKey" value={recipient.recipientKey} />
       <input type="hidden" name="direction" value={direction} />
       <input type="hidden" name="idempotencyKey" value={operationId} />
@@ -59,8 +59,8 @@ export default function CashConfirmationEditor({ finance, request, dossier, reci
         <Input name="occurredAt" type="datetime-local" label="Thời điểm giao dịch" required />
         <Input name="proof" type="file" label="Chứng từ bất biến" required accept=".pdf,.jpg,.jpeg,.png,.webp,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv" />
       </div>
-      <p className="text-xs text-[var(--text-secondary)]">{request.kind === "ADVANCE" ? "Gross tạm ứng OUT" : `Giao dịch ${direction}`}: <strong>{displayMoney(amount)}</strong>. Mỗi lần xác nhận áp dụng cho một người nhận. Ký đủ chỉ cấp thẩm quyền; tiền chỉ thay đổi khi form này được xác nhận cùng chứng từ.</p>
-      <Alert tone="info" title="Các trục nghiệp vụ vẫn tách biệt">Hoàn IN, chi thêm OUT, net cash, approved actual và đóng tài chính không được suy ra lẫn nhau.</Alert>
+      <p className="text-xs text-[var(--text-secondary)]">{request.kind === "ADVANCE" ? "Tạm ứng gồm VAT" : `Giao dịch ${direction}`}: <strong>{displayMoney(amount)}</strong>. Mỗi lần xác nhận áp dụng cho một người nhận. Ký đủ chỉ cấp thẩm quyền; tiền chỉ thay đổi khi form này được xác nhận cùng chứng từ.</p>
+      <Alert tone="info" title="Các trục nghiệp vụ vẫn tách biệt">Tiền hoàn trả, tiền chi thêm, chi phí đã duyệt và đóng tài chính được theo dõi riêng.</Alert>
     </ActionForm>}
   </section>;
 }

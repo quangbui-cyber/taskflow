@@ -16,8 +16,12 @@ import { Input, Select, Textarea } from "@/components/ui/Field";
 import { Alert, Badge } from "@/components/ui/Presentation";
 import ActionForm from "@/components/CostFlowActionForm";
 import AdvanceSettlementAllocator from "@/components/costflow/payments/AdvanceSettlementAllocator";
+import { PaymentEntry } from "@/components/costflow/payments/PaymentEntry";
+import { VendorInvoiceEditor } from "@/components/costflow/payments/VendorInvoiceEditor";
+import { ApprovedActualPaymentEditor } from "@/components/costflow/payments/ApprovedActualPaymentEditor";
 import { PaymentRequestEditor } from "@/components/costflow/payments/PaymentRequestEditor";
 import { Dialog } from "@/components/ui/Dialog";
+import { isSensitiveField } from "@/lib/ui/formValues";
 import { confirmDiscardChanges } from "@/lib/ui/useDirtyGuard";
 import { SignaturePad } from "@/components/SignaturePad";
 import { displayMoney } from "@/lib/costflow/money";
@@ -118,7 +122,7 @@ export default function ExpenseRequestModal({
 
   return (
     <Dialog open={open} onClose={handleClose} title={activeTab === "create" ? "Trình soạn thảo hồ sơ đề nghị chi" : "Quản lý người thụ hưởng & Nhà cung cấp"} className="tf-expense-request-dialog">
-      <div ref={dialogRef} className="space-y-5">
+      <div ref={dialogRef} className="space-y-5" onChangeCapture={event => { const field = event.target; if (signatureData && (field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement || field instanceof HTMLSelectElement) && field.form && !isSensitiveField(field.name)) { setSignatureData(null); setSignaturePin(null); setSigningError("Đã sửa sau khi ký, cần ký lại"); } }}>
         <p className="text-sm text-[var(--text-secondary)]">{activeTab === "create" ? "Lập tạm ứng, thanh toán hoặc hoàn ứng để trình duyệt." : "Thông tin người thụ hưởng dùng để đối soát thanh toán."}</p>
         {/* Tab Switcher */}
         <div className="flex border-b border-[var(--border)] gap-6 text-xs font-semibold">
@@ -154,48 +158,7 @@ export default function ExpenseRequestModal({
         {/* TAB 1: LẬP HỒ SƠ CHI */}
         {activeTab === "create" && (
           <div className="space-y-4">
-            {/* Chọn loại hồ sơ */}
-            <div>
-              <label className="tf-label mb-2 block">Loại hồ sơ đề nghị</label>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                {[
-                  {
-                    id: "ADVANCE",
-                    label: "Đề nghị tạm ứng (ĐNTU)",
-                    desc: "Tạm ứng quỹ công việc cho nhân sự phụ trách"
-                  },
-                  {
-                    id: "VENDOR_PAYMENT",
-                    label: "Đề nghị thanh toán (ĐNTT)",
-                    desc: "Chi trả hóa đơn nhà cung cấp / đối tác"
-                  },
-                  {
-                    id: "REIMBURSEMENT",
-                    label: "Đề nghị Hoàn tạm ứng (ĐNHTU)",
-                    desc: "Quyết toán tạm ứng & hoàn tiền túi nhân sự (OUT_OF_POCKET)"
-                  }
-                ].map(opt => (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    disabled={!!requestSource}
-                    onClick={() => {
-                      if (kind !== opt.id && !confirmDiscardChanges(dialogRef.current)) return;
-                      setKind(opt.id);
-                      setSelectedExpenseIds([]);
-                    }}
-                    className={`p-3 rounded-xl border text-left transition-all ${
-                      kind === opt.id
-                        ? "border-[var(--primary)] bg-[var(--primary-soft)] ring-1 ring-[var(--primary)]"
-                        : "border-[var(--border)] bg-[var(--surface)] hover:border-[var(--text-secondary)]"
-                    }`}
-                  >
-                    <p className="font-semibold text-xs text-[var(--foreground)]">{opt.label}</p>
-                    <p className="text-[11px] text-[var(--text-secondary)] mt-0.5">{opt.desc}</p>
-                  </button>
-                ))}
-              </div>
-            </div>
+            <PaymentEntry kind={kind} disabled={!!requestSource} onChange={next => { if (next !== kind && !confirmDiscardChanges(dialogRef.current)) return; setKind(next); setSelectedExpenseIds([]); setSignatureData(null); setSignaturePin(null); }} />
 
             {/* Chế độ tạm ứng nếu kind === ADVANCE */}
             {kind === "ADVANCE" && !requestSource && (
@@ -227,9 +190,10 @@ export default function ExpenseRequestModal({
             )}
 
             {/* NẾU LÀ ĐNTU ĐA KHOẢN */}
-            {isMultiAdvance ? (
+            {!canCreate || finance.data.closed ? <Alert tone="warning" title="Chưa thể lập hồ sơ chi">Cần quyền người lập và dự án chưa đóng tài chính.</Alert> : kind === "VENDOR_PAYMENT" && !requestSource ? <VendorInvoiceEditor finance={finance} onBack={() => setKind("ADVANCE")} onCreated={() => { onSuccess?.(); onClose(); }} /> : kind === "REIMBURSEMENT" ? <ApprovedActualPaymentEditor finance={finance} source={originalRequest} onCreated={() => { onSuccess?.(); onClose(); }} /> : isMultiAdvance ? (
               <div className="pt-2">
                 <PaymentRequestEditor
+                  showEntryChoice={false}
                   finance={finance}
                   initialScheduleMilestoneId={initialScheduleMilestoneId}
                   onCreated={() => {
@@ -246,6 +210,7 @@ export default function ExpenseRequestModal({
                 {kind !== "ADVANCE" && <AdvanceSettlementAllocator kind={kind as "VENDOR_PAYMENT" | "REIMBURSEMENT"} />}
                 {canCreate && !finance.data.closed ? (
                   <ActionForm
+                    confirmationPreview={finance.paymentSubmissionPreview}
                     key={requestSource || "new-request"}
                     finance={finance}
                     command={kind === "ADVANCE" ? "CREATE_REQUEST" : kind === "VENDOR_PAYMENT" ? "PAYMENT" : "ADVANCE_SETTLEMENT"}
@@ -272,7 +237,8 @@ export default function ExpenseRequestModal({
                         if (id !== requestSource && !confirmDiscardChanges(dialogRef.current)) return;
                         setRequestSource(id);
                         const source = finance.requests.find(r => r.id === id);
-                        if (source) setKind(source.kind);
+                        if (source) { setKind(source.kind); setTitleInput(source.title); setAmountInput(source.payload.amount ?? ""); setSelectedRecipientKey(source.payload.recipientKey ?? ""); setSelectedExpenseIds(source.payload.expenseIds ?? []); }
+                        setSignatureData(null); setSignaturePin(null);
                       }}
                     >
                       <option value="">Lập hồ sơ đề nghị mới</option>
@@ -310,7 +276,7 @@ export default function ExpenseRequestModal({
                 <Input
                   name="title"
                   label="Tên hồ sơ đề nghị"
-                  value={titleInput || originalRequest?.title || ""}
+                  value={titleInput}
                   onChange={e => setTitleInput(e.target.value)}
                   placeholder="Ví dụ: Tạm ứng tiền thi công booth tại sự kiện..."
                   required
@@ -321,11 +287,11 @@ export default function ExpenseRequestModal({
                   <Select
                     name="revisionId"
                     label="IC căn cứ ngân sách"
-                    defaultValue={effectiveRevision?.id ?? ""}
+                    defaultValue={originalRequest?.payload.revisionId ?? effectiveRevision?.id ?? ""}
                     required
                   >
                     <option value="">Chọn bản IC căn cứ</option>
-                    {finance.data.revisions.map(r => (
+                    {finance.data.revisions.filter(r => r.effective).map(r => (
                       <option key={r.id} value={r.id}>
                         IC-R{r.number} {r.effective ? "(Baseline hiệu lực)" : "(Chưa hiệu lực)"}
                       </option>
@@ -335,7 +301,7 @@ export default function ExpenseRequestModal({
                   <Select
                     name="recipientKey"
                     label="Người nhận tiền / Thụ hưởng"
-                    value={selectedRecipientKey || originalRequest?.payload.recipientKey || ""}
+                    value={selectedRecipientKey}
                     onChange={e => setSelectedRecipientKey(e.target.value)}
                     required
                   >
@@ -381,7 +347,7 @@ export default function ExpenseRequestModal({
                                   <div>
                                     <span className="font-semibold text-[var(--foreground)] block">{exp.description}</span>
                                     <span className="text-[11px] text-[var(--text-secondary)]">
-                                      Gross: {displayMoney(exp.cost.gross)} · {isApproved ? "Đã duyệt AC" : "Chờ duyệt AC"}
+                                      Gồm VAT: {displayMoney(exp.cost.gross)} · {isApproved ? "Đã duyệt AC" : "Chờ duyệt AC"}
                                     </span>
                                   </div>
                                 </div>
@@ -439,7 +405,6 @@ export default function ExpenseRequestModal({
                     <Input
                       name="amount"
                       label="Số tiền đề nghị (VND)"
-                      defaultValue={originalRequest?.payload.amount}
                       value={amountInput}
                       onChange={e => setAmountInput(e.target.value)}
                       required
@@ -464,7 +429,7 @@ export default function ExpenseRequestModal({
                   required
                 />
 
-                {/* Khối Ký số người lập bắt buộc theo WF-04 */}
+                {/* Khối Ký xác nhận nội bộ bắt buộc theo WF-04 */}
                 <div className="pt-2">
                   {signatureData ? (
                     <div className="flex flex-wrap items-center justify-between gap-3 p-3 rounded-xl border border-emerald-200 bg-emerald-50/70">
@@ -511,18 +476,20 @@ export default function ExpenseRequestModal({
                         }}
                       >
                         <PenTool size={13} className="mr-1" aria-hidden="true" />
-                        Ký số người lập
+                        Ký xác nhận nội bộ
                       </Button>
                     </div>
                   )}
                 </div>
 
+                {!signatureData && <p className="tf-ui-help">Nhập tên hồ sơ, số tiền và người nhận, sau đó ký xác nhận nội bộ trước khi gửi.</p>}
+                {originalRequest?.payload.revisionId && originalRequest.payload.revisionId !== effectiveRevision?.id && <Alert tone="warning" title="IC nguồn đã thay đổi">Đối chiếu IC của hồ sơ cũ trước khi lập bản mới; hệ thống không tự chuyển nguồn.</Alert>}
                 {signingError && <Alert tone="danger" title={signingError} />}
                 <div className="flex items-center justify-end border-t border-[var(--border)] pt-4">
                   <Button
                     type="submit"
                     variant="primary"
-                    disabled={!signatureData}
+                    disabled={!signatureData || !!(originalRequest?.payload.revisionId && originalRequest.payload.revisionId !== effectiveRevision?.id)}
                   >
                     Gửi duyệt hồ sơ
                   </Button>

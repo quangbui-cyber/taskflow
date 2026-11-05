@@ -25,18 +25,17 @@ import { effectiveBaseline, icDecisionPolicy } from "./icEffectiveness";
 import { normalizePaymentDraft } from "./paymentPolicy";
 import type { PaymentDraftLineInput } from "./paymentTypes";
 import { diffPaymentDossiers, type PaymentDossierSnapshot, type PaymentDocumentSnapshot } from "./paymentDiff";
-import { derivePaymentProgress } from "./paymentCash";
 import { projectPaymentLedger, projectSettlementCorrectionProgress, projectSettlementObligationProgress, type BeneficiaryVerification } from "./paymentReadModel";
 import { settlementObligationDirection } from "./settlementCash";
 import { resolveProductionApprovedActualCost } from "./approvedActualCost";
 import { loadActualCosts } from "./actualCostReadModel";
 import { operationAssignmentIds } from "./actualCostControlCenter";
-import { approvedActualSettlementRoute, calculateSelectedAdvanceSettlement, type AdvanceSourceSelection } from "./paymentSettlement";
+import { directionalCashProgress, approvedActualSettlementRoute, calculateSelectedAdvanceSettlement, type AdvanceSourceSelection } from "./paymentSettlement";
 import { validateLiquidationAmounts } from "./customerAccounting";
 import { deriveFinancialSummary } from "./financialSummary";
 import { derivePersonalWork, pendingNormalizedCashRequestIds, personalWorkRequestScope } from "./personalWork";
 import { deriveIcEntryAction } from "./icEntryAction";
-import { dossierDecisionPreviews } from "./nextStepProjection";
+import { dossierDecisionPreviews, paymentSubmissionPreview } from "./nextStepProjection";
 import { isProjectSettlementRequest } from "./projectSettlement";
 import { createCustomerAcceptanceSnapshot, parseCustomerAcceptanceProjection, type CustomerAcceptanceActualInput } from "./customerAcceptanceProjection";
 import { appendDigitalSigningEvent, finalizeDigitalApprovedSnapshot, requiresDigitalSignature, type DigitalSigningRole } from "@/lib/workflow/signing";
@@ -332,7 +331,9 @@ export async function loadFinance(projectId: string, actor: Actor) {
         const paidOut = cash
           .filter(item => item.requestId === request.id && item.recipientKey === recipient.recipientKey && item.direction === "OUT" && item.normalizedAllocations.length > 0)
           .reduce((total, item) => total + BigInt(item.amount), BigInt(0));
-        return { ...recipient, ...derivePaymentProgress(recipient.totalAmount, paidOut.toString()) };
+        const paidIn = cash.filter(item => item.requestId === request.id && item.recipientKey === recipient.recipientKey && item.direction === "IN" && item.normalizedAllocations.length > 0).reduce((total, item) => total + BigInt(item.amount), BigInt(0));
+        const progress = directionalCashProgress({ kind: request.kind, refundDue: String(paymentPayload.refund ?? "0"), amount: recipient.totalAmount, paidIn: paidIn.toString(), paidOut: paidOut.toString() });
+        return { ...recipient, ...progress, paidOutAmount: paidOut.toString(), approvedAmount: recipient.totalAmount };
       }),
       supplierSnapshots: submittedSupplierTuples.map(snapshot => {
         const currentSupplier = suppliers.find(supplier => supplier.id === snapshot.supplierId);
@@ -629,7 +630,7 @@ export async function loadFinance(projectId: string, actor: Actor) {
   const creator = users.find(person => person.id === actor.id);
   const activeIds = new Set(users.map(person => person.id));
   const icSubmissionSetup = fullAccess ? { managerReady: !!creator?.managerId && activeIds.has(creator.managerId), accountantReady: activeIds.has(savedData?.config.accountantId ?? ""), ceoReady: activeIds.has(savedData?.config.ceoId ?? "") } : undefined;
-  return { icSubmissionSetup, icEntryAction: deriveIcEntryAction({ projectId, data: savedData ?? emptyFinance(), actorId: actor.id, actorRole: activeActor.role, fullAccess, requests: visible, people: users }), project: { ...project, members: fullAccess ? project.members : [], client: fullAccess ? project.client : null }, clients, suppliers, fullAccess, canManageCustomerAccounting, canManageSettlementCash, settlementObligationProgress, version: workspace?.version ?? 0, data: fullAccess && savedData ? savedData : { ...emptyFinance(), closed: savedData?.closed ?? false }, requests: visible.map(({ signingLifecycle, ...request }) => ({ ...request, decisionPreviews: isProjectSettlementRequest(request.kind, request.payload as RequestPayload) || request.kind === "ACTUAL_COST_APPROVAL" ? {} : dossierDecisionPreviews({ ...request, steps: request.steps as ApprovalStep[] }, actor.id, users), signingMode: signingLifecycle?.mode ?? null, signingEvidenceState: signingLifecycle?.evidenceState ?? null })), cash, users, files, evidence, supplements, history, paymentDossiers, paymentLedger, actualCosts, customerAccounting, financialSummary: fullAccess ? financialSummary : undefined, customerAcceptanceSnapshots, exportSources, settlementDossier, settlementCorrection, financialCloseRequests, personalWork };
+  return { paymentSubmissionPreview: fullAccess ? paymentSubmissionPreview(workspace?.version ?? 0, users.find(person => person.id === users.find(person => person.id === actor.id)?.managerId)) : undefined, icSubmissionSetup, icEntryAction: deriveIcEntryAction({ projectId, data: savedData ?? emptyFinance(), actorId: actor.id, actorRole: activeActor.role, fullAccess, requests: visible, people: users }), project: { ...project, members: fullAccess ? project.members : [], client: fullAccess ? project.client : null }, clients, suppliers, fullAccess, canManageCustomerAccounting, canManageSettlementCash, settlementObligationProgress, version: workspace?.version ?? 0, data: fullAccess && savedData ? savedData : { ...emptyFinance(), closed: savedData?.closed ?? false }, requests: visible.map(({ signingLifecycle, ...request }) => ({ ...request, decisionPreviews: isProjectSettlementRequest(request.kind, request.payload as RequestPayload) || request.kind === "ACTUAL_COST_APPROVAL" ? {} : dossierDecisionPreviews({ ...request, steps: request.steps as ApprovalStep[] }, actor.id, users), signingMode: signingLifecycle?.mode ?? null, signingEvidenceState: signingLifecycle?.evidenceState ?? null })), cash, users, files, evidence, supplements, history, paymentDossiers, paymentLedger, actualCosts, customerAccounting, financialSummary: fullAccess ? financialSummary : undefined, customerAcceptanceSnapshots, exportSources, settlementDossier, settlementCorrection, financialCloseRequests, personalWork };
 }
 
 function correctionScopesForRead(value: Prisma.JsonValue) {

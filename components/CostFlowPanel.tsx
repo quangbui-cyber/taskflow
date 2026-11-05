@@ -51,6 +51,7 @@ export type Request = {
 };
 
 export type Finance = {
+  paymentSubmissionPreview?: import("@/lib/costflow/nextStepProjection").NextStepPreview;
   icSubmissionSetup?: { managerReady: boolean; accountantReady: boolean; ceoReady: boolean };
   icEntryAction?: import("@/lib/costflow/icEntryAction").IcEntryAction;
   personalWork?: import("@/lib/costflow/types").PersonalWork;
@@ -76,7 +77,7 @@ export type Finance = {
     milestone: string;
     totalAmount: string;
     lines: { id: string; stableKey: string; position: number; description: string; amount: string; icRevisionId: string; icLineId: string; recipientKey: string; sourceSnapshot: unknown; evidenceManifest: { id?: string; name: string; sha256?: string }[] }[];
-    recipients: { recipientKey: string; recipientType: string; displayName: string; bankName?: string | null; accountLast4?: string | null; sourceVersion?: number | null; totalAmount: string; progress: import("@/lib/costflow/paymentCash").PaymentProgress; paidOutAmount: string; remainingAmount: string }[];
+    recipients: { recipientKey: string; recipientType: string; displayName: string; bankName?: string | null; accountLast4?: string | null; sourceVersion?: number | null; totalAmount: string; direction?: "IN" | "OUT"; paidAmount?: string; progress: import("@/lib/costflow/paymentCash").PaymentProgress; paidOutAmount: string; remainingAmount: string }[];
     supplierSnapshots: {
       recipientKey: string;
       supplierId: string;

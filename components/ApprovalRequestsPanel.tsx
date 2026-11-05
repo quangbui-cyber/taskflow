@@ -610,12 +610,13 @@ function CompactRequestCard({
       }`}
     >
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+        {paymentDossier && paymentDossier.recipients.length > 0 && <p className="text-xs text-[var(--text-secondary)]">Tiền: {paymentDossier.recipients.every(r => r.progress === "DA_CHI_DU") ? "đã ghi nhận đủ" : paymentDossier.recipients.some(r => r.progress !== "CHUA_CHI") ? "đã ghi nhận một phần" : "chưa ghi nhận"}</p>}
         {/* Cột 1: Thông tin loại & tiêu đề */}
         <div className="space-y-1.5 flex-1 min-w-0">
           <div className="flex items-center gap-2 flex-wrap text-xs">
             <Badge tone={kindMeta.tone}>{kindMeta.label}</Badge>
             <span className="font-mono text-[11px] text-[var(--text-secondary)]">
-              #{request.id.slice(-8)}
+              Mã tra cứu: {request.kind === "ADVANCE" ? "ĐNTU" : request.kind === "REIMBURSEMENT" ? "ĐNHTU" : request.kind === "VENDOR_PAYMENT" ? "ĐNTT" : "HS"}-{request.id.slice(-8).toUpperCase()}
             </span>
             {request.kind !== "ACTUAL_COST_APPROVAL" && (
               <span className="text-[11px] text-[var(--text-secondary)]">v{request.version}</span>

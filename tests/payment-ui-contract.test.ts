@@ -36,9 +36,9 @@ test("payment UI: cash and post-AC meanings stay separate and fail closed", () =
   const cash = source("components/costflow/payments/CashConfirmationEditor.tsx");
   const settlement = source("components/costflow/payments/AdvanceSettlementAllocator.tsx");
 
-  assert.match(cash, /Gross tạm ứng OUT/);
+  assert.match(cash, /Tạm ứng gồm VAT/);
   assert.match(cash, /một người nhận/);
-  assert.match(cash, /Hoàn IN, chi thêm OUT, net cash, approved actual và đóng tài chính/);
+  assert.match(cash, /Tiền hoàn trả, tiền chi thêm, chi phí đã duyệt và đóng tài chính/);
   assert.match(settlement, /AC đã duyệt/);
   assert.match(settlement, /Hoàn IN hoặc chi thêm OUT đúng phần chênh lệch/);
   assert.match(settlement, /duyệt hồ sơ và cash vẫn là các trục riêng/);

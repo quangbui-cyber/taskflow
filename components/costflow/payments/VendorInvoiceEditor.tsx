@@ -1,5 +1,6 @@
 "use client";
 
+import { isSensitiveField } from "@/lib/ui/formValues";
 import { useState } from "react";
 import { useFormStatus } from "react-dom";
 import ActionForm from "@/components/CostFlowActionForm";
@@ -19,6 +20,7 @@ export function VendorInvoiceEditor({ finance, onBack, onCreated }: { finance: F
   const [amounts, setAmounts] = useState<Record<string, string>>({});
   const [signatureData, setSignatureData] = useState("");
   const [signaturePin, setSignaturePin] = useState("");
+  const [invalidated, setInvalidated] = useState(false);
   const [signOpen, setSignOpen] = useState(false);
   const [idempotencyKey] = useState(() => crypto.randomUUID());
   const [created, setCreated] = useState(false);
@@ -30,9 +32,9 @@ export function VendorInvoiceEditor({ finance, onBack, onCreated }: { finance: F
     return amount && line.versionId && line.approvalId && line.approvalAttemptId ? [{ stableLineId: line.stableLineId, versionId: line.versionId, approvalId: line.approvalId, approvalAttemptId: line.approvalAttemptId, amount }] : [];
   });
 
-  return <Panel className="space-y-5">
-    <div className="flex flex-wrap items-start justify-between gap-3"><div><h3 className="font-bold">ĐNTT sau AC</h3><p className="tf-ui-help">Chỉ dùng AC đã được DD duyệt với nguồn VENDOR_PAYMENT. Hóa đơn VAT là chứng từ thanh toán; minh chứng IC chỉ hiển thị qua lineage lịch sử.</p></div><Button variant="ghost" onClick={() => { if (confirmDiscardChanges()) onBack(); }}>ĐNTU trước AC</Button></div>
-    {!eligible.length ? <Alert tone="warning" title="Chưa có AC đủ điều kiện">Cần AC normalized đã duyệt, nguồn Thanh toán NCC và NCC đã chọn từ danh bạ công ty.</Alert> : <ActionForm finance={finance} command="VENDOR_PAYMENT" serverAction={vendorPaymentAction} showSubmit={false} onSensitiveReset={() => { setSignatureData(""); setSignaturePin(""); }} onSuccess={() => setCreated(true)}>
+  return <div onChangeCapture={event => { const field = event.target; if (signatureData && (field instanceof HTMLInputElement || field instanceof HTMLSelectElement || field instanceof HTMLTextAreaElement) && field.form && !isSensitiveField(field.name)) { setSignatureData(""); setSignaturePin(""); setInvalidated(true); } }}><Panel className="space-y-5">
+    <div className="flex flex-wrap items-start justify-between gap-3"><div><h3 className="font-bold">ĐNTT sau AC</h3><p className="tf-ui-help">Chỉ dùng AC đã được DD duyệt với nguồn Thanh toán NCC. Hóa đơn VAT là chứng từ thanh toán; minh chứng IC chỉ hiển thị qua lineage lịch sử.</p></div><Button variant="ghost" onClick={() => { if (confirmDiscardChanges()) onBack(); }}>ĐNTU trước AC</Button></div>
+    {!eligible.length ? <Alert tone="warning" title="Chưa có AC đủ điều kiện">Cần AC đã ghi nhận và được DD duyệt, nguồn Thanh toán NCC và NCC đã chọn từ danh bạ công ty.</Alert> : <ActionForm confirmationPreview={finance.paymentSubmissionPreview} finance={finance} command="VENDOR_PAYMENT" serverAction={vendorPaymentAction} showSubmit={false} onSensitiveReset={() => { setSignatureData(""); setSignaturePin(""); }} onSuccess={() => setCreated(true)}>
       <input type="hidden" name="projectId" value={finance.project.id} />
       <input type="hidden" name="recipientKey" value={recipientKey} />
       <input type="hidden" name="acSelections" value={JSON.stringify(selections)} />
@@ -56,16 +58,18 @@ export function VendorInvoiceEditor({ finance, onBack, onCreated }: { finance: F
         <label className="text-sm font-medium">Hóa đơn XML<input className="mt-1 block w-full text-sm" type="file" name="invoiceXml" accept=".xml,application/xml,text/xml" /></label>
         <label className="text-sm font-medium">Hóa đơn PDF<input className="mt-1 block w-full text-sm" type="file" name="invoicePdf" accept=".pdf,application/pdf" /></label>
       </div>
-      <Table caption="AC đã duyệt đủ điều kiện thanh toán" hideCaption><thead><tr><th>Chọn / số tiền</th><th>Nội dung</th><th>AC đã duyệt</th><th>Đã gắn hóa đơn</th><th>Lineage IC</th></tr></thead><tbody>{rows.map(line => {
+      <Table caption="AC đã duyệt đủ điều kiện thanh toán" hideCaption><thead><tr><th>Chọn / số tiền</th><th>Nội dung</th><th>AC đã duyệt</th><th>Đã gắn hóa đơn</th><th>Nguồn IC</th></tr></thead><tbody>{rows.map(line => {
         const remaining = BigInt(line.amount) - BigInt(line.vendorInvoiceAppliedAmount);
         return <tr key={line.id}><td><Input aria-label={`Số tiền áp dụng ${line.description}`} inputMode="numeric" value={amounts[line.id] ?? ""} onChange={event => setAmounts(current => ({ ...current, [line.id]: event.target.value.replace(/\D/g, "") }))} placeholder={remaining.toString()} /></td><td>{line.description}</td><td>{displayMoney(line.amount)}</td><td>{displayMoney(line.vendorInvoiceAppliedAmount)}</td><td>IC {line.revisionId ?? "phát sinh"}/{line.icLineId ?? "ngoài IC"}</td></tr>;
       })}</tbody></Table>
       <Alert tone="info" title="Một nghĩa vụ cho một hóa đơn">Có thể tải XML, PDF hoặc cả hai nếu cùng metadata. Hai file không tạo hai nghĩa vụ thanh toán.</Alert>
       {created && <Button size="sm" variant="ghost" onClick={onCreated}>Đóng hồ sơ đã tạo</Button>}
-      <div className="flex flex-wrap justify-end gap-2"><Button variant="secondary" onClick={() => setSignOpen(true)}>{signatureData ? "Ký lại" : "Ký số người lập"}</Button><VendorSubmit disabled={!signatureData || !selections.length} /></div>
+      <div className="flex flex-wrap justify-end gap-2"><Button variant="secondary" onClick={() => setSignOpen(true)}>{signatureData ? "Ký lại" : "Ký xác nhận nội bộ"}</Button><VendorSubmit disabled={!signatureData || !selections.length} /></div>
     </ActionForm>}
-    <SignaturePad open={signOpen} onClose={() => setSignOpen(false)} onConfirm={(data, pin) => { setSignatureData(data); setSignaturePin(pin ?? ""); setSignOpen(false); }} title="Ký số người lập — ĐNTT sau AC" />
-  </Panel>;
+    {invalidated && <Alert tone="warning" title="Đã sửa sau khi ký, cần ký lại" />}
+    {!signatureData && <p className="tf-ui-help">Chọn AC, nhập thông tin và file hóa đơn, rồi ký xác nhận nội bộ trước khi trình.</p>}
+    <SignaturePad open={signOpen} onClose={() => setSignOpen(false)} onConfirm={(data, pin) => { setSignatureData(data); setSignaturePin(pin ?? ""); setInvalidated(false); setSignOpen(false); }} title="Ký xác nhận nội bộ — ĐNTT sau AC" />
+  </Panel></div>;
 }
 
 function VendorSubmit({ disabled }: { disabled: boolean }) {
