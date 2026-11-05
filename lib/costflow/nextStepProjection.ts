@@ -41,3 +41,15 @@ export function dossierDecisionPreviews(request: Request, actorId: string, peopl
     return preview ? [[action, preview]] : [];
   })) as Partial<Record<Decision, NextStepPreview>>;
 }
+
+/** Separate DD sheet engine; ordinary three-step approval does not apply. */
+export function actualCostDecisionPreviews(sheet: { canDecide: boolean; state: string; mutationVersion: number }): Partial<Record<"APPROVED" | "RETURNED", NextStepPreview>> {
+  if (!sheet.canDecide || sheet.state !== "SUBMITTED") return {};
+  return Object.fromEntries((["APPROVED", "RETURNED"] as const).map(state => [state, {
+    label: state === "APPROVED" ? "Duyệt toàn bộ Bảng AC" : "Trả lại toàn bộ Bảng AC",
+    version: sheet.mutationVersion, state, nextAssigneeId: null,
+    lines: state === "APPROVED"
+      ? ["DD xác nhận toàn bộ phiên bản Bảng AC đang trình, gồm các lưu ý đã xác nhận.", "Khoản đã duyệt được dùng làm căn cứ hồ sơ chi theo quyền hiện có; không ghi nhận giao dịch tiền.", "Thay đổi tiếp theo phải theo phiên bản và khóa sử dụng; không sửa đè bản đã duyệt."]
+      : ["Toàn bộ Bảng AC được trả cho Account xử lý bản sửa; lý do trả lại là bắt buộc.", "Bản đang trình và lịch sử được giữ lại; bản sửa phải gửi DD duyệt lại.", "Thao tác này không ghi nhận giao dịch tiền hoặc tự đóng tài chính."],
+  }]));
+}

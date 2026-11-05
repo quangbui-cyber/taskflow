@@ -1,3 +1,4 @@
+import { actualCostDecisionPreviews } from "./nextStepProjection";
 import "server-only";
 
 import { prisma } from "@/lib/prisma";
@@ -53,6 +54,7 @@ export type ActualCostReadLine = {
 };
 
 export type ActualCostSheet = {
+  decisionPreviews?: Partial<Record<"APPROVED" | "RETURNED", import("./nextStepProjection").NextStepPreview>>;
   revisionId: string | null;
   version: number;
   state: ActualCostSheetState;
@@ -367,6 +369,8 @@ export async function loadActualCosts(projectId: string, actor: Actor, paymentLe
     requestId: persistedRevision?.workflowRequestId ?? actualCostWorkflowRequest?.id,
     lastReturnReason: sheetAggregate?.revisions.find(revision => revision.state === "RETURNED")?.decisionReason || undefined,
   };
+
+  sheet.decisionPreviews = actualCostDecisionPreviews(sheet);
 
   const removedLines = removed
     .filter(line => capabilities.account || line.createdById === activeActor.id)

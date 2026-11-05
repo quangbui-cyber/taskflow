@@ -1024,6 +1024,7 @@ export function RequestInspectionModal({
                   manifestHash={matchingAcSheet.manifestHash}
                   version={request.payload.sheetVersion ?? 1}
                   warnings={finance.actualCosts?.sheet?.warnings ?? []}
+                  decisionPreviews={matchingAcSheet.decisionPreviews}
                 />
               </div>
             )}

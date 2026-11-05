@@ -72,6 +72,7 @@ export default function ExpenseRequestModal({
   const [selectedRecipientKey, setSelectedRecipientKey] = useState(initialRecipientKey);
   const [selectedExpenseIds, setSelectedExpenseIds] = useState<string[]>(initialExpenseIds);
   const [feedbackNotice, setFeedbackNotice] = useState("");
+  const [signingError, setSigningError] = useState("");
   const [signPadOpen, setSignPadOpen] = useState(false);
   const [signatureData, setSignatureData] = useState<string | null>(null);
   const [signaturePin, setSignaturePin] = useState<string | null>(null);
@@ -502,9 +503,10 @@ export default function ExpenseRequestModal({
                         type="button"
                         onClick={() => {
                           if (!titleInput.trim() || (!amountInput && kind !== "REIMBURSEMENT")) {
-                            alert("Vui lòng nhập Tiêu đề và Số tiền đề nghị trước khi ký số.");
+                            setSigningError("Nhập tiêu đề và số tiền đề nghị trước khi ký xác nhận nội bộ.");
                             return;
                           }
+                          setSigningError("");
                           setSignPadOpen(true);
                         }}
                       >
@@ -515,6 +517,7 @@ export default function ExpenseRequestModal({
                   )}
                 </div>
 
+                {signingError && <Alert tone="danger" title={signingError} />}
                 <div className="flex items-center justify-end border-t border-[var(--border)] pt-4">
                   <Button
                     type="submit"

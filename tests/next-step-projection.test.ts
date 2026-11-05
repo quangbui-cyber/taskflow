@@ -1,10 +1,18 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { nextStepProjection } from "../lib/costflow/nextStepProjection";
+import { nextStepProjection, actualCostDecisionPreviews } from "../lib/costflow/nextStepProjection";
 
 const steps = [{ role: "MANAGER", assigneeId: "m" }, { role: "ACCOUNTANT", assigneeId: "a" }, { role: "CEO", assigneeId: "c" }];
 const request = { kind: "IC", state: "SUBMITTED", creatorId: "owner", currentStep: 0, version: 4, steps };
 const people = [{ id: "m", name: "Quản lý A" }, { id: "a", name: "Kế toán B" }, { id: "c", name: "CEO C" }, { id: "owner", name: "Người lập D" }];
+test("AC uses the DD sheet engine and fails closed outside its submitted decision capability", () => {
+  assert.deepEqual(actualCostDecisionPreviews({ canDecide: false, state: "SUBMITTED", mutationVersion: 5 }), {});
+  assert.deepEqual(actualCostDecisionPreviews({ canDecide: true, state: "DRAFT", mutationVersion: 5 }), {});
+  const previews = actualCostDecisionPreviews({ canDecide: true, state: "SUBMITTED", mutationVersion: 5 });
+  assert.equal(previews.APPROVED?.version, 5);
+  assert.match(previews.APPROVED!.lines.join(" "), /không ghi nhận giao dịch tiền/);
+  assert.match(previews.RETURNED!.lines.join(" "), /bản sửa.*DD duyệt lại/);
+});
 test("Manager IC approval names next holder and budget effect; approval never records cash", () => {
   const p = nextStepProjection(request, "m", "APPROVE", people);
   assert.ok(p); assert.equal(p.nextAssigneeId, "a"); assert.equal(p.state, "SUBMITTED");

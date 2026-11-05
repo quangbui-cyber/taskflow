@@ -10,6 +10,7 @@ import {
   Calculator,
   Crown,
 } from "lucide-react";
+import { costFlowRoleLabel } from "@/lib/costflow/terminology";
 import { Badge } from "@/components/ui/Presentation";
 import type { Request } from "@/components/CostFlowPanel";
 
@@ -17,7 +18,7 @@ const ROLE_INFO: Record<string, { label: string; icon: typeof User; color: strin
   ACCOUNT: { label: "Người lập (Account)", icon: User, color: "text-[var(--info)] bg-[var(--info-soft)]" },
   MANAGER: { label: "Quản lý (Manager)", icon: ShieldCheck, color: "text-[var(--success)] bg-[var(--success-soft)]" },
   ACCOUNTANT: { label: "Kế toán (Accountant)", icon: Calculator, color: "text-[var(--warning)] bg-[var(--warning-soft)]" },
-  CEO: { label: "CEO (Phê duyệt cấp chi)", icon: Crown, color: "text-[var(--color-brand-800)] bg-[var(--primary-soft)]" },
+  CEO: { label: "CEO", icon: Crown, color: "text-[var(--color-brand-800)] bg-[var(--primary-soft)]" },
   AC_DD: { label: "Phó Giám đốc (Duyệt AC)", icon: ShieldCheck, color: "text-[var(--info)] bg-[var(--info-soft)]" },
 };
 
@@ -181,7 +182,7 @@ export default function ApprovalTimeline({ request, users, projectedSteps }: Pro
                         isCompleted
                           ? "bg-[var(--success)] text-white"
                           : isCurrent
-                          ? "bg-[var(--info)] text-white animate-pulse"
+                          ? "bg-[var(--info)] text-white"
                           : isReturned
                           ? "bg-[var(--warning)] text-white"
                           : isRejected
@@ -202,7 +203,7 @@ export default function ApprovalTimeline({ request, users, projectedSteps }: Pro
                       )}
                     </span>
                     <span className="text-xs font-medium text-[var(--foreground)] truncate max-w-[120px]" title={roleMeta.label}>
-                      {idx === 0 ? "Account" : step.role}
+                      {idx === 0 ? "Người lập" : costFlowRoleLabel(step.role)}
                     </span>
                   </div>
 
