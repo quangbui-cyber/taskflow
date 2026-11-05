@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type DragEvent } from "react";
+import { useState, useRef, useLayoutEffect, type DragEvent, type KeyboardEvent } from "react";
 import {
   Plus,
   ChevronDown,
@@ -9,6 +9,7 @@ import {
   GripVertical,
   Settings2
 } from "lucide-react";
+import { worksheetTargetCell } from "@/lib/ui/worksheetNavigation";
 import { displayMoney } from "@/lib/costflow/money";
 import { childrenOf, groupAmount } from "@/lib/costflow/pairedPricing";
 import type { PairedRow } from "@/lib/costflow/types";
@@ -78,10 +79,68 @@ export default function WorksheetGrid({
   focusNextPrice
 }: WorksheetGridProps) {
   const [insertMenuId, setInsertMenuId] = useState<string | null>(null);
+  const tableRef = useRef<HTMLTableElement>(null);
+  const activeCell = useRef<HTMLTableCellElement | null>(null);
+  const editingCell = useRef<HTMLTableCellElement | null>(null);
+  const editSnapshot = useRef<{ row: PairedRow; scope: "sell" | "buy"; field: string } | null>(null);
+  const controls = (cell: Element) => Array.from(cell.querySelectorAll<HTMLElement>("input,button,select,textarea,a[href]")).filter(el => !el.matches(":disabled") && el.getClientRects().length > 0);
+  useLayoutEffect(() => {
+    const table = tableRef.current;
+    if (!table) return;
+    const cells = Array.from(table.querySelectorAll<HTMLTableCellElement>("th,td")).filter(cell => cell.getClientRects().length > 0 && !cell.closest("dialog"));
+    if (!activeCell.current?.isConnected) activeCell.current = cells[0] ?? null;
+    for (const cell of cells) {
+      cell.tabIndex = cell === activeCell.current ? 0 : -1;
+      for (const control of controls(cell)) control.tabIndex = editingCell.current === cell ? 0 : -1;
+    }
+  });
+  const beginEdit = (cell: HTMLTableCellElement, target: HTMLElement) => {
+    editingCell.current = cell;
+    const rowId = cell.closest("tr")?.getAttribute("data-worksheet-row");
+    const row = rows.find(row => row.itemId === rowId);
+    const label = target.getAttribute("aria-label") ?? "";
+    const scope = target.getAttribute("data-price-scope") ?? (label.includes("bán") ? "sell" : null);
+    const field = target.hasAttribute("data-price-row") ? "unitPrice" : label.startsWith("ĐVT bán") ? "unit" : label.startsWith("Số lượng bán") ? "quantity" : null;
+    editSnapshot.current = row && field && (scope === "sell" || scope === "buy") ? { row: structuredClone(row), scope, field } : null;
+    for (const control of controls(cell)) control.tabIndex = 0;
+  };
+  const navigate = (event: KeyboardEvent<HTMLTableElement>) => {
+    if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229 || event.altKey || event.ctrlKey || event.metaKey) return;
+    const target = event.target as HTMLElement;
+    if (target.closest("dialog,[role=menu]")) return;
+    const cell = target.closest<HTMLTableCellElement>("td,th");
+    if (!cell) return;
+    if (target !== cell) {
+      if (event.key === "Escape") {
+        event.preventDefault(); event.stopPropagation();
+        const saved = editSnapshot.current;
+        if (saved) onSide(saved.row, saved.scope, saved.field, String(saved.row[saved.scope][saved.field as keyof typeof saved.row.sell] ?? ""));
+        editingCell.current = null; editSnapshot.current = null;
+        for (const control of controls(cell)) control.tabIndex = -1;
+        cell.focus();
+      }
+      return; // Text editing, paste and input caret keys keep their native behavior.
+    }
+    if (event.key === "Enter" || event.key === "F2") {
+      const first = controls(cell)[0];
+      if (first) { event.preventDefault(); event.stopPropagation(); beginEdit(cell, first); first.focus(); }
+      return;
+    }
+    const visible = Array.from(tableRef.current!.rows).map(row => Array.from(row.cells).filter(cell => cell.getClientRects().length > 0)).filter(row => row.length > 0);
+    const rowIndex = visible.findIndex(row => row.includes(cell));
+    const next = worksheetTargetCell(visible.map(row => row.length), rowIndex, visible[rowIndex]?.indexOf(cell) ?? 0, event.key);
+    if (!next) return;
+    event.preventDefault(); event.stopPropagation();
+    if (activeCell.current) activeCell.current.tabIndex = -1;
+    activeCell.current = visible[next.row][next.column]; activeCell.current.tabIndex = 0; editingCell.current = null;
+    activeCell.current.focus();
+  };
+
 
   return (
     <div className="tf-worksheet-table-container">
-      <table className="w-full border-collapse text-sm tf-quotation-hierarchy-table">
+      <p className="sr-only" id="worksheet-keyboard-help">Dùng phím mũi tên để chuyển ô, Enter để thao tác hoặc nhập, Escape để hủy sửa ô. Tab để rời bảng.</p>
+      <table ref={tableRef} aria-describedby="worksheet-keyboard-help" onKeyDownCapture={navigate} onFocusCapture={event => { const target = event.target as HTMLElement; if (target.closest("dialog")) return; const cell = target.closest<HTMLTableCellElement>("td,th"); if (!cell) return; if (activeCell.current && activeCell.current !== cell) activeCell.current.tabIndex = -1; if (editingCell.current && editingCell.current !== cell) { for (const control of controls(editingCell.current)) control.tabIndex = -1; editingCell.current = null; editSnapshot.current = null; } activeCell.current = cell; cell.tabIndex = 0; if (target !== cell && editingCell.current !== cell) beginEdit(cell,target); }} className="w-full border-collapse text-sm tf-quotation-hierarchy-table">
         <caption className="sr-only">Bảng tính Báo giá và IC song song</caption>
         <thead>
           <tr className="text-xs font-semibold text-[var(--color-brand-900)] bg-[var(--primary)] border-b border-[var(--border-strong)]">
@@ -166,6 +225,7 @@ export default function WorksheetGrid({
               return (
                 <tr
                   key={row.itemId}
+                  data-worksheet-row={row.itemId}
                   className="bg-[var(--primary-soft)] font-bold border-t-2 border-[var(--color-brand-300)] border-b border-[var(--border)] group hover:bg-[var(--color-brand-100)] transition-colors"
                   data-drop-position={drop?.id === row.itemId ? drop.position : undefined}
                   onDragOver={event => onDragOver(event, row.itemId)}
@@ -330,6 +390,7 @@ export default function WorksheetGrid({
               return (
                 <tr
                   key={row.itemId}
+                  data-worksheet-row={row.itemId}
                   className="bg-[var(--surface-soft)] font-semibold border-t border-[var(--border)] hover:bg-[var(--surface-muted)] group transition-colors"
                   data-drop-position={drop?.id === row.itemId ? drop.position : undefined}
                   onDragOver={event => onDragOver(event, row.itemId)}
@@ -507,6 +568,7 @@ export default function WorksheetGrid({
             return (
               <tr
                 key={row.itemId}
+                  data-worksheet-row={row.itemId}
                 className="border-b border-[var(--border)] hover:bg-[var(--surface-soft)] transition-colors group"
                 data-drop-position={drop?.id === row.itemId ? drop.position : undefined}
                 onDragOver={event => onDragOver(event, row.itemId)}

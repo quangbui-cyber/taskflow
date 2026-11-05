@@ -44,10 +44,9 @@ test("CostFlowPanel: Sprint 2 UX - Scope sub-views, dual-labeling and prioritize
   const code = source("components/CostFlowPanel.tsx");
 
   // Scope sub-navigation
-  assert.match(code, /scopeSubTab/, "Must have scopeSubTab state");
-  assert.match(code, /Báo giá & Căn cứ/, "Must offer Báo giá sub-tab");
-  assert.match(code, /Nghiệm thu khối lượng/, "Must offer Nghiệm thu sub-tab");
-  assert.match(code, /Thanh lý & Công nợ AR/, "Must offer Thanh lý sub-tab");
+  assert.doesNotMatch(code, /scopeSubTab/);
+  assert.match(code, /Nghiệm thu và thanh lý khách hàng đã chuyển sang Tiền & Quyết toán/);
+  assert.match(code, /activeTab === "close"[\s\S]*CustomerAcceptanceExport[\s\S]*CustomerLiquidationPanel/);
 
   // Overview keeps the four confirmed before-VAT metrics.
   const cards = source("components/costflow/overview/FinancialSummaryCards.tsx");

@@ -202,7 +202,6 @@ function ApprovalReadiness({ finance, isAdmin, onlyProblems = false }: { finance
 
 export default function CostFlowPanel({ finance, user, projectHeading }: { finance: Finance; user: { id: string; role: string }; projectHeading: ReactNode; initialTab?: string }) {
   const searchParams = useSearchParams();
-  const [scopeSubTab, setScopeSubTab] = useState<"quotes" | "acceptance" | "liquidation">("quotes");
   const [createIntent, setCreateIntent] = useState<CreateRequestIntent | null>(null);
   const anchor = useSyncExternalStore(subscribeRequestAnchor, requestAnchor, serverRequestAnchor);
   const canCreate = finance.fullAccess && ["ADMIN", "ACCOUNT"].includes(user.role);
@@ -361,64 +360,14 @@ export default function CostFlowPanel({ finance, user, projectHeading }: { finan
       </Collapsible>}
     </div>}
 
-    {activeTab === "scope" && (
-      <div className="space-y-6">
-        {/* Scope Sub-navigation tabs */}
-        <div className="flex flex-wrap items-center gap-2 border-b border-[var(--border)] pb-3">
-          <button
-            type="button"
-            onClick={() => { if (scopeSubTab === "quotes" || confirmDiscardChanges()) setScopeSubTab("quotes"); }}
-            className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
-              scopeSubTab === "quotes"
-                ? "bg-[var(--primary)] text-white shadow-xs"
-                : "bg-[var(--surface-soft)] text-[var(--text-secondary)] hover:text-[var(--foreground)]"
-            }`}
-          >
-            Báo giá & Căn cứ {(finance.data.quotations?.length ?? 0) > 0 ? `(${finance.data.quotations?.length})` : ""}
-          </button>
-          <button
-            type="button"
-            onClick={() => { if (scopeSubTab === "acceptance" || confirmDiscardChanges()) setScopeSubTab("acceptance"); }}
-            className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
-              scopeSubTab === "acceptance"
-                ? "bg-[var(--primary)] text-white shadow-xs"
-                : "bg-[var(--surface-soft)] text-[var(--text-secondary)] hover:text-[var(--foreground)]"
-            }`}
-          >
-            Nghiệm thu khối lượng {finance.customerAcceptanceSnapshots.length > 0 ? `(${finance.customerAcceptanceSnapshots.length})` : ""}
-          </button>
-          <button
-            type="button"
-            onClick={() => { if (scopeSubTab === "liquidation" || confirmDiscardChanges()) setScopeSubTab("liquidation"); }}
-            className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
-              scopeSubTab === "liquidation"
-                ? "bg-[var(--primary)] text-white shadow-xs"
-                : "bg-[var(--surface-soft)] text-[var(--text-secondary)] hover:text-[var(--foreground)]"
-            }`}
-          >
-            Thanh lý & Công nợ AR {finance.customerAccounting.currentLiquidation ? "• Đã ký" : ""}
-          </button>
-        </div>
-
-        {scopeSubTab === "quotes" && (
-          <QuotationPanel
-            userId={user.id}
-            finance={finance}
-            canCreate={canCreate && !finance.data.closed}
-          />
-        )}
-        {scopeSubTab === "acceptance" && (
-          <CustomerAcceptanceExport finance={finance} canManage={canCreate} />
-        )}
-        {scopeSubTab === "liquidation" && (
-          <CustomerLiquidationPanel finance={finance} canManage={finance.canManageCustomerAccounting} />
-        )}
-      </div>
-    )}
+    {activeTab === "scope" && <div className="space-y-4">
+      <p className="tf-ui-help">Nghiệm thu và thanh lý khách hàng đã chuyển sang Tiền & Quyết toán. <Button size="sm" variant="ghost" onClick={() => setTab("close")}>Mở Tiền & Quyết toán</Button></p>
+      <QuotationPanel userId={user.id} finance={finance} canCreate={canCreate && !finance.data.closed} />
+    </div>}
     {activeTab === "settings" && <Panel><h2 className="mb-4 font-semibold">Phân công tài chính</h2><section className="mb-6" aria-label="Kiểm tra chuỗi duyệt"><h3 className="mb-3 text-sm font-semibold">Kiểm tra chuỗi duyệt</h3><ApprovalReadiness finance={finance} isAdmin={user.role === "ADMIN"} /></section><ActionForm finance={finance} command="CONFIGURE" label="Lưu phân công"><PersonSelect finance={finance} label="Kế toán" name="accountantId" defaultValue={finance.data.config.accountantId} /><PersonSelect finance={finance} label="CEO" name="ceoId" defaultValue={finance.data.config.ceoId} /><PersonSelect finance={finance} label="Quản lý phụ trách project (đóng/mở tài chính)" name="managerId" defaultValue={finance.data.config.managerId} /><fieldset className="space-y-2 rounded-lg border border-[var(--border)] p-3"><legend className="px-1 text-sm font-semibold">Operations theo dõi thanh toán NCC</legend><p className="tf-ui-help">Chỉ thành viên đang hoạt động của Project. Phân công này không cấp quyền DD, Kế toán, xác nhận tiền hoặc đóng tài chính.</p>{finance.project.members.map(member => { const person = finance.users.find(item => item.id === member.userId); return person ? <label key={person.id} className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" name="operationUserIds" value={person.id} defaultChecked={(finance.data.config.operationUserIds ?? []).includes(person.id)} /><span>{person.name}</span></label> : null; })}</fieldset><p className="tf-ui-help">Bước Quản lý khi trình IC/hồ sơ chi lấy theo quản lý trực tiếp của người lập.</p></ActionForm></Panel>}
     {activeTab === "ic" && <InternalCostPanel finance={finance} user={user} canCreate={canCreate && !finance.data.closed} working={working} workingError={workingError} onOpenApproval={openApproval} onOpenAdvance={openAdvance} />}
     {activeTab === "expense" && <ActualCostPanel finance={finance} user={user} canCreate={canCreate} onSelectTab={setTab} />}
     {activeTab === "approvals" && <ApprovalRequestsPanel finance={finance} user={user} canCreate={canCreate} createIntent={createIntent} onConsumeCreateIntent={() => setCreateIntent(null)} />}
-    {activeTab === "close" && <SettlementPanel finance={finance} user={user} canCreate={canCreate} />}
+    {activeTab === "close" && <div className="space-y-6"><SettlementPanel finance={finance} user={user} canCreate={canCreate} /><Collapsible title="Nghiệm thu khách hàng" summary={`${finance.customerAcceptanceSnapshots.length} bản nghiệm thu đã lưu`}><CustomerAcceptanceExport finance={finance} canManage={canCreate} /></Collapsible><Collapsible title="Thanh lý khách hàng & công nợ phải thu" summary={finance.customerAccounting.currentLiquidation ? "Có biên bản đã ký" : "Chưa có biên bản đã ký"}><CustomerLiquidationPanel finance={finance} canManage={finance.canManageCustomerAccounting} /></Collapsible></div>}
   </div>;
 }

@@ -74,7 +74,7 @@ export default function SettlementPanel({ finance: baseFinance, user, canCreate 
     ...(!current || current.request.state !== "APPROVED" ? ["Hồ sơ quyết toán cuối cùng chưa được CEO phê duyệt."] : []),
     ...(!current?.locks.length ? ["Nguồn AC/tạm ứng chưa có khóa SETTLED bất biến."] : []),
     ...(warningLines.length ? ["Còn dòng AC chưa được DD duyệt."] : []),
-    ...(outstandingGross !== "0" ? ["Còn công nợ nội bộ hoặc Pending Disbursement chưa về 0."] : []),
+    ...(outstandingGross !== "0" ? ["Còn công nợ nội bộ hoặc Khoản còn phải chi/thu chưa về 0."] : []),
     ...(!liquidation?.documentNumber || !liquidation?.signedAt || !liquidation?.evidence?.id ? ["Chưa có Biên bản thanh lý khách hàng đã ký kèm chứng từ."] : []),
     ...(customer.receivable.outstandingGross !== "0" ? ["Customer AR chưa về đúng 0."] : []),
   ];
@@ -132,14 +132,14 @@ export default function SettlementPanel({ finance: baseFinance, user, canCreate 
             {!dossier
               ? "Chưa lập hồ sơ quyết toán tổng hợp"
               : current?.request.state !== "APPROVED"
-              ? `Dossier v${current?.version} (${current?.request.state})`
+              ? `Hồ sơ v${current?.version} (${current?.request.state})`
               : warningLines.length > 0
               ? `Còn ${warningLines.length} dòng AC chưa DD duyệt`
               : `${current?.locks.length ?? 0} nguồn AC đã khóa SETTLED`}
           </p>
         </div>
 
-        {/* Step 2: Cash & Pending Disbursement */}
+        {/* Step 2: Cash & Khoản còn phải chi/thu */}
         <div className={`p-3.5 rounded-xl border text-xs space-y-1.5 transition-all ${
           !hasSettlementSources || outstandingGross !== "0"
             ? "border-[var(--warning)]/60 bg-[var(--warning-soft)]/40"
@@ -156,7 +156,7 @@ export default function SettlementPanel({ finance: baseFinance, user, canCreate 
           <p className="text-[var(--text-secondary)]">
             {!hasSettlementSources ? "Chưa có nguồn quyết toán để đối soát" : outstandingGross !== "0"
               ? `Còn ${displayMoney(outstandingGross)} cần chi/thu hoàn`
-              : "Pending Disbursement đã về 0 ₫"}
+              : "Khoản còn phải chi/thu đã về 0 ₫"}
           </p>
         </div>
 
@@ -248,7 +248,7 @@ export default function SettlementPanel({ finance: baseFinance, user, canCreate 
       <SettlementExportActions projectId={finance.project.id} sources={finance.exportSources ?? []} state={current.request.state} />
     </>}
 
-    <Panel className="space-y-4"><div className="flex items-center gap-2"><Landmark size={18} aria-hidden="true" /><div><h3 className="font-bold">Pending Disbursement và sổ tiền</h3><p className="text-xs text-[var(--text-secondary)]">Tái sử dụng cùng read model Phase 7; người thụ hưởng, provenance, đã chi lũy kế và số dư không bị tách thành một ledger khác.</p></div></div><PaymentLedgerTable projectId={finance.project.id} rows={finance.paymentLedger ?? []} /></Panel>
+    <Panel className="space-y-4"><div className="flex items-center gap-2"><Landmark size={18} aria-hidden="true" /><div><h3 className="font-bold">Khoản còn phải chi/thu và sổ tiền</h3><p className="text-xs text-[var(--text-secondary)]">Tái sử dụng cùng nguồn số liệu tiền hiện có; người thụ hưởng, nguồn chứng từ, đã chi lũy kế và số dư không bị tách thành sổ theo dõi khác.</p></div></div><PaymentLedgerTable projectId={finance.project.id} rows={finance.paymentLedger ?? []} /></Panel>
 
     <FinancialCloseModal finance={finance} blockers={closeBlockers} hasDossier={!!dossier} canRequest={finance.fullAccess && (finance.project.ownerId === user.id || finance.project.members.some(member => member.userId === user.id))} />
 

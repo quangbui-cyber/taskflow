@@ -1,4 +1,5 @@
 "use client";
+import { AcMobileList } from "@/components/costflow/ac/AcMobileList";
 
 import { Fragment, startTransition, useActionState, useCallback, useMemo, useRef, useState } from "react";
 import { actualCostAction, type ActualCostActionState } from "@/app/actions/costflow";
@@ -232,37 +233,7 @@ export default function ActualCostSheetView({
             ].map(group => (
               <section key={group.key} className="space-y-2" aria-label={group.title}>
                 <h3 className="text-sm font-semibold text-[var(--foreground)]">{group.title} <span className="font-normal text-[var(--text-secondary)]">({group.items.length})</span></h3>
-                {group.items.map(line => (
-                  <article key={line.id} className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3 space-y-3 min-w-0">
-                    <div className="flex items-start gap-3">
-                      <input
-                        type="checkbox"
-                        checked={selectedIds.has(line.id)}
-                        onChange={() => toggleSelect(line.id)}
-                        aria-label={`Chọn ${line.description}`}
-                        className="h-5 w-5 mt-1 shrink-0"
-                      />
-                      <div className="min-w-0 flex-1">
-                        <h4 className="text-sm font-semibold break-words">{line.description}</h4>
-                        <p className="text-xs text-[var(--text-secondary)] break-words">{recipient(line.recipientKey)}</p>
-                      </div>
-                    </div>
-                    <dl className="grid grid-cols-2 gap-x-3 gap-y-2 text-xs">
-                      <div><dt className="text-[var(--text-secondary)]">SL × Ngày · Đơn vị</dt><dd>{line.quantity ?? "—"} × {line.days ?? "—"} {line.unit ?? ""}</dd></div>
-                      <div><dt className="text-[var(--text-secondary)]">Đơn giá</dt><dd>{line.unitPrice ? displayMoney(line.unitPrice) : "—"}</dd></div>
-                      <div><dt className="text-[var(--text-secondary)]">Thành tiền</dt><dd className="font-semibold">{displayMoney(line.amount)}</dd></div>
-                      <div><dt className="text-[var(--text-secondary)]">Chứng từ</dt><dd>{line.evidence.length} file</dd></div>
-                    </dl>
-                    <div className="flex flex-wrap gap-2">
-                      <Badge tone={line.internalStatus === "ACCOUNT_REVIEWED" ? "success" : line.internalStatus === "NEEDS_INFO" ? "warning" : "info"}>
-                        {line.internalStatus === "ACCOUNT_REVIEWED" ? "Account đã kiểm tra" : line.internalStatus === "NEEDS_INFO" ? "Cần bổ sung" : "Chờ Account kiểm tra"}
-                      </Badge>
-                      {line.missingEvidenceWarnings.length > 0 && <Badge tone="warning">Cần bổ sung chứng từ</Badge>}
-                    </div>
-                    <Button type="button" size="sm" variant="secondary" onClick={() => onSelectLine(line)} className="min-h-11 w-full">Xem và sửa khoản chi</Button>
-                  </article>
-                ))}
-              </section>
+                <AcMobileList items={group.items} selectedIds={selectedIds} toggleSelect={toggleSelect} recipient={recipient} onSelectLine={onSelectLine} />              </section>
             ))}
           </div>
           <div className="hidden md:block overflow-x-auto border border-[var(--border)] rounded-xl">
@@ -282,7 +253,7 @@ export default function ActualCostSheetView({
                   <th className="p-3 text-right">SL × Ngày</th>
                   <th className="p-3 text-center">ĐVT</th>
                   <th className="p-3 text-right">Đơn giá (VND)</th>
-                  <th className="p-3 text-right min-w-[120px]">Thành tiền (GROSS)</th>
+                  <th className="p-3 text-right min-w-[120px]">Thành tiền · Gồm VAT</th>
                   <th className="p-3 text-right">Chênh lệch IC · Trước VAT</th>
                   <th className="p-3 min-w-[130px]">Nguồn tiền</th>
                   <th className="p-3 text-center">Chứng từ</th>
@@ -516,7 +487,7 @@ export default function ActualCostSheetView({
                     {actualCosts ? signed(actualCosts.summary.variance.net) : "0"}
                   </td>
                   <td colSpan={4} className="p-3 text-xs text-[var(--text-secondary)] font-normal">
-                    (NET: {actualCosts ? displayMoney(actualCosts.summary.actual.net) : "0"} · VAT: {actualCosts ? displayMoney(actualCosts.summary.actual.vat) : "0"})
+                    (Trước VAT: {actualCosts ? displayMoney(actualCosts.summary.actual.net) : "0"} · VAT: {actualCosts ? displayMoney(actualCosts.summary.actual.vat) : "0"})
                   </td>
                 </tr>
               </tfoot>

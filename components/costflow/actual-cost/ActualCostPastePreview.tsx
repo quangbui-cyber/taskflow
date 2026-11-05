@@ -25,9 +25,9 @@ export default function ActualCostPastePreview({ finance, onClose }: { finance: 
       <h3 className="text-sm font-semibold">Dán nhiều khoản thực chi</h3>
       <Button variant="secondary" size="sm" onClick={onClose}>Đóng bảng dán</Button>
     </div>
-    <p className="text-xs text-[var(--text-secondary)]">Sao chép 11 cột theo đúng thứ tự dưới đây từ Excel. Dòng đầu là tiêu đề hoặc dữ liệu; mỗi lần tối đa 100 khoản. Kiểm tra toàn bộ bảng xem trước rồi mới lưu vào bản nháp Bảng AC. Dán dữ liệu không gửi duyệt.</p>
+    <p className="text-xs text-[var(--text-secondary)]">Sao chép 11 cột theo đúng thứ tự dưới đây từ Excel. Dòng đầu là tiêu đề hoặc dữ liệu; mỗi lần tối đa 100 khoản. Kiểm tra toàn bộ bảng xem trước rồi mới lưu vào bản nháp Bảng AC. Dán dữ liệu không gửi duyệt. Nếu nhiều hơn 100 khoản, chia thành các lần dán tối đa 100 khoản và kiểm tra kết quả từng lần trước khi tiếp tục.</p>
     <p className="text-xs font-medium break-words">{ACTUAL_COST_PASTE_COLUMNS.join(" · ")}</p>
-    <p className="text-xs text-[var(--text-secondary)]">Loại: IC hoặc Ngoài IC. Hạng mục IC và người nhận/NCC phải trùng tên đang hiển thị trong Project. Nguồn tiền: Tạm ứng nhân sự, Nhân sự tự chi, Tạm ứng NCC hoặc Thanh toán NCC. Số tiền nhập theo NET.</p>
+    <p className="text-xs text-[var(--text-secondary)]">Loại: IC hoặc Ngoài IC. Hạng mục IC và người nhận/NCC phải trùng tên đang hiển thị trong Project. Nguồn tiền: Tạm ứng nhân sự, Nhân sự tự chi, Tạm ứng NCC hoặc Thanh toán NCC. Số tiền nhập trước VAT.</p>
     <label className="block text-xs font-medium">Dữ liệu từ Excel
       <textarea value={text} onChange={event => setText(event.target.value)} rows={5} className="mt-1 block w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] p-3 font-mono text-xs" placeholder={ACTUAL_COST_PASTE_COLUMNS.join("\t")} />
     </label>

@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { Collapsible } from "@/components/ui/Collapsible";
 import { useActionState, useMemo, useState } from "react";
 import { actualCostAction, type ActualCostActionState } from "@/app/actions/costflow";
 import {
@@ -249,6 +250,7 @@ export default function ActualCostPanel({ finance, user, onSelectTab }: Props) {
       )}
 
       {/* REGULATORY & GOVERNANCE POLICY BOX */}
+      <Collapsible title="Nguyên tắc vận hành Bảng AC" summary="Cùng nhập → Account kiểm tra → DD duyệt toàn bảng; tiền thực tế theo dõi riêng.">
       <div className="tf-ac-policy">
         <div className="tf-ac-policy-heading">
           <div className="tf-ac-policy-icon" aria-hidden="true">
@@ -282,12 +284,13 @@ export default function ActualCostPanel({ finance, user, onSelectTab }: Props) {
           <div>
             <dt>Tổng tiền VND không cộng dồn số lượng</dt>
             <dd>
-              Dòng tổng cộng chân bảng chỉ cộng Tổng NET, VAT, GROSS (VND). Tuyệt đối không cộng dồn số lượng của các đơn vị tính khác nhau.
+              Dòng tổng cộng chân bảng chỉ cộng tổng trước VAT, VAT và gồm VAT (VND). Tuyệt đối không cộng dồn số lượng của các đơn vị tính khác nhau.
             </dd>
           </div>
         </div>
       </div>
 
+      </Collapsible>
       {/* DETAIL DRAWER */}
       <ActualCostDetailDrawer
         open={drawerOpen}

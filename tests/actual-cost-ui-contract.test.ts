@@ -39,7 +39,7 @@ test("actual cost UI: server action receives identifiers and raw inputs only", (
 test("actual cost UI: comparison table keeps mixed units separate and totals VND only", () => {
   const table = source("components/costflow/actual-cost/ActualCostSheetView.tsx");
   const editor = source("components/costflow/actual-cost/ActualCostDetailDrawer.tsx");
-  for (const label of ["SL", "Ngày", "Đơn giá", "Thành tiền", "Vượt ngân sách", "NET:", "VAT:", "GROSS"]) {
+  for (const label of ["SL", "Ngày", "Đơn giá", "Thành tiền", "Vượt ngân sách", "Trước VAT:", "VAT:", "Gồm VAT"]) {
     assert.match(table, new RegExp(label));
   }
   assert.doesNotMatch(table, /Tổng số lượng|totalQuantity/);
