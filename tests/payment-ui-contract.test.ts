@@ -113,8 +113,11 @@ test("IC approval modal leads with financial review, coverage and compact respon
   const css = source("app/modules.css");
 
   assert.match(approval, /IcApprovalReviewDashboard/);
-  assert.match(approval, /tf-approval-sticky-actionbar/);
-  assert.match(approval, /request-decision-/);
+  const decisions = source("components/costflow/review/DossierDecisionPanel.tsx");
+  assert.match(approval, /DossierDecisionPanel/);
+  assert.match(decisions, /request-decision-/);
+  assert.match(decisions, /confirmationPreview=\{preview\}/);
+  assert.match(source("app/design-system.css"), /\.tf-dossier-decision-form[^\n]*position: sticky/);
   for (const fact of ["Báo giá Net", "Tổng IC Net", "Biên dự kiến", "Minh chứng file", "Nhà cung cấp"]) {
     assert.match(review, new RegExp(fact));
   }

@@ -5,6 +5,16 @@ const integration = process.argv.includes("--integration");
 const unitOnly = process.argv.includes("--unit");
 const checkIntegrationDatabaseUrl = process.argv.includes("--check-integration-database-url");
 const listOnly = process.argv.includes("--list");
+if (process.argv.includes("--review-readonly")) {
+  if (process.env.DATABASE_URL !== "postgresql://postgres@127.0.0.1:55439/taskflow") {
+    console.error("Read-only review probes require the pinned local taskflow URL.");
+    process.exit(1);
+  }
+  const probe = spawnSync(process.execPath, ["--conditions=react-server", "--import=tsx", "--test", "tests/review-decision.integration.test.ts"], {
+    stdio: "inherit", env: { ...process.env, COSTFLOW_REVIEW_READONLY: "1" },
+  });
+  process.exit(probe.status ?? 1);
+}
 const phase8 = !process.argv.includes("--without-phase8");
 if (integration && unitOnly) {
   console.error("Choose either --unit or --integration, not both.");
