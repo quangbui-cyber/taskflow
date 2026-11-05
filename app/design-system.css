@@ -161,7 +161,10 @@ textarea.tf-field { resize: vertical; min-height: 104px; }
   .tf-ic-compact-list .tf-ic-mobile-item > * { margin-top: 0; }
 }
 .tf-ic-working-table { display: block; }
-.tf-ic-working-table .tf-ui-table { min-width: 800px; }
+.tf-ic-working-table .tf-ui-table { min-width: 1040px; }
+.tf-ic-working-table td { vertical-align: top; }
+.tf-ic-working-table td:first-child { min-width: 180px; }
+.tf-ic-working-table td:nth-child(3), .tf-ic-working-table td:nth-child(4), .tf-ic-working-table td:nth-child(5), .tf-ic-working-table td:nth-child(6) { white-space: nowrap; }
 @media (min-width: 641px) {
   .tf-ic-compact-list { display: none; }
 }

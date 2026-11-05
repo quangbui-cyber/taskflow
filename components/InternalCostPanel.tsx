@@ -699,7 +699,7 @@ export default function InternalCostPanel({
 
               </Collapsible>
 
-              <IcMobileList vendorNames={Object.fromEntries(beneficiaryOptions.map(vendor => [vendor.id, vendor.name]))} lines={filteredLines} editable={isEditableDraft} selectedIds={selectedLineIds} onSelect={id => setSelectedLineIds(current => current.includes(id) ? current.filter(value => value !== id) : [...current, id])} onOpen={setEditingLine} />
+              <IcMobileList allSelected={allFilteredSelected} onSelectAll={toggleAllFilteredLines} comparisons={Object.fromEntries(filteredLines.map(line => { const match = lineMatches.get(line.id); return [line.id, match ? { saleNet: match.line.cost?.net ?? null, quotationNumber: match.quotation.number, margin: lineMargins.get(line.id) ?? null } : null]; }))} vendorNames={Object.fromEntries(beneficiaryOptions.map(vendor => [vendor.id, vendor.name]))} lines={filteredLines} editable={isEditableDraft} selectedIds={selectedLineIds} onSelect={id => setSelectedLineIds(current => current.includes(id) ? current.filter(value => value !== id) : [...current, id])} onOpen={setEditingLine} />
               <div className="tf-ic-desktop-table"><Collapsible title="Bảng đối chiếu đầy đủ" summary={<span>{filteredLines.length} hạng mục · giá, NCC và minh chứng</span>}>
               <Table caption={`Các dòng chi phí và NCC của IC revision ${visibleRevision.number}`} hideCaption>
                 <thead>
