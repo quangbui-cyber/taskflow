@@ -50,7 +50,7 @@ export default function QuotationIcLineage({
     <div>
       <span>Internal Cost</span>
       <strong>{icLabel}{locked ? " · Chỉ đọc" : ""}</strong>
-      <small>{locked ? "Phần giá vốn đã khóa; lập revision hoặc rút hồ sơ để chỉnh" : source ? `Nguồn BG-${source.number}` : mode === "quote" ? "Có thể lập sau khi chốt Báo giá" : "Cùng cấu trúc hạng mục đang làm"}</small>
+      <small>{locked ? "Phần giá vốn đã khóa; lập phiên bản điều chỉnh hoặc rút hồ sơ để chỉnh" : source ? `Nguồn BG-${source.number}` : mode === "quote" ? "Có thể lập sau khi chốt Báo giá" : "Cùng cấu trúc hạng mục đang làm"}</small>
     </div>
     {newer && <div className="tf-quotation-lineage-update">
       <span>Có nguồn mới hơn</span>

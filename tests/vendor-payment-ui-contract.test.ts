@@ -42,5 +42,5 @@ test("supplier bank proof is optional and accountant verification is explicit", 
   assert.match(service, /reviewConfirmed/);
   assert.doesNotMatch(service, /Chọn file xác minh đã có hoặc tải file xác minh mới/);
   assert.match(modal, /không bắt buộc/);
-  assert.match(modal, /API ngân hàng đang để pending/);
+  assert.match(modal, /Kế toán xác minh tài khoản thủ công/);
 });

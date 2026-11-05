@@ -28,7 +28,7 @@ const FINANCIAL_CLOSE_LABELS: Record<string, string> = {
 };
 
 const AC_SOURCE_STATUS_LABELS: Record<string, string> = {
-  UNAVAILABLE: "Chưa khả dụng (Chờ AC Phase 8)",
+  UNAVAILABLE: "Chưa có dữ liệu AC đủ điều kiện đối soát",
 };
 
 function money(value: string | null) {
@@ -47,7 +47,7 @@ function StateFacts({ row }: { row: PaymentLedgerRow }) {
 }
 
 export default function PaymentLedgerTable({ projectId, rows }: { projectId: string; rows: PaymentLedgerRow[] }) {
-  if (!rows.length) return <EmptyState title="Chưa có dữ liệu sổ thanh toán" description="Sổ sẽ hiển thị sau khi có hồ sơ thanh toán hoặc dữ liệu legacy được nhận diện." />;
+  if (!rows.length) return <EmptyState title="Chưa có dữ liệu sổ thanh toán" description="Sổ sẽ hiển thị sau khi có hồ sơ thanh toán hoặc dữ liệu cũ được nhận diện." />;
   return <><div className="tf-payment-ledger-table"><Table caption="Sổ đối soát hồ sơ, người nhận và luồng tiền" hideCaption>
     <thead><tr>
       <th scope="col">Hồ sơ / người nhận</th>
@@ -59,7 +59,7 @@ export default function PaymentLedgerTable({ projectId, rows }: { projectId: str
       <th scope="col">Chứng từ</th>
     </tr></thead>
     <tbody>{rows.map(row => <tr key={`${row.projectId}:${row.requestId}:${row.recipientKey}`}>
-      <td><strong>{row.title}</strong><p className="text-xs text-[var(--text-secondary)]">{row.recipientLabel} · {row.milestone || "Không có mốc chung"}</p>{row.needsReview && <Badge tone="warning">Legacy · cần kiểm tra nguồn</Badge>}</td>
+      <td><strong>{row.title}</strong><p className="text-xs text-[var(--text-secondary)]">{row.recipientLabel} · {row.milestone || "Không có mốc chung"}</p>{row.needsReview && <Badge tone="warning">Dữ liệu cũ · Cần kiểm tra hồ sơ nguồn</Badge>}</td>
       <td><StateFacts row={row} /></td>
       <td className="text-right tabular-nums">{money(row.approvedAmount)}</td>
       <td className="text-right tabular-nums">{money(row.grossStandardOut)}</td>
@@ -69,11 +69,11 @@ export default function PaymentLedgerTable({ projectId, rows }: { projectId: str
     </tr>)}</tbody>
   </Table></div><ol className="tf-payment-ledger-cards space-y-3" aria-label="Sổ đối soát hồ sơ, người nhận và luồng tiền">
     {rows.map(row => <li key={`${row.projectId}:${row.requestId}:${row.recipientKey}:card`} className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3 space-y-3">
-      <div><strong>{row.title}</strong><p className="text-xs text-[var(--text-secondary)]">{row.recipientLabel} · {row.milestone || "Không có mốc chung"}</p>{row.needsReview && <Badge tone="warning">Legacy · cần kiểm tra nguồn</Badge>}</div>
+      <div><strong>{row.title}</strong><p className="text-xs text-[var(--text-secondary)]">{row.recipientLabel} · {row.milestone || "Không có mốc chung"}</p>{row.needsReview && <Badge tone="warning">Dữ liệu cũ · Cần kiểm tra hồ sơ nguồn</Badge>}</div>
       <div className="rounded-lg bg-[var(--surface-soft)] p-2 text-xs"><StateFacts row={row} /></div>
       <dl className="grid grid-cols-2 gap-2 text-xs">
         <div><dt className="text-[var(--text-secondary)]">Đề nghị</dt><dd className="font-semibold tabular-nums">{money(row.approvedAmount)}</dd></div>
-        <div><dt className="text-[var(--text-secondary)]">Gross tạm ứng OUT</dt><dd className="font-semibold tabular-nums">{money(row.grossStandardOut)}</dd></div>
+        <div><dt className="text-[var(--text-secondary)]">Tạm ứng đã chi · Gồm VAT</dt><dd className="font-semibold tabular-nums">{money(row.grossStandardOut)}</dd></div>
         <div><dt className="text-[var(--text-secondary)]">Còn lại</dt><dd className="font-semibold tabular-nums">{money(row.remainingStandardOut)}</dd></div>
         <div><dt className="text-[var(--text-secondary)]">Hoàn IN</dt><dd className="font-semibold tabular-nums">{money(row.refundInBalance)}</dd></div>
         <div><dt className="text-[var(--text-secondary)]">Chi thêm OUT</dt><dd className="font-semibold tabular-nums">{money(row.additionalOutBalance)}</dd></div>

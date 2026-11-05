@@ -50,7 +50,8 @@ export default function SettlementExportActions({ projectId, sources, state }: {
               const query = exactQuery(source);
               const previewQuery = new URLSearchParams({ sourceKind: source.sourceKind, sourceVersion: String(source.sourceVersion) }).toString();
               return <div key={source.id} className="space-y-2 border-t border-[var(--border)] pt-2 first:border-0 first:pt-0">
-                <p className="break-all font-mono text-[10px] text-[var(--text-secondary)]">v{source.sourceVersion} · {source.projectionHash.slice(0, 12)}… · {source.signingState === "DIGITAL_CONFIRMED" ? "Đã ký xác nhận nội bộ" : source.signingState === "PHYSICAL_CONFIRMED" ? "Đã xác nhận bản ký giấy" : "Chưa xác nhận ký"}</p>
+                <p className="break-all font-mono text-[10px] text-[var(--text-secondary)]">v{source.sourceVersion} · {source.signingState === "DIGITAL_CONFIRMED" ? "Đã ký xác nhận nội bộ" : source.signingState === "PHYSICAL_CONFIRMED" ? "Đã xác nhận bản ký giấy" : "Chưa xác nhận ký"}</p>
+                <details className="text-xs"><summary>Thông tin xác minh</summary><code className="break-all">{source.projectionHash}</code></details>
                 <div className="grid grid-cols-3 gap-2">
                   <Link className="tf-button-secondary tf-button-size-sm min-h-11 justify-center" href={`/api/projects/${projectId}/costflow/export/${path}?${query}`}><FileDown size={15} aria-hidden="true" />Excel</Link>
                   <Link className="tf-button-secondary tf-button-size-sm min-h-11 justify-center" href={`/api/projects/${projectId}/costflow/export/${path}/pdf?${query}`}><FileText size={15} aria-hidden="true" />PDF</Link>

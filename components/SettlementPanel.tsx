@@ -15,7 +15,7 @@ import { Dialog } from "@/components/ui/Dialog";
 import { Input, Select, Textarea } from "@/components/ui/Field";
 import { Alert, Badge, EmptyState, Panel } from "@/components/ui/Presentation";
 import { displayMoney } from "@/lib/costflow/money";
-import { STATE_LABELS } from "@/lib/costflow/labels";
+import { STATE_LABELS, ACTION_LABELS } from "@/lib/costflow/labels";
 import { recipientDisplayName } from "@/lib/costflow/labels";
 
 type SettlementDossierView = {
@@ -102,7 +102,7 @@ export default function SettlementPanel({ finance: baseFinance, user, canCreate 
             Lộ trình 4 điều kiện hoàn tất quyết toán & đóng dự án
           </h3>
           <p className="text-xs text-[var(--text-secondary)] mt-0.5">
-            Các điều kiện kỹ thuật độc lập; hệ thống xác thực trực tiếp trên server trước khi đóng tài chính.
+            Các điều kiện kỹ thuật độc lập; hệ thống xác thực trực tiếp trên máy chủ trước khi đóng tài chính.
           </p>
         </div>
         <Badge tone={finance.data.closed ? "success" : closeBlockers.length === 0 ? "info" : "warning"}>
@@ -199,7 +199,7 @@ export default function SettlementPanel({ finance: baseFinance, user, canCreate 
             ) : closeBlockers.length === 0 ? (
               <Badge tone="info">Sẵn sàng đóng</Badge>
             ) : (
-              <Badge tone="neutral">Đang mở (OPEN)</Badge>
+              <Badge tone="neutral">Tài chính đang mở</Badge>
             )}
           </div>
           <p className="text-[var(--text-secondary)]">
@@ -233,7 +233,7 @@ export default function SettlementPanel({ finance: baseFinance, user, canCreate 
 
     {current && <>
       <Panel className="space-y-4">
-        <div className="flex flex-wrap items-start justify-between gap-3"><div><h3 className="font-bold">Hồ sơ quyết toán tổng hợp · v{current.version}</h3><p className="text-xs text-[var(--text-secondary)]">Mã hồ sơ {current.request.id} · mã đối chiếu {current.canonicalHash.slice(0, 12)}…</p></div><Badge tone={current.request.state === "APPROVED" ? "success" : current.request.state === "RETURNED" ? "danger" : "warning"}>{STATE_LABELS[current.request.state] ?? "Chưa xác định"}</Badge></div>
+        <div className="flex flex-wrap items-start justify-between gap-3"><div><h3 className="font-bold">Hồ sơ quyết toán tổng hợp · v{current.version}</h3><p className="text-xs text-[var(--text-secondary)]">Mã hồ sơ #{current.request.id.slice(-8).toUpperCase()} · phiên bản {current.version}</p></div><Badge tone={current.request.state === "APPROVED" ? "success" : current.request.state === "RETURNED" ? "danger" : "warning"}>{STATE_LABELS[current.request.state] ?? "Chưa xác định"}</Badge></div>
         <ProjectSettlementTable projectId={finance.project.id} version={current} warnings={warningLines} paymentRows={settlementRows} recipientName={recipientName} />
         {canEditDossier && <div className="grid gap-4 [&_button]:min-h-11 lg:grid-cols-2">
           <SettlementEvidenceUploader finance={finance} requestId={current.request.id} settlementVersion={current.request.version} obligations={current.obligations} evidence={current.evidence} canEdit recipientName={recipientName} />
@@ -249,7 +249,7 @@ export default function SettlementPanel({ finance: baseFinance, user, canCreate 
       <SettlementExportActions projectId={finance.project.id} sources={finance.exportSources ?? []} state={current.request.state} />
     </>}
 
-    <Panel className="space-y-4"><div className="flex items-center gap-2"><Landmark size={18} aria-hidden="true" /><div><h3 className="font-bold">Khoản còn phải chi/thu và sổ tiền</h3><p className="text-xs text-[var(--text-secondary)]">Tái sử dụng cùng nguồn số liệu tiền hiện có; người thụ hưởng, nguồn chứng từ, đã chi lũy kế và số dư không bị tách thành sổ theo dõi khác.</p></div></div><PaymentLedgerTable projectId={finance.project.id} rows={finance.paymentLedger ?? []} /></Panel>
+    <Panel className="space-y-4"><div className="flex items-center gap-2"><Landmark size={18} aria-hidden="true" /><div><h3 className="font-bold">Khoản còn phải chi/thu và sổ tiền</h3><p className="text-xs text-[var(--text-secondary)]">Đối chiếu các khoản đã chi và số còn phải thu hoặc trả theo từng người nhận.</p></div></div><PaymentLedgerTable projectId={finance.project.id} rows={finance.paymentLedger ?? []} /></Panel>
 
     <FinancialCloseModal finance={finance} blockers={closeBlockers} hasDossier={!!dossier} canRequest={finance.fullAccess && (finance.project.ownerId === user.id || finance.project.members.some(member => member.userId === user.id))} />
 
@@ -260,8 +260,8 @@ export default function SettlementPanel({ finance: baseFinance, user, canCreate 
           <span>Lịch sử các phiên bản dossier ({dossier.versions.length} phiên bản)</span>
         </summary>
         <div className="mt-3 space-y-3">
-          <p className="text-xs text-[var(--text-secondary)]">Mở lại hoặc thay thế tạo nguồn mới có liên kết; prior bytes, hash, cash, khóa và chữ ký giữ nguyên.</p>
-          <ol className="space-y-2">{dossier.versions.map(version => <li key={version.id} className="rounded-lg border border-[var(--border)] p-3 text-sm"><div className="flex flex-wrap items-center justify-between gap-2"><strong>v{version.version} · {STATE_LABELS[version.request.state] ?? "Chưa xác định"}</strong><Badge tone={version.id === current?.id ? "info" : "neutral"}>{version.id === current?.id ? "Hiện hành" : "Bất biến"}</Badge></div><p className="mt-1 text-xs text-[var(--text-secondary)]">{version.supersedesId ? `Kế tiếp ${version.supersedesId}` : "Phiên bản đầu"} · {version.replacementReason || "Không có lý do thay thế"}</p><p className="mt-1 break-all font-mono text-xs">{version.canonicalHash}</p></li>)}</ol>
+          <p className="text-xs text-[var(--text-secondary)]">Mở lại hoặc thay thế tạo nguồn mới có liên kết; Bản cũ, chứng từ, chữ ký và giao dịch tiền được giữ nguyên trong lịch sử.</p>
+          <ol className="space-y-2">{dossier.versions.map(version => <li key={version.id} className="rounded-lg border border-[var(--border)] p-3 text-sm"><div className="flex flex-wrap items-center justify-between gap-2"><strong>v{version.version} · {STATE_LABELS[version.request.state] ?? "Chưa xác định"}</strong><Badge tone={version.id === current?.id ? "info" : "neutral"}>{version.id === current?.id ? "Hiện hành" : "Bất biến"}</Badge></div><p className="mt-1 text-xs text-[var(--text-secondary)]">{version.supersedesId ? `Kế tiếp ${version.supersedesId}` : "Phiên bản đầu"} · {version.replacementReason || "Không có lý do thay thế"}</p><details className="mt-1 text-xs"><summary>Thông tin xác minh</summary><code className="break-all">{version.canonicalHash}</code></details></li>)}</ol>
         </div>
       </details>
     )}
@@ -272,14 +272,14 @@ export default function SettlementPanel({ finance: baseFinance, user, canCreate 
         <span>Nhật ký CostFlow ({finance.history.length} sự kiện)</span>
       </summary>
       <div className="mt-3">
-        {finance.history.length ? <ol className="max-h-80 divide-y divide-[var(--border)] overflow-y-auto">{finance.history.map(item => <li key={item.id} className="flex flex-wrap justify-between gap-2 py-2 text-xs"><span><strong>v{item.version}</strong> · {item.action} · {users.get(item.actorId) ?? "Người xử lý"}</span><time>{new Date(item.createdAt).toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" })}</time></li>)}</ol> : <p className="text-xs text-[var(--text-secondary)]">Chưa có sự kiện.</p>}
+        {finance.history.length ? <ol className="max-h-80 divide-y divide-[var(--border)] overflow-y-auto">{finance.history.map(item => <li key={item.id} className="flex flex-wrap justify-between gap-2 py-2 text-xs"><span><strong>v{item.version}</strong> · {ACTION_LABELS[item.action] ?? "Sự kiện khác"} · {users.get(item.actorId) ?? "Người xử lý"}</span><time>{new Date(item.createdAt).toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" })}</time></li>)}</ol> : <p className="text-xs text-[var(--text-secondary)]">Chưa có sự kiện.</p>}
       </div>
     </details>
 
-    <Dialog open={!!selectedObligation} onClose={() => setCashObligationId(null)} title={selectedObligation?.direction === "REFUND" ? "Ghi nhận thu hoàn tạm ứng" : "Xác nhận chi bổ sung"} description="Giao dịch tiền là sự kiện riêng, bắt buộc chứng từ và idempotency key; duyệt hồ sơ không tự ghi tiền.">
+    <Dialog open={!!selectedObligation} onClose={() => setCashObligationId(null)} title={selectedObligation?.direction === "REFUND" ? "Ghi nhận thu hoàn tạm ứng" : "Xác nhận chi bổ sung"} description="Chỉ ghi nhận tiền đã thu hoặc chi khi có chứng từ. Duyệt hồ sơ chưa ghi nhận giao dịch tiền.">
       {selectedObligation && <div className="[&_button]:min-h-11"><ActionForm finance={finance} command="SETTLEMENT_CASH" requestId={current?.request.id} label="Ghi nhận giao dịch thực tế" onSuccess={() => setCashObligationId(null)}>
         <input type="hidden" name="settlementObligationId" value={selectedObligation.id} /><input type="hidden" name="dossierVersionId" value={current?.id ?? ""} /><input type="hidden" name="recipientKey" value={selectedObligation.recipientKey} /><input type="hidden" name="direction" value={selectedObligation.direction === "REFUND" ? "IN" : "OUT"} />
-        <Alert tone="warning" title="Không vượt số dư server">Còn phải thực hiện: {displayMoney(selectedRemaining)} · người thụ hưởng {recipientName(selectedObligation.recipientKey)}.</Alert>
+        <Alert tone="warning" title="Không vượt số dư đã đối chiếu">Còn phải thực hiện: {displayMoney(selectedRemaining)} · người thụ hưởng {recipientName(selectedObligation.recipientKey)}.</Alert>
         <Input name="amount" label="Số tiền VND" inputMode="numeric" pattern="[1-9][0-9]*" defaultValue={selectedRemaining} required />
         <Select name="channel" label="Hình thức giao dịch" required><option value="BANK_TRANSFER">Chuyển khoản</option><option value="CASH">Tiền mặt</option><option value="OTHER">Khác</option></Select>
         <Input name="reference" label="Mã giao dịch / chứng từ" required /><Input name="occurredAt" label="Thời điểm giao dịch" type="datetime-local" required /><Input name="idempotencyKey" label="Mã chống ghi trùng" hint="Dùng mã duy nhất từ chứng từ ngân hàng/phiếu quỹ." required /><Input className="min-h-11" name="proof" label="UNC / phiếu thu chi / biên lai" type="file" accept=".pdf,.jpg,.jpeg,.png" required />

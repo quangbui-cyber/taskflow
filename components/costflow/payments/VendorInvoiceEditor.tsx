@@ -1,6 +1,7 @@
 "use client";
 
 import { isSensitiveField } from "@/lib/ui/formValues";
+import { useBoundSignature } from "@/lib/ui/useBoundSignature";
 import { useState } from "react";
 import { useFormStatus } from "react-dom";
 import ActionForm from "@/components/CostFlowActionForm";
@@ -18,24 +19,28 @@ export function VendorInvoiceEditor({ finance, onBack, onCreated }: { finance: F
   const recipients = [...new Set(eligible.map(line => line.recipientKey))];
   const [recipientKey, setRecipientKey] = useState(recipients[0] ?? "");
   const [amounts, setAmounts] = useState<Record<string, string>>({});
-  const [signatureData, setSignatureData] = useState("");
-  const [signaturePin, setSignaturePin] = useState("");
   const [invalidated, setInvalidated] = useState(false);
   const [signOpen, setSignOpen] = useState(false);
   const [idempotencyKey] = useState(() => crypto.randomUUID());
   const [created, setCreated] = useState(false);
   const supplierId = recipientKey.split(":")[1];
   const supplier = finance.suppliers.find(item => item.id === supplierId);
+  const bank = supplier?.accounts.find(account => account.recipientKey === recipientKey);
   const rows = eligible.filter(line => line.recipientKey === recipientKey);
   const selections = rows.flatMap(line => {
     const amount = amounts[line.id] ?? "";
     return amount && line.versionId && line.approvalId && line.approvalAttemptId ? [{ stableLineId: line.stableLineId, versionId: line.versionId, approvalId: line.approvalId, approvalAttemptId: line.approvalAttemptId, amount }] : [];
   });
 
-  return <div onChangeCapture={event => { const field = event.target; if (signatureData && (field instanceof HTMLInputElement || field instanceof HTMLSelectElement || field instanceof HTMLTextAreaElement) && field.form && !isSensitiveField(field.name)) { setSignatureData(""); setSignaturePin(""); setInvalidated(true); } }}><Panel className="space-y-5">
-    <div className="flex flex-wrap items-start justify-between gap-3"><div><h3 className="font-bold">ĐNTT sau AC</h3><p className="tf-ui-help">Chỉ dùng AC đã được DD duyệt với nguồn Thanh toán NCC. Hóa đơn VAT là chứng từ thanh toán; minh chứng IC chỉ hiển thị qua lineage lịch sử.</p></div><Button variant="ghost" onClick={() => { if (confirmDiscardChanges()) onBack(); }}>ĐNTU trước AC</Button></div>
-    {!eligible.length ? <Alert tone="warning" title="Chưa có AC đủ điều kiện">Cần AC đã ghi nhận và được DD duyệt, nguồn Thanh toán NCC và NCC đã chọn từ danh bạ công ty.</Alert> : <ActionForm confirmationPreview={finance.paymentSubmissionPreview} finance={finance} command="VENDOR_PAYMENT" serverAction={vendorPaymentAction} showSubmit={false} onSensitiveReset={() => { setSignatureData(""); setSignaturePin(""); }} onSuccess={() => setCreated(true)}>
+  const signature = useBoundSignature(JSON.stringify({ workspaceVersion: finance.version, recipientKey, supplierVersion: supplier?.version.id, bankVersion: bank?.bankVersionId, selections }));
+  const signatureData = signature.signatureData ?? "";
+  const signaturePin = signature.signaturePin ?? "";
+  return <div onChangeCapture={event => { const field = event.target; if (signatureData && (field instanceof HTMLInputElement || field instanceof HTMLSelectElement || field instanceof HTMLTextAreaElement) && field.form && !isSensitiveField(field.name)) { signature.clear(); setInvalidated(true); } }}><Panel className="space-y-5">
+    <div className="flex flex-wrap items-start justify-between gap-3"><div><h3 className="font-bold">ĐNTT sau AC</h3><p className="tf-ui-help">Chọn AC đã được duyệt cho khoản thanh toán NCC, rồi đính kèm hóa đơn VAT. Có thể mở chứng từ IC liên quan để đối chiếu.</p></div><Button variant="ghost" onClick={async () => { if ((await confirmDiscardChanges())) onBack(); }}>ĐNTU trước AC</Button></div>
+    {!eligible.length ? <Alert tone="warning" title="Chưa có AC đủ điều kiện">Cần AC đã ghi nhận và được DD duyệt, nguồn Thanh toán NCC và NCC đã chọn từ danh bạ công ty.</Alert> : <ActionForm confirmationPreview={finance.paymentSubmissionPreview} finance={finance} command="VENDOR_PAYMENT" serverAction={vendorPaymentAction} showSubmit={false} onSensitiveReset={() => { signature.clear(); }} onSuccess={() => setCreated(true)}>
       <input type="hidden" name="projectId" value={finance.project.id} />
+      <input type="hidden" name="supplierVersionId" value={supplier?.version.id ?? ""} />
+      <input type="hidden" name="bankVersionId" value={bank?.bankVersionId ?? ""} />
       <input type="hidden" name="recipientKey" value={recipientKey} />
       <input type="hidden" name="acSelections" value={JSON.stringify(selections)} />
       <input type="hidden" name="idempotencyKey" value={`DNTT:${finance.project.id}:${idempotencyKey}`} />
@@ -66,9 +71,9 @@ export function VendorInvoiceEditor({ finance, onBack, onCreated }: { finance: F
       {created && <Button size="sm" variant="ghost" onClick={onCreated}>Đóng hồ sơ đã tạo</Button>}
       <div className="flex flex-wrap justify-end gap-2"><Button variant="secondary" onClick={() => setSignOpen(true)}>{signatureData ? "Ký lại" : "Ký xác nhận nội bộ"}</Button><VendorSubmit disabled={!signatureData || !selections.length} /></div>
     </ActionForm>}
-    {invalidated && <Alert tone="warning" title="Đã sửa sau khi ký, cần ký lại" />}
+    {(invalidated || signature.invalidated) && <Alert tone="warning" title="Đã sửa sau khi ký, cần ký lại" />}
     {!signatureData && <p className="tf-ui-help">Chọn AC, nhập thông tin và file hóa đơn, rồi ký xác nhận nội bộ trước khi trình.</p>}
-    <SignaturePad open={signOpen} onClose={() => setSignOpen(false)} onConfirm={(data, pin) => { setSignatureData(data); setSignaturePin(pin ?? ""); setInvalidated(false); setSignOpen(false); }} title="Ký xác nhận nội bộ — ĐNTT sau AC" />
+    <SignaturePad open={signOpen} onClose={() => setSignOpen(false)} onConfirm={(data, pin) => { signature.sign(data, pin ?? ""); setInvalidated(false); setSignOpen(false); }} title="Ký xác nhận nội bộ — ĐNTT sau AC" />
   </Panel></div>;
 }
 

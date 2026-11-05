@@ -85,7 +85,7 @@ export default function ProjectSettlementTable({ projectId, version, warnings, p
     </div>
     {version.obligations.length === 0 ? <EmptyState title="Chưa có nghĩa vụ quyết toán" description="Hồ sơ chưa có nguồn AC/tạm ứng đủ điều kiện để đối soát." /> : <>
       <div className="tf-payment-ledger-table"><Table caption="Bảng quyết toán toàn Project theo người nhận và nhà cung cấp" hideCaption>
-        <thead><tr><th scope="col">Người nhận / NCC</th><th scope="col">Phiếu</th><th scope="col" className="text-right">AC Gross</th><th scope="col" className="text-right">Tạm ứng</th><th scope="col" className="text-right">Nghĩa vụ</th><th scope="col">Tiền thực tế</th><th scope="col">Nguồn hồ sơ</th></tr></thead>
+        <thead><tr><th scope="col">Người nhận / NCC</th><th scope="col">Phiếu</th><th scope="col" className="text-right">AC gồm VAT</th><th scope="col" className="text-right">Tạm ứng</th><th scope="col" className="text-right">Nghĩa vụ</th><th scope="col">Tiền thực tế</th><th scope="col">Nguồn hồ sơ</th></tr></thead>
         <tbody>{version.obligations.map(row => {
           const payment = paymentRows.find(item => item.obligationId === row.id);
           const voucher = directionLabel(row);
@@ -102,6 +102,6 @@ export default function ProjectSettlementTable({ projectId, version, warnings, p
         </li>;
       })}</ol>
     </>}
-    <p className="text-xs text-[var(--text-secondary)]">Customer Liquidation và AR chỉ phục vụ điều kiện đóng phía khách hàng; không tham gia nghĩa vụ nội bộ trong bảng này.</p>
+    <p className="text-xs text-[var(--text-secondary)]">Thanh lý và tiền khách hàng còn phải trả được theo dõi riêng, không cộng vào khoản phải thu hoặc trả nhân sự và NCC ở bảng này.</p>
   </div>;
 }

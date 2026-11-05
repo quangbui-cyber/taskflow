@@ -1,10 +1,46 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { nextStepProjection, actualCostDecisionPreviews } from "../lib/costflow/nextStepProjection";
+import { nextStepProjection, actualCostDecisionPreviews, cashConfirmationPreview, operationConfirmationPreviews, settlementDecisionPreviews } from "../lib/costflow/nextStepProjection";
 
 const steps = [{ role: "MANAGER", assigneeId: "m" }, { role: "ACCOUNTANT", assigneeId: "a" }, { role: "CEO", assigneeId: "c" }];
 const request = { kind: "IC", state: "SUBMITTED", creatorId: "owner", currentStep: 0, version: 4, steps };
 const people = [{ id: "m", name: "Quản lý A" }, { id: "a", name: "Kế toán B" }, { id: "c", name: "CEO C" }, { id: "owner", name: "Người lập D" }];
+
+test("cash confirmation is available only to assigned actor on signed approved payment; refunds preserve IN direction", () => {
+  const paid = { ...request, kind: "REIMBURSEMENT", state: "APPROVED", cashAssigneeId: "cash", signingEvidenceState: "DIGITAL_CONFIRMED", refund: "100" };
+  const preview = cashConfirmationPreview(paid, "cash");
+  assert.match(preview!.label, /thu tiền hoàn trả/);
+  assert.match(preview!.lines.join(" "), /không tự.*đóng tài chính/);
+  for (const state of ["DRAFT", "SUBMITTED", "RETURNED", "REJECTED", "WITHDRAWN"]) assert.equal(cashConfirmationPreview({ ...paid, state }, "cash"), undefined);
+  assert.equal(cashConfirmationPreview(paid, "other"), undefined);
+  assert.equal(cashConfirmationPreview({ ...paid, signingEvidenceState: "CHO_KY" }, "cash"), undefined);
+  assert.match(cashConfirmationPreview({ ...paid, refund: "0" }, "cash")!.label, /chi tiền/);
+});
+
+test("settlement decisions use only APPROVE/RETURN, name each next actor and never imply cash or financial close", () => {
+  const settlement = { ...request, kind: "REIMBURSEMENT" };
+  for (let currentStep = 0; currentStep < steps.length; currentStep++) {
+    const previews = settlementDecisionPreviews({ ...settlement, currentStep }, steps[currentStep].assigneeId, people);
+    assert.equal(previews.REJECT, undefined); assert.equal(previews.WITHDRAW, undefined);
+    assert.equal(previews.RETURN?.nextAssigneeId, "owner");
+    assert.equal(previews.APPROVE?.nextAssigneeId, steps[currentStep + 1]?.assigneeId ?? null);
+    assert.equal(previews.APPROVE?.state, currentStep === 2 ? "APPROVED" : "SUBMITTED");
+    assert.match(previews.APPROVE!.lines.join(" "), /không tạo giao dịch tiền.*không tự đóng tài chính/);
+  }
+  assert.deepEqual(settlementDecisionPreviews(settlement, "unassigned", people), {});
+  assert.deepEqual(settlementDecisionPreviews({ ...settlement, state: "RETURNED" }, "m", people), {});
+});
+
+test("financial close requests identify project manager and preserve request/decision distinction", () => {
+  const previews = operationConfirmationPreviews(17, people[0]);
+  for (const command of ["REQUEST_CLOSE_PROJECT", "REQUEST_REOPEN_PROJECT"]) {
+    assert.equal(previews[command].nextAssigneeId, "m"); assert.equal(previews[command].version, 17);
+    assert.match(previews[command].lines.join(" "), /Quản lý A/);
+    assert.match(previews[command].lines.join(" "), /gửi yêu cầu chưa/);
+  }
+  assert.match(previews.DISCARD_IC_DRAFT.lines.join(" "), /chưa từng gửi.*chưa có hiệu lực/);
+  assert.match(previews.ADD_CUSTOMER_CASH_IN.lines.join(" "), /không cấp quyền thanh toán/);
+});
 test("AC uses the DD sheet engine and fails closed outside its submitted decision capability", () => {
   assert.deepEqual(actualCostDecisionPreviews({ canDecide: false, state: "SUBMITTED", mutationVersion: 5 }), {});
   assert.deepEqual(actualCostDecisionPreviews({ canDecide: true, state: "DRAFT", mutationVersion: 5 }), {});

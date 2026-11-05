@@ -87,7 +87,7 @@ export default function ActualCostPanel({ finance, user, onSelectTab }: Props) {
   return (
     <div className="space-y-6">
       {actualCosts?.ddConfigured === false && (
-        <Alert tone="warning" title="Chưa có người duyệt Bảng AC (DD)">
+        <Alert tone="warning" title="Chưa phân công người duyệt Bảng AC (DD)">
           Vẫn nhập và kiểm tra được các khoản chi, nhưng chưa gửi duyệt Bảng AC được cho tới khi Admin chọn người duyệt.
           {user.role === "ADMIN" && (
             <span className="mt-2 block">

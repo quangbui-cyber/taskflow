@@ -1,4 +1,5 @@
 "use client";
+import { AC_EVIDENCE_LABELS } from "@/lib/costflow/labels";
 
 import { startTransition, useActionState, useEffect, useMemo, useState } from "react";
 import { actualCostAction, type ActualCostActionState } from "@/app/actions/costflow";
@@ -518,7 +519,7 @@ function ActualCostDetailDrawerContent({
                         <FileText size={14} className="shrink-0 text-[var(--primary)]" />
                         <span className="font-medium truncate">{ev.name}</span>
                       </div>
-                      <Badge tone="neutral">{ev.kind}</Badge>
+                      <Badge tone="neutral">{AC_EVIDENCE_LABELS[ev.kind] ?? "Tài liệu khác"}</Badge>
                     </label>
                   );
                 })}

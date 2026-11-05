@@ -18,6 +18,7 @@ import ActionForm from "@/components/CostFlowActionForm";
 import AdvanceSettlementAllocator from "@/components/costflow/payments/AdvanceSettlementAllocator";
 import { PaymentEntry } from "@/components/costflow/payments/PaymentEntry";
 import { VendorInvoiceEditor } from "@/components/costflow/payments/VendorInvoiceEditor";
+import { RetainedPaymentEditor } from "@/components/costflow/payments/RetainedPaymentEditor";
 import { ApprovedActualPaymentEditor } from "@/components/costflow/payments/ApprovedActualPaymentEditor";
 import { PaymentRequestEditor } from "@/components/costflow/payments/PaymentRequestEditor";
 import { Dialog } from "@/components/ui/Dialog";
@@ -66,7 +67,7 @@ export default function ExpenseRequestModal({
     approved: line.reviewState === "approved",
   }));
   const dialogRef = useRef<HTMLDivElement>(null);
-  const handleClose = () => { if (confirmDiscardChanges(dialogRef.current)) onClose(); };
+  const handleClose = async () => { if ((await confirmDiscardChanges(dialogRef.current))) onClose(); };
   const [activeTab, setActiveTab] = useState<"create" | "beneficiary">(initialTab);
   const [kind, setKind] = useState(initialKind);
   const [advanceMode, setAdvanceMode] = useState<"MULTI" | "SINGLE">("MULTI");
@@ -114,6 +115,9 @@ export default function ExpenseRequestModal({
   ], [finance.project.members, finance.data.beneficiaries, usersMap]);
 
   const originalRequest = finance.requests.find(r => r.id === requestSource);
+  const sourceDossier = finance.paymentDossiers?.find(dossier => dossier.requestId === requestSource);
+  const correctionRequest = finance.requests.find(request => request.parentId === requestSource && request.state === "DRAFT");
+  const correctionDossier = finance.paymentDossiers?.find(dossier => dossier.requestId === correctionRequest?.id);
   const effectiveRevision = finance.data.revisions.find(r => r.effective);
 
   if (!open) return null;
@@ -128,7 +132,7 @@ export default function ExpenseRequestModal({
         <div className="flex border-b border-[var(--border)] gap-6 text-xs font-semibold">
           <button
             type="button"
-            onClick={() => { if (activeTab === "create" || confirmDiscardChanges(dialogRef.current)) setActiveTab("create"); }}
+            onClick={async () => { if (activeTab === "create" || (await confirmDiscardChanges(dialogRef.current))) setActiveTab("create"); }}
             className={`pb-2.5 transition-colors relative flex items-center gap-1.5 ${
               activeTab === "create"
                 ? "text-[var(--primary)] border-b-2 border-[var(--primary)] font-bold"
@@ -141,7 +145,7 @@ export default function ExpenseRequestModal({
 
           <button
             type="button"
-            onClick={() => { if (activeTab === "beneficiary" || confirmDiscardChanges(dialogRef.current)) setActiveTab("beneficiary"); }}
+            onClick={async () => { if (activeTab === "beneficiary" || (await confirmDiscardChanges(dialogRef.current))) setActiveTab("beneficiary"); }}
             className={`pb-2.5 transition-colors relative flex items-center gap-1.5 ${
               activeTab === "beneficiary"
                 ? "text-[var(--primary)] border-b-2 border-[var(--primary)] font-bold"
@@ -158,7 +162,36 @@ export default function ExpenseRequestModal({
         {/* TAB 1: LẬP HỒ SƠ CHI */}
         {activeTab === "create" && (
           <div className="space-y-4">
-            <PaymentEntry kind={kind} disabled={!!requestSource} onChange={next => { if (next !== kind && !confirmDiscardChanges(dialogRef.current)) return; setKind(next); setSelectedExpenseIds([]); setSignatureData(null); setSignaturePin(null); }} />
+            <PaymentEntry kind={kind} disabled={!!requestSource} onChange={async next => { if (next !== kind && !(await confirmDiscardChanges(dialogRef.current))) return; setKind(next); setSelectedExpenseIds([]); setSignatureData(null); setSignaturePin(null); }} />
+
+                    {/* 1. Chọn làm mới hoặc trình lại */}
+                    <Select
+                      label="Chế độ lập hồ sơ"
+                      value={requestSource}
+                      onChange={async e => {
+                        const id = e.target.value;
+                        if (id !== requestSource && !(await confirmDiscardChanges(dialogRef.current))) return;
+                        setRequestSource(id);
+                        const source = finance.requests.find(r => r.id === id);
+                        if (source) { setKind(source.kind); setTitleInput(source.title); setAmountInput(source.payload.amount ?? ""); setSelectedRecipientKey(source.payload.recipientKey ?? ""); setSelectedExpenseIds(source.payload.expenseIds ?? []); }
+                        setSignatureData(null); setSignaturePin(null);
+                      }}
+                    >
+                      <option value="">Lập hồ sơ đề nghị mới</option>
+                      {finance.requests
+                        .filter(
+                          r =>
+                            r.creatorId === user.id &&
+                            ["RETURNED", "REJECTED"].includes(r.state) &&
+                            ["ADVANCE", "VENDOR_PAYMENT", "REIMBURSEMENT"].includes(r.kind)
+                        )
+                        .map(r => (
+                          <option key={r.id} value={r.id}>
+                            Trình lại: {r.title} (#{r.id.slice(-8)})
+                          </option>
+                        ))}
+                    </Select>
+
 
             {/* Chế độ tạm ứng nếu kind === ADVANCE */}
             {kind === "ADVANCE" && !requestSource && (
@@ -166,7 +199,7 @@ export default function ExpenseRequestModal({
                 <span className="text-[var(--text-secondary)] px-2">Hình thức:</span>
                 <button
                   type="button"
-                  onClick={() => { if (advanceMode === "MULTI" || confirmDiscardChanges(dialogRef.current)) setAdvanceMode("MULTI"); }}
+                  onClick={async () => { if (advanceMode === "MULTI" || (await confirmDiscardChanges(dialogRef.current))) setAdvanceMode("MULTI"); }}
                   className={`px-3 py-1 rounded-md transition-all ${
                     advanceMode === "MULTI"
                       ? "bg-[var(--surface)] text-[var(--foreground)] shadow-sm font-semibold"
@@ -177,7 +210,7 @@ export default function ExpenseRequestModal({
                 </button>
                 <button
                   type="button"
-                  onClick={() => { if (advanceMode === "SINGLE" || confirmDiscardChanges(dialogRef.current)) setAdvanceMode("SINGLE"); }}
+                  onClick={async () => { if (advanceMode === "SINGLE" || (await confirmDiscardChanges(dialogRef.current))) setAdvanceMode("SINGLE"); }}
                   className={`px-3 py-1 rounded-md transition-all ${
                     advanceMode === "SINGLE"
                       ? "bg-[var(--surface)] text-[var(--foreground)] shadow-sm font-semibold"
@@ -190,7 +223,7 @@ export default function ExpenseRequestModal({
             )}
 
             {/* NẾU LÀ ĐNTU ĐA KHOẢN */}
-            {!canCreate || finance.data.closed ? <Alert tone="warning" title="Chưa thể lập hồ sơ chi">Cần quyền người lập và dự án chưa đóng tài chính.</Alert> : kind === "VENDOR_PAYMENT" && !requestSource ? <VendorInvoiceEditor finance={finance} onBack={() => setKind("ADVANCE")} onCreated={() => { onSuccess?.(); onClose(); }} /> : kind === "REIMBURSEMENT" ? <ApprovedActualPaymentEditor finance={finance} source={originalRequest} onCreated={() => { onSuccess?.(); onClose(); }} /> : isMultiAdvance ? (
+            {!canCreate || finance.data.closed ? <Alert tone="warning" title="Chưa thể lập hồ sơ chi">Cần quyền người lập và dự án chưa đóng tài chính.</Alert> : originalRequest && ["VENDOR_PAYMENT", "REIMBURSEMENT"].includes(kind) ? <RetainedPaymentEditor key={`${originalRequest.id}:${originalRequest.version}`} finance={finance} source={originalRequest} onCreated={() => { onSuccess?.(); onClose(); }} /> : kind === "VENDOR_PAYMENT" && !requestSource ? <VendorInvoiceEditor finance={finance} onBack={() => setKind("ADVANCE")} onCreated={() => { onSuccess?.(); onClose(); }} /> : kind === "REIMBURSEMENT" ? <ApprovedActualPaymentEditor finance={finance} source={originalRequest} onCreated={() => { onSuccess?.(); onClose(); }} /> : originalRequest && kind === "ADVANCE" && sourceDossier ? correctionDossier ? <PaymentRequestEditor key={correctionDossier.requestId} finance={finance} draft={correctionDossier} onCreated={() => { onSuccess?.(); onClose(); }} /> : <ActionForm finance={finance} command="CREATE_PAYMENT_CORRECTION_DRAFT" requestId={originalRequest.id} label="Mở bản sửa ĐNTU"><p className="tf-ui-help">Tạo bản sửa liên kết, giữ từng khoản và chứng từ của hồ sơ nguồn.</p></ActionForm> : isMultiAdvance ? (
               <div className="pt-2">
                 <PaymentRequestEditor
                   showEntryChoice={false}
@@ -228,34 +261,6 @@ export default function ExpenseRequestModal({
                     <input type="hidden" name="kind" value={kind} />
                     <input type="hidden" name="signatureData" value={signatureData ?? ""} />
                     <input type="hidden" name="signaturePin" value={signaturePin ?? ""} />
-                    {/* 1. Chọn làm mới hoặc trình lại */}
-                    <Select
-                      label="Chế độ lập hồ sơ"
-                      value={requestSource}
-                      onChange={e => {
-                        const id = e.target.value;
-                        if (id !== requestSource && !confirmDiscardChanges(dialogRef.current)) return;
-                        setRequestSource(id);
-                        const source = finance.requests.find(r => r.id === id);
-                        if (source) { setKind(source.kind); setTitleInput(source.title); setAmountInput(source.payload.amount ?? ""); setSelectedRecipientKey(source.payload.recipientKey ?? ""); setSelectedExpenseIds(source.payload.expenseIds ?? []); }
-                        setSignatureData(null); setSignaturePin(null);
-                      }}
-                    >
-                      <option value="">Lập hồ sơ đề nghị mới</option>
-                      {finance.requests
-                        .filter(
-                          r =>
-                            r.creatorId === user.id &&
-                            ["RETURNED", "REJECTED"].includes(r.state) &&
-                            ["ADVANCE", "VENDOR_PAYMENT", "REIMBURSEMENT"].includes(r.kind)
-                        )
-                        .map(r => (
-                          <option key={r.id} value={r.id}>
-                            Trình lại: {r.title} (#{r.id.slice(-8)})
-                          </option>
-                        ))}
-                    </Select>
-
                     {requestSource && <input type="hidden" name="parentRequestId" value={requestSource} />}
 
                 {/* Ghi chú quy tắc hiệu lực */}
@@ -293,7 +298,7 @@ export default function ExpenseRequestModal({
                     <option value="">Chọn bản IC căn cứ</option>
                     {finance.data.revisions.filter(r => r.effective).map(r => (
                       <option key={r.id} value={r.id}>
-                        IC-R{r.number} {r.effective ? "(Baseline hiệu lực)" : "(Chưa hiệu lực)"}
+                        IC-R{r.number} {r.effective ? "(IC có hiệu lực)" : "(Chưa hiệu lực)"}
                       </option>
                     ))}
                   </Select>
@@ -441,7 +446,7 @@ export default function ExpenseRequestModal({
                         <div>
                           <p className="text-xs font-semibold text-emerald-800 flex items-center gap-1.5">
                             <CheckCircle2 size={13} className="text-emerald-600" />
-                            Đã ký số người đề nghị (E-Sign sẵn sàng)
+                            Đã ký xác nhận nội bộ người đề nghị (chờ gửi xác nhận)
                           </p>
                           <p className="text-[10px] text-zinc-500">Mã PIN xác thực: •••••• · Khóa toàn vẹn phiên gửi</p>
                         </div>
@@ -456,10 +461,10 @@ export default function ExpenseRequestModal({
                       <div className="space-y-0.5">
                         <p className="text-xs font-semibold text-amber-900 flex items-center gap-1.5">
                           <ShieldCheck size={14} className="text-amber-600" />
-                          Yêu cầu ký số người lập hồ sơ (WF-04)
+                          Yêu cầu ký xác nhận nội bộ người lập hồ sơ
                         </p>
                         <p className="text-[11px] text-amber-700">
-                          Chứng từ chi bắt buộc ký số và nhập mã PIN 6 số trước khi gửi duyệt.
+                          Chứng từ chi bắt buộc ký xác nhận nội bộ và nhập mã PIN 6 số trước khi gửi duyệt.
                         </p>
                       </div>
                       <Button
@@ -513,7 +518,7 @@ export default function ExpenseRequestModal({
                 <h3 className="font-bold text-xs uppercase tracking-wider text-[var(--foreground)]">Danh bạ NCC toàn công ty</h3>
                 <Badge tone="info">Kế toán xác nhận theo phiên bản</Badge>
               </div>
-              <p className="text-xs text-[var(--text-secondary)]">Tạo và cập nhật NCC tại danh bạ dùng chung; hồ sơ cũ phía dưới chỉ để tra cứu. File ngân hàng không bắt buộc; API ngân hàng đang để pending.</p>
+              <p className="text-xs text-[var(--text-secondary)]">Tạo và cập nhật NCC tại danh bạ dùng chung; hồ sơ cũ phía dưới chỉ để tra cứu. File ngân hàng không bắt buộc; Kế toán xác minh tài khoản thủ công. File xác nhận ngân hàng không bắt buộc.</p>
               <Link href="/suppliers" className="tf-button-primary tf-button-size-md">Mở danh bạ NCC</Link>
             </div>
 
@@ -567,7 +572,7 @@ export default function ExpenseRequestModal({
             setSignaturePin(pin ?? "");
             setSignPadOpen(false);
           }}
-          title={`Ký số người đề nghị — ${
+          title={`Ký xác nhận nội bộ người đề nghị — ${
             kind === "ADVANCE"
               ? "Giấy đề nghị tạm ứng"
               : kind === "VENDOR_PAYMENT"

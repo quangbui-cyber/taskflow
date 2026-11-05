@@ -55,6 +55,9 @@ export async function vendorPaymentAction(_previous: VendorPaymentActionState, f
     const files = (await Promise.all([readVendorInvoiceUpload(form.get("invoiceXml")), readVendorInvoiceUpload(form.get("invoicePdf"))])).filter((file): file is NonNullable<typeof file> => !!file);
     const result = await createVendorPaymentDossier(actor, {
       projectId,
+      expectedVersion: Number(form.get("version")),
+      supplierVersionId: supplierText(form, "supplierVersionId"),
+      bankVersionId: supplierText(form, "bankVersionId"),
       title: supplierText(form, "title"),
       recipientKey: supplierText(form, "recipientKey"),
       invoice: { invoiceNumber: supplierText(form, "invoiceNumber"), symbol: supplierText(form, "symbol"), issuedAt: supplierText(form, "issuedAt"), sellerTaxCode: supplierText(form, "sellerTaxCode"), netAmount: supplierText(form, "netAmount"), vatAmount: supplierText(form, "vatAmount"), grossAmount: supplierText(form, "grossAmount") },

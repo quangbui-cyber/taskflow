@@ -73,6 +73,8 @@ export function PaymentRequestEditor({ finance, onCreated, draft, initialSchedul
     revisionId: line.revisionId ?? revision?.id ?? "",
     lineId: line.lineId,
     recipientKey: line.recipientKey,
+    supplierVersionId: draft?.supplierSnapshots.find(snapshot => snapshot.recipientKey === line.recipientKey)?.frozenSupplierVersionId ?? finance.suppliers.find(supplier => supplier.accounts.some(account => account.recipientKey === line.recipientKey))?.version.id,
+    bankVersionId: draft?.supplierSnapshots.find(snapshot => snapshot.recipientKey === line.recipientKey)?.frozenBankVersionId ?? finance.suppliers.flatMap(supplier => supplier.accounts).find(account => account.recipientKey === line.recipientKey)?.bankVersionId,
     evidenceIds: line.evidenceIds ?? [],
   }));
   const { signatureData, signaturePin, invalidated, sign, clear } = useBoundSignature(JSON.stringify({ title, milestone, explanation, expectedSettlementDate, submittedLines, suppliers: finance.suppliers.map(supplier => [supplier.version.id, supplier.accounts.map(account => account.bankVersionId)]) }));
@@ -97,13 +99,14 @@ export function PaymentRequestEditor({ finance, onCreated, draft, initialSchedul
     setLines(current => current.filter(item => item.stableKey !== stableKey));
   };
 
+  if (draft?.supplierSnapshots.some(snapshot => snapshot.currentSupplierVersionId !== snapshot.frozenSupplierVersionId || snapshot.currentBankVersionId !== snapshot.frozenBankVersionId)) return <Alert tone="warning" title="NCC hoặc tài khoản của hồ sơ nguồn đã đổi phiên bản">Cần đối soát thông tin trước khi trình lại; hệ thống không tự thay nguồn người nhận.</Alert>;
   if (!draft && entryMode === "VENDOR_PAYMENT") return <VendorInvoiceEditor finance={finance} onCreated={onCreated} onBack={() => setEntryMode("ADVANCE")} />;
   if (!revision || !revision.effective || (draft && draft.lines.some(line => line.icRevisionId !== revision.id))) return <Alert tone="warning" title="Chưa có IC hiệu lực">IC nguồn của hồ sơ không còn phù hợp để gửi. Đối chiếu và chọn lại nguồn rõ ràng trước khi lập hồ sơ; hệ thống không tự đổi sang IC mới.</Alert>;
   return <Panel className="space-y-5">
-    {!draft && showEntryChoice && <div className="flex flex-wrap gap-2" aria-label="Chọn loại hồ sơ chi"><Button size="sm" variant="primary">ĐNTU trước AC</Button><Button size="sm" variant="secondary" onClick={() => { if (confirmDiscardChanges()) setEntryMode("VENDOR_PAYMENT"); }}>ĐNTT sau AC</Button></div>}
+    {!draft && showEntryChoice && <div className="flex flex-wrap gap-2" aria-label="Chọn loại hồ sơ chi"><Button size="sm" variant="primary">ĐNTU trước AC</Button><Button size="sm" variant="secondary" onClick={async () => { if ((await confirmDiscardChanges())) setEntryMode("VENDOR_PAYMENT"); }}>ĐNTT sau AC</Button></div>}
     <div>
       <h3 className="font-bold text-base text-[var(--foreground)]">{draft ? "Sửa và gửi lại ĐNTU" : "Đề nghị tạm ứng đa khoản"}</h3>
-      <p className="tf-ui-help">Một hồ sơ có thể gồm nhiều NCC/nhân viên. Từng khoản giữ nguồn IC riêng; tổng hiển thị chỉ là xem trước và được server tính lại. Bản đã gửi trước đó không bị sửa.</p>
+      <p className="tf-ui-help">Một hồ sơ có thể gồm nhiều NCC/nhân viên. Từng khoản giữ nguồn IC riêng; tổng hiển thị chỉ là xem trước và được máy chủ tính lại. Bản đã gửi trước đó không bị sửa.</p>
     </div>
     <ActionForm confirmationPreview={finance.paymentSubmissionPreview} finance={finance} command={draft ? "RESUBMIT_PAYMENT_DOSSIER" : "CREATE_PAYMENT_DOSSIER"} requestId={draft?.requestId} label={draft ? "Gửi lại toàn bộ ĐNTU" : "Gửi duyệt ĐNTU đa khoản"} showSubmit={false} onSensitiveReset={clear} onSuccess={onCreated}>
       <input type="hidden" name="kind" value="ADVANCE" />
@@ -116,7 +119,7 @@ export function PaymentRequestEditor({ finance, onCreated, draft, initialSchedul
         <Input name="title" label="Tên hồ sơ" value={title} onChange={event => setTitle(event.target.value)} required placeholder="Ví dụ: Tạm ứng chuẩn bị sự kiện" />
         <Input name="milestone" label="Mốc hồ sơ chung" value={milestone} onChange={event => setMilestone(event.target.value)} required placeholder="Ví dụ: Đợt chuẩn bị và đặt cọc" />
       </div>
-      <Textarea name="explanation" label="Giải trình chung" value={explanation} onChange={event => setExplanation(event.target.value)} hint="Bắt buộc khi tổng một nguồn vượt số tham chiếu IC; không tự tạo revision IC." />
+      <Textarea name="explanation" label="Giải trình chung" value={explanation} onChange={event => setExplanation(event.target.value)} hint="Bắt buộc khi tổng một nguồn vượt số tham chiếu IC; không tự tạo phiên bản IC." />
       <Input name="expectedSettlementDate" type="date" label="Hạn hoàn ứng dự kiến" value={expectedSettlementDate} onChange={event => setExpectedSettlementDate(event.target.value)} required hint="Quá hạn sẽ hiển thị cảnh báo vàng; không tự động chặn hồ sơ tạm ứng mới có giải trình." />
       <div className="tf-payment-line-editor space-y-3">
         <div className="tf-payment-line-table" aria-label="Bảng nhập các khoản đề nghị trên desktop">
@@ -165,7 +168,7 @@ export function PaymentRequestEditor({ finance, onCreated, draft, initialSchedul
         </div>
         <div className="flex flex-wrap gap-2">
           <Button variant="secondary" size="sm" onClick={() => setLines(current => [...current, newLine()])}><Plus size={15} className="mr-1" aria-hidden="true" />Thêm khoản</Button>
-          <Button variant="secondary" size="sm" onClick={() => setPreviewOpen(true)}>Xem trước snapshot gửi duyệt</Button>
+          <Button variant="secondary" size="sm" onClick={() => setPreviewOpen(true)}>Xem trước hồ sơ gửi duyệt</Button>
         </div>
 
         {/* Khối Ký xác nhận nội bộ hồ sơ */}
@@ -207,7 +210,7 @@ export function PaymentRequestEditor({ finance, onCreated, draft, initialSchedul
                 type="button"
                 onClick={() => {
                   if (!title.trim() || !milestone.trim() || !lines.length || !lines[0].description) {
-                    setValidationError("Vui lòng nhập Tên hồ sơ, Mốc chung và ít nhất 1 khoản chi trước khi ký số.");
+                    setValidationError("Vui lòng nhập Tên hồ sơ, Mốc chung và ít nhất 1 khoản chi trước khi ký xác nhận nội bộ.");
                     return;
                   }
                   setValidationError(null);
@@ -244,7 +247,7 @@ export function PaymentRequestEditor({ finance, onCreated, draft, initialSchedul
       </div>
     </ActionForm>
     <ConfirmDialog open={removeKey !== null} onClose={() => setRemoveKey(null)} title="Xóa khoản đang nhập" confirmLabel="Xóa khoản" danger consequences={["Khoản này sẽ được bỏ khỏi nội dung đang nhập; hồ sơ đã lưu chưa thay đổi."]} onConfirm={() => { setLines(current => current.filter(line => line.stableKey !== removeKey)); setRemoveKey(null); }} />
-    <Dialog open={previewOpen} onClose={() => setPreviewOpen(false)} title="Xem trước hồ sơ gửi duyệt" description="Đây là projection từ dữ liệu đang nhập; server sẽ chuẩn hóa và tính lại trước khi lưu snapshot bất biến.">
+    <Dialog open={previewOpen} onClose={() => setPreviewOpen(false)} title="Xem trước hồ sơ gửi duyệt" description="Đây là bản xem trước. Hệ thống sẽ kiểm tra và tính lại số tiền khi bạn gửi hồ sơ.">
       <PaymentRequestPreview title={title} milestone={milestone} explanation={explanation} revisionLabel={`IC-R${revision.number}`} lines={previewLines} />
     </Dialog>
     <SignaturePad
@@ -254,7 +257,7 @@ export function PaymentRequestEditor({ finance, onCreated, draft, initialSchedul
         sign(dataUrl, pin ?? "");
         setSignPadOpen(false);
       }}
-      title="Ký số người đề nghị — Đề nghị tạm ứng đa khoản"
+      title="Ký xác nhận nội bộ người đề nghị — Đề nghị tạm ứng đa khoản"
     />
   </Panel>;
 }

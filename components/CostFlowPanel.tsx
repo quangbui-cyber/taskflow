@@ -30,6 +30,7 @@ import type { ApprovalStep } from "@/lib/workflow/approval";
 import { FilePlus2, Plus, Settings2 } from "lucide-react";
 
 export type Request = {
+  cashConfirmationPreview?: import("@/lib/costflow/nextStepProjection").NextStepPreview;
   decisionPreviews?: Partial<Record<import("@/lib/workflow/approval").Decision, import("@/lib/costflow/nextStepProjection").NextStepPreview>>;
   id: string;
   module: string;
@@ -51,6 +52,7 @@ export type Request = {
 };
 
 export type Finance = {
+  operationPreviews?: Record<string, import("@/lib/costflow/nextStepProjection").NextStepPreview>;
   paymentSubmissionPreview?: import("@/lib/costflow/nextStepProjection").NextStepPreview;
   icSubmissionSetup?: { managerReady: boolean; accountantReady: boolean; ceoReady: boolean };
   icEntryAction?: import("@/lib/costflow/icEntryAction").IcEntryAction;
@@ -249,9 +251,9 @@ export default function CostFlowPanel({ finance, user, projectHeading }: { finan
     action: { label: "Đối chiếu AC và IC", href: `/projects/${finance.project.id}/costflow?tab=expense` },
   });
 
-  const setTab = (next: string) => {
+  const setTab = async (next: string) => {
     const resolved = resolveCostFlowTab(next);
-    if (!resolved || (resolved !== activeTab && !confirmDiscardChanges())) return false;
+    if (!resolved || (resolved !== activeTab && !(await confirmDiscardChanges()))) return false;
     const url = new URL(window.location.href);
     url.searchParams.set("tab", resolved);
     const clearedRequestAnchor = resolved !== "approvals" && url.hash.startsWith("#request-");
@@ -261,8 +263,8 @@ export default function CostFlowPanel({ finance, user, projectHeading }: { finan
     return true;
   };
 
-  const openApproval = (requestId: string) => {
-    if (!confirmDiscardChanges()) return;
+  const openApproval = async (requestId: string) => {
+    if (!(await confirmDiscardChanges())) return;
     const url = new URL(window.location.href);
     url.searchParams.set("tab", "approvals");
     url.hash = `request-${requestId}`;
@@ -270,8 +272,8 @@ export default function CostFlowPanel({ finance, user, projectHeading }: { finan
     window.dispatchEvent(new HashChangeEvent("hashchange"));
   };
 
-  const openAdvance = (params: { kind: "ADVANCE" | "VENDOR_PAYMENT"; recipientKey: string; amount: string; title: string; scheduleMilestoneId?: string }) => {
-    if (!confirmDiscardChanges()) return;
+  const openAdvance = async (params: { kind: "ADVANCE" | "VENDOR_PAYMENT"; recipientKey: string; amount: string; title: string; scheduleMilestoneId?: string }) => {
+    if (!(await confirmDiscardChanges())) return;
     const url = new URL(window.location.href);
     url.searchParams.set("tab", "approvals");
     url.hash = "";
@@ -308,8 +310,8 @@ export default function CostFlowPanel({ finance, user, projectHeading }: { finan
         )}
         {activeTab === "ic" && finance.icEntryAction?.primary && <Link className="tf-button-primary tf-button-size-sm" href={finance.icEntryAction.primary.href}>{finance.icEntryAction.primary.label}</Link>}
         {activeTab === "approvals" && canCreate && !finance.data.closed && (
-          <Button size="sm" onClick={() => {
-            if (!confirmDiscardChanges()) return;
+          <Button size="sm" onClick={async () => {
+            if (!(await confirmDiscardChanges())) return;
             setTab("approvals");
             setCreateIntent({});
           }}><FilePlus2 size={15} aria-hidden="true" />Lập hồ sơ chi</Button>

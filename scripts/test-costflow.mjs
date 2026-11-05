@@ -49,6 +49,8 @@ const phase12Suites = [
   "tests/costflow-phase12-release-gate.test.mjs",
 ];
 const unitSuites = [
+  "tests/payment-resubmission.test.ts",
+  "tests/retained-payment.test.ts",
   "tests/ac-mobile-list.test.ts",
   "tests/payment-entry.test.ts",
   "tests/next-step-projection.test.ts",

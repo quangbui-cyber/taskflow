@@ -664,7 +664,7 @@ export default function PairedQuotationIcEditor({
       )}
       {locked && !heldByOther && (
         <Alert title="IC đã gửi · chỉ đọc phần vốn">
-          Bạn vẫn có thể sửa báo giá. Rút hồ sơ tại tab Trình duyệt hoặc lập revision để sửa IC.
+          Bạn vẫn có thể sửa báo giá. Rút hồ sơ tại tab Trình duyệt hoặc lập phiên bản điều chỉnh để sửa IC.
         </Alert>
       )}
       {hasLegacyDeepRows && (
@@ -676,7 +676,7 @@ export default function PairedQuotationIcEditor({
       {locked && !heldByOther && revision && (
         <details className="tf-paired-revision">
           <summary>Điều chỉnh IC đã gửi</summary>
-          <ActionForm finance={{ ...finance, version }} command="COPY_IC" label="Tạo revision IC điều chỉnh" onSuccess={onClose}>
+          <ActionForm finance={{ ...finance, version }} command="COPY_IC" label="Tạo phiên bản IC điều chỉnh" onSuccess={onClose}>
             <input type="hidden" name="sourceRevisionId" value={revision.id} />
             {draftId && <input type="hidden" name="pairedDraftId" value={draftId} />}
             <input type="hidden" name="title" value={"IC — " + title} />
@@ -690,7 +690,7 @@ export default function PairedQuotationIcEditor({
           <summary>Cấu trúc dòng IC</summary>
           {dirty ? (
             <Alert tone="warning" title="Lưu thay đổi trước khi tách hoặc gộp dòng">
-              Tách/gộp cập nhật revision trực tiếp trên máy chủ. Lưu Worksheet trước để không ghi đè dữ liệu đang chỉnh.
+              Tách/gộp cập nhật phiên bản trực tiếp trên máy chủ. Lưu Worksheet trước để không ghi đè dữ liệu đang chỉnh.
             </Alert>
           ) : (
             <IcLineTransform finance={{ ...finance, version }} revision={revision} />

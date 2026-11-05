@@ -10,9 +10,10 @@ import { Alert } from "@/components/ui/Presentation";
 import { clearSensitiveValues, isSensitiveField, submissionOutcome } from "@/lib/ui/formValues";
 import { useDirtyGuard } from "@/lib/ui/useDirtyGuard";
 
-export default function CostFlowActionForm({ finance, command, requestId, request, children, label = "Lưu", danger = false, onSuccess, onSensitiveReset, showSubmit = true, onSubmit, className, requiredSaveScopes, confirmationPreview, serverAction = costFlowAction }: {
-  finance: { project: { id: string }; version: number }; command: string; requestId?: string; request?: { module: string; currentAttemptId: string | null; currentStep: number; approvalEvents?: { action: string; attemptId: string | null; submittedVersion: number | null }[] }; children?: ReactNode; label?: string; danger?: boolean; onSuccess?: (result: CostFlowActionState) => void; onSensitiveReset?: () => void; showSubmit?: boolean; onSubmit?: (event: FormEvent<HTMLFormElement>) => void; className?: string; requiredSaveScopes?: string[]; confirmationPreview?: NextStepPreview; serverAction?: (previous: CostFlowActionState, form: FormData) => Promise<CostFlowActionState>;
+export default function CostFlowActionForm({ finance, command, requestId, request, children, label = "Lưu", danger = false, onSuccess, onSensitiveReset, showSubmit = true, onSubmit, className, requiredSaveScopes, confirmationPreview: providedPreview, serverAction = costFlowAction }: {
+  finance: { project: { id: string }; version: number; operationPreviews?: Record<string, NextStepPreview> }; command: string; requestId?: string; request?: { module: string; currentAttemptId: string | null; currentStep: number; approvalEvents?: { action: string; attemptId: string | null; submittedVersion: number | null }[] }; children?: ReactNode; label?: string; danger?: boolean; onSuccess?: (result: CostFlowActionState) => void; onSensitiveReset?: () => void; showSubmit?: boolean; onSubmit?: (event: FormEvent<HTMLFormElement>) => void; className?: string; requiredSaveScopes?: string[]; confirmationPreview?: NextStepPreview; serverAction?: (previous: CostFlowActionState, form: FormData) => Promise<CostFlowActionState>;
 }) {
+  const confirmationPreview = providedPreview ?? finance.operationPreviews?.[command];
   const router = useRouter();
   const formRef = useRef<HTMLFormElement>(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
@@ -42,6 +43,11 @@ export default function CostFlowActionForm({ finance, command, requestId, reques
       return;
     }
     confirmed.current = false;
+  }} onChangeCapture={event => {
+    const field = event.target;
+    if (!onSensitiveReset || !(field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement || field instanceof HTMLSelectElement) || isSensitiveField(field.name)) return;
+    const form = formRef.current;
+    if (form && [...new FormData(form)].some(([name, value]) => name === "signatureData" && typeof value === "string" && !!value)) { clearSensitiveValues(form); onSensitiveReset(); }
   }} onReset={event => {
     const outcome = expectedReset.current;
     expectedReset.current = null;

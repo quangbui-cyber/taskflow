@@ -148,12 +148,12 @@ export function customerAcceptancePdf(projection: CustomerAcceptanceProjection) 
       const y = 468 - itemIndex * 76;
       draw(`${row[0]}. ${row[1]}`, 42, y, 11);
       draw(`ĐVT: ${row[2]}     Hợp đồng: ${row[3]} × ${row[4]} ngày     Thực tế: ${row[5]} × ${row[6]} ngày`, 42, y - 19, 9);
-      draw(`Chênh lệch: ${row[7]} SL, ${row[8]} ngày     Đơn giá bán: ${row[9]}     NET: ${row[10]}     VAT: ${row[11]}     GROSS: ${row[12]}`, 42, y - 37, 9);
+      draw(`Chênh lệch: ${row[7]} SL, ${row[8]} ngày     Đơn giá bán: ${row[9]}     NET: ${row[10]}     VAT: ${row[11]}     GỒM VAT: ${row[12]}`, 42, y - 37, 9);
       rule(y - 50);
     }
     if (pageIndex === pages.length - 1) {
       const total = artifactRows.at(-2) ?? [];
-      draw(`TỔNG CỘNG     NET: ${total[10]}     VAT: ${total[11]}     GROSS: ${total[12]}`, 42, 75, 11);
+      draw(`TỔNG CỘNG     TRƯỚC VAT: ${total[10]}     VAT: ${total[11]}     GROSS: ${total[12]}`, 42, 75, 11);
       const signatures = artifactRows.at(-1) ?? [];
       draw(`${signatures[0]}                                      ${signatures[7]}`, 42, 48, 9);
     }

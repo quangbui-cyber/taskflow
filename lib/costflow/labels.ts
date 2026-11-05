@@ -77,13 +77,36 @@ export const ACTION_LABELS: Record<string, string> = {
 
 export const ROLE_LABELS = COSTFLOW_ROLE_LABELS;
 
+export const CORRECTION_CAPABILITY_LABELS: Record<string, string> = {
+  ADD_NEW_AC: "Thêm AC mới", CORRECT_RECIPIENT: "Sửa người nhận", CORRECT_AMOUNT: "Sửa số tiền",
+  REPLACE_EVIDENCE: "Thay chứng từ ở phiên bản mới", RECOVER_CASH: "Thu hồi tiền đã chi",
+};
+export const CORRECTION_STATE_LABELS: Record<string, string> = {
+  ...STATE_LABELS, REQUESTED: "Chờ Quản lý xét", PENDING: "Chờ xử lý", NOT_CREATED: "Chưa lập",
+  VERSION_CREATED: "Đã lập phiên bản sửa", RECOVERY_PENDING: "Chờ thu hồi tiền",
+  APPROVAL_PENDING: "Chờ duyệt bản sửa", PAYMENT_PENDING: "Chờ chi lại", SIGNING_PENDING: "Chờ ký xác nhận",
+  COMPLETED: "Đã hoàn tất", OPEN: "Đang xử lý", CHO_KY: "Chờ ký xác nhận",
+  DIGITAL_CONFIRMED: "Đã ký xác nhận nội bộ", PHYSICAL_CONFIRMED: "Đã xác nhận bản ký giấy", UNSIGNED: "Chưa ký",
+  RECOVERY_IN: "Chờ thu hồi tiền", BLOCKED_RECOVERY: "Chờ thu hồi trước khi chi lại", COMPLETE: "Đã hoàn tất", AVAILABLE: "Có thể xử lý", BLOCKED: "Chưa đủ điều kiện", PAID: "Đã chi đủ", READY: "Sẵn sàng xử lý",
+};
+export const AC_EVIDENCE_LABELS: Record<string, string> = {
+  VENDOR_CONTRACT_PO: "Hợp đồng / PO nhà cung cấp", ACCEPTANCE_HANDOVER: "Biên bản nghiệm thu / bàn giao",
+  VAT_INVOICE: "Hóa đơn VAT", PAYMENT_PROOF: "Chứng từ thanh toán", FIELD_PHOTO_REPORT: "Ảnh hiện trường / báo cáo",
+};
+export const AC_AUDIT_LABELS: Record<string, string> = {
+  UNBUDGETED: "Ngoài IC", OVER_IC: "Vượt IC", MISSING_EVIDENCE: "Thiếu chứng từ", UNAPPROVED: "Chưa duyệt",
+  LOCKED: "Đã khóa sử dụng", UNMATCHED_PAYMENT: "Chưa khớp tiền", OVERDUE_MILESTONE: "Quá hạn thanh toán",
+};
+
 export function recipientDisplayName(
   key: string,
   usersMap: Map<string, string>,
-  beneficiaries: { id: string; name: string }[]
+  beneficiaries: { id: string; name: string }[],
+  suppliers: { id: string; version: { legalName: string } }[] = []
 ): string {
   if (key.startsWith("USER:")) {
     return usersMap.get(key.slice(5)) ?? "Nhân viên";
   }
+  if (key.startsWith("SUPPLIER:")) return suppliers.find(supplier => supplier.id === key.split(":")[1])?.version.legalName ?? "NCC";
   return beneficiaries.find(b => b.id === key.slice(7))?.name ?? "NCC";
 }

@@ -314,7 +314,7 @@ export function ProfileSignatureForm({
         <div>
           <h2 className="font-semibold text-zinc-900 flex items-center gap-2">
             <Sparkles size={16} className="text-brand-600" aria-hidden="true" />
-            Bảo mật chữ ký số & Mã PIN
+            Chữ ký xác nhận nội bộ & PIN
           </h2>
           <p className="mt-0.5 text-xs text-zinc-500">
             Quản lý chữ ký mẫu và mã PIN xác thực 6 số khi nộp đơn hoặc phê duyệt chứng từ.
@@ -324,7 +324,7 @@ export function ProfileSignatureForm({
         {/* Tab Switcher */}
         <div
           role="tablist"
-          aria-label="Cài đặt ký số"
+          aria-label="Cài đặt ký xác nhận nội bộ"
           className="flex gap-1 rounded-lg bg-zinc-100 p-1 text-xs font-medium"
         >
           <button
@@ -570,8 +570,8 @@ export function ProfileSignatureForm({
                 </Badge>
               </div>
               <p className="text-xs text-zinc-600 leading-relaxed">
-                Mã PIN bảo mật 6 số được yêu cầu mỗi khi bạn ký số hoặc duyệt hồ sơ trên hệ thống.
-                Mã này được mã hóa bảo mật một chiều bằng thuật toán bcrypt.
+                Mã PIN bảo mật 6 số được yêu cầu mỗi khi bạn ký xác nhận nội bộ hoặc duyệt hồ sơ trên hệ thống.
+                PIN dùng để xác nhận mỗi lần ký nội bộ. Không chia sẻ PIN với người khác.
               </p>
             </div>
 
@@ -601,7 +601,7 @@ export function ProfileSignatureForm({
                     required
                   />
                   <p className="tf-ui-help">
-                    Xác thực mật khẩu nhằm chống hành vi chiếm dụng phiên đổi mã PIN trái phép.
+                    Nhập mật khẩu đăng nhập để xác nhận thay đổi PIN.
                   </p>
                 </div>
               )}

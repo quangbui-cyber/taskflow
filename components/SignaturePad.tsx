@@ -300,7 +300,7 @@ export function SignaturePad({
         {/* Segmented Control Tabs */}
         <div
           role="tablist"
-          aria-label="Hình thức ký số"
+          aria-label="Hình thức ký xác nhận nội bộ"
           className="grid grid-cols-3 gap-1 rounded-lg bg-zinc-100 p-1 text-sm font-medium"
         >
           <button
@@ -475,7 +475,7 @@ export function SignaturePad({
                   Bấm để chọn ảnh chữ ký trên giấy
                 </span>
                 <span className="mt-1 text-xs text-zinc-500">
-                  Ảnh nguồn được xử lý thành PNG trong suốt; server kiểm tra lại nội dung trước khi lưu
+                  Ảnh nguồn được xử lý thành PNG trong suốt; máy chủ kiểm tra lại nội dung trước khi lưu
                 </span>
                 <input
                   type="file"
@@ -527,7 +527,7 @@ export function SignaturePad({
                 className="text-xs font-semibold text-zinc-900 flex items-center gap-1.5"
               >
                 <KeyRound size={14} className="text-brand-600" aria-hidden="true" />
-                <span>Mã PIN bảo mật ký số (6 chữ số)</span>
+                <span>Mã PIN bảo mật ký xác nhận nội bộ (6 chữ số)</span>
                 <span className="text-rose-600">*</span>
               </label>
               <button
@@ -591,9 +591,7 @@ export function SignaturePad({
               className="mt-0.5 h-4 w-4 rounded border-amber-300 text-brand-600 focus:ring-brand-500"
             />
             <span className="leading-relaxed">
-              <strong>Cam kết trách nhiệm:</strong> Tôi xác nhận nội dung hồ sơ hợp lệ và đồng ý
-              phê duyệt / ký nhận tài liệu này theo thẩm quyền được giao. Chữ ký số sẽ được bảo vệ
-              bất biến bằng mã băm SHA-256.
+              <strong>Cam kết trách nhiệm:</strong> Tôi xác nhận nội dung hồ sơ và ký theo thẩm quyền được giao. Hệ thống lưu chữ ký xác nhận nội bộ theo đúng phiên bản hồ sơ.
             </span>
           </label>
         </div>

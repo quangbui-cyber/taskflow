@@ -18,8 +18,8 @@ export function DossierDecisionPanel({ finance, request, user, usersMap }: { fin
   const [approverSignedPin, setApproverSignedPin] = useState("");
   const [approverSignPadOpen, setApproverSignPadOpen] = useState(false);
   const current = request.steps[request.currentStep];
-  const isSignedKind = ["ADVANCE", "VENDOR_PAYMENT", "REIMBURSEMENT"].includes(request.kind);
   const isProjectSettlement = isProjectSettlementRequest(request.kind, request.payload);
+  const isSignedKind = !isProjectSettlement && ["ADVANCE", "VENDOR_PAYMENT", "REIMBURSEMENT"].includes(request.kind);
   const revision = request.kind === "IC" ? finance.data.revisions.find(item => item.requestId === request.id) : undefined;
   const ceoOptional = request.kind === "IC" && current?.role === "CEO";
   const samePerson = request.steps.filter(step => step.assigneeId === user.id).length > 1 || request.creatorId === user.id;
@@ -30,7 +30,7 @@ export function DossierDecisionPanel({ finance, request, user, usersMap }: { fin
         <div id={`request-decision-${request.id}`} className="p-4 rounded-xl border-2 border-[var(--info)] bg-[var(--info-soft)] space-y-4 scroll-mt-4">
           <div className="flex items-center gap-2 text-sm font-bold text-[var(--info)]">
             <UserCheck size={18} aria-hidden="true" />
-            <span>Đến lượt bạn đưa ra quyết định với vai trò: {ROLE_LABEL[current.role] ?? current.role}</span>
+            <span>Đến lượt bạn đưa ra quyết định với vai trò: {ROLE_LABEL[current.role] ?? "Người xử lý"}</span>
           </div>
 
           {samePerson && (
@@ -39,13 +39,14 @@ export function DossierDecisionPanel({ finance, request, user, usersMap }: { fin
             </Alert>
           )}
 
+          {!preview && <Alert tone="warning" title="Tải lại hồ sơ để kiểm tra bước xử lý hiện tại" />}
           <ActionForm
             finance={finance}
             command={isProjectSettlement ? "DECIDE_SETTLEMENT_DOSSIER" : "DECIDE"}
             onSensitiveReset={() => { setApproverSignedData(null); setApproverSignedPin(""); }}
             requestId={request.id}
             request={request}
-            showSubmit={!(isSignedKind && decision === "APPROVE" && !approverSignedData)}
+            showSubmit={!!preview && !(isSignedKind && decision === "APPROVE" && !approverSignedData)}
             label={preview?.label ?? "Ghi nhận quyết định"}
             confirmationPreview={preview}
             danger={decision === "REJECT"}
@@ -75,10 +76,11 @@ export function DossierDecisionPanel({ finance, request, user, usersMap }: { fin
 
             <Textarea
               name="reason"
+              required={!ceoOptional && decision !== "APPROVE"}
               label={ceoOptional ? "Ghi chú của CEO (không bắt buộc)" : "Ý kiến / Lý do"}
               hint={
                 ceoOptional
-                  ? "Có thể để trống; actor, thời điểm và kết quả vẫn được lưu."
+                  ? "Có thể để trống; người xử lý, thời điểm và kết quả vẫn được lưu."
                   : "Bắt buộc khi trả hoặc từ chối"
               }
             />
@@ -195,7 +197,7 @@ export function DossierDecisionPanel({ finance, request, user, usersMap }: { fin
             )}
 
             {/* Accountant Checklist */}
-            {current.role === "ACCOUNTANT" && (
+            {current.role === "ACCOUNTANT" && decision === "APPROVE" && (
               <label className="flex items-start gap-2 text-xs font-medium text-[var(--foreground)] p-2.5 rounded-lg border border-[var(--warning)] bg-[var(--warning-soft)]">
                 <input type="checkbox" name="reviewConfirmed" value="yes" required className="mt-0.5" />
                 <span>
@@ -207,7 +209,7 @@ export function DossierDecisionPanel({ finance, request, user, usersMap }: { fin
             {/* Manager Approval Notice */}
             {current.role === "MANAGER" && revision && (
               <Alert title="Hiệu lực ngay sau quyết định của Quản lý">
-                Duyệt sẽ thiết lập baseline ngân sách bằng IC-R{revision.number} và chuyển riêng sang bước Kế toán. Quyết định này không cấp quyền thanh toán tiền mặt.
+                Duyệt sẽ thiết lập ngân sách hiệu lực bằng IC-R{revision.number} và chuyển riêng sang bước Kế toán. Quyết định này không cấp quyền thanh toán tiền mặt.
               </Alert>
             )}
 
@@ -218,7 +220,7 @@ export function DossierDecisionPanel({ finance, request, user, usersMap }: { fin
                 title={decision === "RETURN" ? `Trả IC-R${revision?.number} để sửa?` : `Từ chối IC-R${revision?.number}?`}
               >
                 {decision === "RETURN"
-                  ? "Bản đã xét được giữ nguyên; hệ thống tạo một revision sửa liên kết và trình lại từ Quản lý. Ngân sách hiện hành không tự bị vô hiệu."
+                  ? "Bản đã xét được giữ nguyên; hệ thống tạo một phiên bản sửa liên kết và trình lại từ Quản lý. Ngân sách hiện hành không tự bị vô hiệu."
                   : "Kết quả trình duyệt được lưu; ngân sách đã có hiệu lực không tự bị vô hiệu. Quyết định này không cấp quyền thanh toán."}
               </Alert>
             )}

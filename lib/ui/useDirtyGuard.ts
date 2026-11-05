@@ -2,18 +2,19 @@
 
 import { useEffect, useRef, type RefObject } from "react";
 import { formFingerprint } from "./formValues";
+import { askToDiscardChanges } from "./discardPrompt";
 
 const guards = new Map<HTMLElement, () => boolean>();
 const acceptedNavigation = new WeakSet<Event>();
-const message = "Bạn có nội dung chưa lưu. Bỏ thay đổi và tiếp tục?";
+const acceptedAnchors = new WeakSet<HTMLAnchorElement>();
 
 export function hasDirtyForms(within?: HTMLElement | null) {
   return [...guards].some(([form, dirty]) => form.isConnected && (!within || within.contains(form)) && dirty());
 }
 
 /** Explicit adapter for tab, dialog and programmatic navigation owners. */
-export function confirmDiscardChanges(within?: HTMLElement | null) {
-  return !hasDirtyForms(within) || window.confirm(message);
+export async function confirmDiscardChanges(within?: HTMLElement | null) {
+  return !hasDirtyForms(within) || await askToDiscardChanges();
 }
 
 export function useDirtyGuard(formRef: RefObject<HTMLElement | null>, enabled = true, customDirty?: () => boolean) {
@@ -46,9 +47,14 @@ export function useDirtyGuard(formRef: RefObject<HTMLElement | null>, enabled = 
       const url = new URL(anchor.href, window.location.href);
       if (url.origin !== location.origin || url.pathname.startsWith("/api/")) return;
       if (url.href === window.location.href || (url.pathname === location.pathname && url.search === location.search && url.hash)) return;
+      if (acceptedAnchors.has(anchor)) { acceptedAnchors.delete(anchor); acceptedNavigation.add(event); }
       if (acceptedNavigation.has(event) || !dirty()) return;
-      if (!confirmDiscardChanges()) { event.preventDefault(); event.stopImmediatePropagation(); }
-      else acceptedNavigation.add(event);
+      event.preventDefault(); event.stopImmediatePropagation();
+      void confirmDiscardChanges().then(accepted => {
+        if (!accepted || !anchor.isConnected || anchor.href !== url.href) return;
+        acceptedAnchors.add(anchor);
+        try { anchor.click(); } finally { acceptedAnchors.delete(anchor); }
+      });
     };
     window.addEventListener("beforeunload", unload);
     document.addEventListener("click", link, true);

@@ -10,6 +10,8 @@ import { Button } from "./ui/Button";
 import { Dialog } from "./ui/Dialog";
 import { Alert } from "./ui/Presentation";
 
+const FIELD_LABELS: Record<string, string> = { name: "Tên hạng mục", description: "Nội dung", "sell.unit": "Đơn vị bán", "sell.quantity": "Số lượng bán", "sell.days": "Số ngày bán", "sell.unitPrice": "Đơn giá bán", "sell.basis": "Cơ sở VAT giá bán", "sell.vatPercent": "VAT giá bán (%)", "sell.notes": "Ghi chú khách hàng", "buy.unit": "Đơn vị mua", "buy.quantity": "Số lượng mua", "buy.days": "Số ngày mua", "buy.unitPrice": "Đơn giá mua", "buy.basis": "Cơ sở VAT giá mua", "buy.vatPercent": "VAT giá mua (%)", "buy.notes": "Ghi chú nội bộ", "buy.vendorId": "Nhà cung cấp" };
+
 type PreviewSession = {
   state: "ACTIONABLE" | "READ_ONLY_CONSUMED" | "NON_ACTIONABLE_EXPIRED" | "NON_ACTIONABLE_SUPERSEDED" | "NON_ACTIONABLE_CANCELLED";
   previewSessionId: string;
@@ -183,28 +185,28 @@ export default function ExcelRoundTripDialog({ projectId, draftId, dirty, onAppl
     <a className="tf-button-secondary tf-button-size-sm" aria-disabled={dirty || undefined} href={dirty ? undefined : `/api/projects/${projectId}/costflow/excel-intake/drafts/${draftId}`}>
       Xuất Excel
     </a>
-    <Button ref={triggerRef} size="sm" variant="secondary" disabled={dirty} onClick={() => setOpen(true)}>Re-import Excel</Button>
-    {dirty && <span className="tf-ui-help">Lưu Worksheet trước khi xuất hoặc re-import.</span>}
-    <Dialog open={open} onClose={close} title="Đối chiếu Excel round-trip" description="Máy chủ giữ authority; trình duyệt chỉ gửi lựa chọn xóa và mã phiên." className="tf-dialog-wide">
+    <Button ref={triggerRef} size="sm" variant="secondary" disabled={dirty} onClick={() => setOpen(true)}>Nhập lại Excel đã chỉnh sửa</Button>
+    {dirty && <span className="tf-ui-help">Lưu bảng làm việc trước khi xuất hoặc nhập lại Excel.</span>}
+    <Dialog open={open} onClose={close} title="Đối chiếu Excel đã chỉnh sửa" description="So sánh Excel với bản nháp, kiểm tra thay đổi rồi chọn phần muốn áp dụng." className="tf-dialog-wide">
       <div className="tf-round-trip">
-        <label className="tf-ui-label">Workbook đã chỉnh sửa<input type="file" accept=".xlsx" onChange={event => { proposeFile(event.target.files?.[0] ?? null); setError(""); }} /></label>
+        <label className="tf-ui-label">Tệp Excel đã chỉnh sửa<input type="file" accept=".xlsx" onChange={event => { proposeFile(event.target.files?.[0] ?? null); setError(""); }} /></label>
         <Button onClick={review} loading={pending}>Xem thay đổi</Button>
         <label className="tf-ui-label">Mã phiên xem trước<input className="tf-field" value={resumeSessionId} onChange={event => setResumeSessionId(event.target.value)} /></label>
         <Button variant="secondary" onClick={resume} disabled={!resumeSessionId.trim()} loading={pending}>Mở phiên</Button>
         {preview && <p className="tf-ui-help">Phiên {preview.previewSessionId} · hết hạn {new Date(preview.expiresAt).toLocaleString("vi-VN")}</p>}
         <p className="tf-ui-help" aria-live="polite">{authority.notice}</p>
         {error && <Alert tone="danger" title="Chưa thể áp dụng">{focusTarget ? <button type="button" className="tf-link" onClick={() => focusDiagnostic(focusTarget)}>{error}</button> : error}</Alert>}
-        {stale && <section id={roundTripAggregateTargetId("stale-draft")} tabIndex={-1}><Button variant="secondary" onClick={rebuild} loading={pending}>Tạo lại diff với bản mới nhất</Button></section>}
+        {stale && <section id={roundTripAggregateTargetId("stale-draft")} tabIndex={-1}><Button variant="secondary" onClick={rebuild} loading={pending}>So sánh lại với bản nháp mới nhất</Button></section>}
         {success && <Alert tone="success" title="Đã cập nhật">{success}</Alert>}
         {preview?.state === "READ_ONLY_CONSUMED" && <Alert tone="success" title="Bản xem lại chỉ đọc">Phiên đã được áp dụng và không thể chạy lại. {preview.source && <a href={preview.source.downloadUrl}>Tải nguồn {preview.source.filename}</a>}</Alert>}
-        {preview?.state.startsWith("NON_ACTIONABLE_") && <Alert tone="warning" title="Phiên không còn hiệu lực">Phiên đã hết hạn, bị thay thế hoặc bị hủy; payload xem trước đã được xóa.</Alert>}
-        {authority.staleProjection && !authority.currentProjection && <Alert tone="warning" title="Không còn áp dụng">Bản diff cũ chỉ còn để đối chiếu và không thể áp dụng.</Alert>}
+        {preview?.state.startsWith("NON_ACTIONABLE_") && <Alert tone="warning" title="Phiên không còn hiệu lực">Phiên đã hết hạn, bị thay thế hoặc bị hủy; Dữ liệu xem trước của phiên này đã được xóa. Tải lại file để so sánh.</Alert>}
+        {authority.staleProjection && !authority.currentProjection && <Alert tone="warning" title="Không còn áp dụng">Bản so sánh cũ chỉ còn để đối chiếu và không thể áp dụng.</Alert>}
         {diff && <div className={`tf-round-trip-groups ${authority.staleProjection && !authority.currentProjection ? "opacity-60" : ""}`} aria-readonly={!actionable}>
           {!!diff.decimalConflicts?.length && <section><h3>Xung đột số thập phân ({diff.decimalConflicts.length})</h3>{diff.decimalConflicts.map(conflict => <fieldset id={excelIntakeDiagnosticTargetId({ ...conflict, conflictId: conflict.conflictId })} tabIndex={-1} key={conflict.conflictId} disabled={!actionable}><legend>{conflict.field} · ô {conflict.source.cell}</legend><p>Hiển thị: {conflict.visible} · chính xác: {conflict.canonical}</p><label><input type="radio" name={conflict.conflictId} checked={decimalResolutions[conflict.conflictId] === "VISIBLE"} onChange={() => authorityDispatch({ type: "SET_DECIMAL_RESOLUTION", key: conflict.conflictId, value: "VISIBLE" })} /> Dùng giá trị hiển thị</label><label><input type="radio" name={conflict.conflictId} checked={decimalResolutions[conflict.conflictId] === "CANONICAL"} onChange={() => authorityDispatch({ type: "SET_DECIMAL_RESOLUTION", key: conflict.conflictId, value: "CANONICAL" })} /> Giữ giá trị chính xác</label></fieldset>)}</section>}
-          <section><h3>Dòng ổn định</h3>{diff.mergedRows.map(row => <article id={roundTripRowTargetId(row.itemId)} tabIndex={-1} key={row.itemId} className="excel-intake-row-card"><strong>{row.name || row.description || row.itemId}</strong></article>)}</section>
+          <section><h3>Hạng mục sau đối chiếu</h3>{diff.mergedRows.map(row => <article id={roundTripRowTargetId(row.itemId)} tabIndex={-1} key={row.itemId} className="excel-intake-row-card"><strong>{row.name || row.description || "Hạng mục chưa có tên"}</strong></article>)}</section>
           <section><h3>Thêm mới ({diff.adds.length})</h3>{diff.adds.map(row => <p key={row.previewKey}>{row.row.name || "Dòng mới"} · ô {row.source.cell}</p>)}</section>
-          <section><h3>Thay đổi ({diff.changes.length})</h3>{diff.changes.map((change, index) => <p id={roundTripRowTargetId(change.itemId, change.field, change.source.cell)} tabIndex={-1} key={`${change.itemId}-${change.field}-${index}`}><strong>{change.field}</strong>: {String(change.oldValue) || "—"} → {String(change.newValue) || "—"} · ô {change.source.cell}</p>)}</section>
-          <section><h3>Di chuyển ({diff.moves.length})</h3>{diff.moves.map(move => <p key={move.itemId}>{move.itemId}: {move.oldParentItemId || "Gốc"} → {move.newParentItemId || "Gốc"} · ô {move.source.cell}</p>)}</section>
+          <section><h3>Thay đổi ({diff.changes.length})</h3>{diff.changes.map((change, index) => <p id={roundTripRowTargetId(change.itemId, change.field, change.source.cell)} tabIndex={-1} key={`${change.itemId}-${change.field}-${index}`}><span>{diff.mergedRows.find(row => row.itemId === change.itemId)?.name ?? "Hạng mục nguồn"} · </span><strong>{FIELD_LABELS[change.field] ?? "Thông tin bổ sung"}</strong>: {String(change.oldValue) || "—"} → {String(change.newValue) || "—"} · ô {change.source.cell}</p>)}</section>
+          <section><h3>Di chuyển ({diff.moves.length})</h3>{diff.moves.map(move => <p key={move.itemId}>{diff.mergedRows.find(row => row.itemId === move.itemId)?.name ?? "Hạng mục"}: {diff.mergedRows.find(row => row.itemId === move.oldParentItemId)?.name ?? "Nhóm gốc"} → {diff.mergedRows.find(row => row.itemId === move.newParentItemId)?.name ?? "Nhóm gốc"} · ô {move.source.cell}</p>)}</section>
           <section id={roundTripAggregateTargetId("subtree-delete")} tabIndex={-1}><h3>Dòng có thể xóa ({diff.deletionCandidates.length})</h3><p className="tf-ui-help">Mặc định không xóa. Chỉ dòng được chọn dưới đây mới bị xóa.</p><Button size="sm" variant="secondary" disabled={!actionable || diff.deletionCandidates.length === 0} onClick={() => authorityDispatch({ type: "SET_DELETIONS", ids: diff.deletionCandidates.map(row => row.itemId) })}>Chọn tất cả</Button>{diff.deletionCandidates.map(row => <label key={row.itemId}><input type="checkbox" disabled={!actionable} checked={selectedDeletionIds.includes(row.itemId)} onChange={event => authorityDispatch({ type: "SET_DELETIONS", ids: event.target.checked ? [...selectedDeletionIds, row.itemId] : selectedDeletionIds.filter(id => id !== row.itemId) })} /> {row.name}</label>)}</section>
           {deletionNames.length > 0 && <Alert tone="warning" title="Xác nhận xóa">Sẽ xóa: {deletionNames.join(", ")}. Các dòng chưa chọn vẫn được giữ nguyên.</Alert>}
           <div id="excel-round-trip-summary" tabIndex={-1} className="tf-round-trip-summary">Tổng mới được máy chủ tính lại. Thêm {diff.adds.length}, sửa {diff.changes.length}, di chuyển {diff.moves.length}, xác nhận xóa {selectedDeletionIds.length}.</div>

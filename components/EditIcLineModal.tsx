@@ -335,9 +335,9 @@ export default function EditIcLineModal({
       <div className="tf-edit-ic-line-modal">
         {!isEditableDraft ? (
           <div className="space-y-4">
-            <Alert tone="warning" title="Baseline hiệu lực được bảo vệ">
+            <Alert tone="warning" title="IC đang có hiệu lực · Chỉ xem">
               Bản IC này đã được Quản lý phê duyệt làm ngân sách chính thức của dự án. Để thay đổi số
-              tiền hoặc hạng mục, vui lòng tạo một Revision điều chỉnh mới để giữ tính toàn vẹn kiểm toán.
+              tiền hoặc hạng mục, vui lòng tạo một Phiên bản điều chỉnh mới để giữ tính toàn vẹn kiểm toán.
             </Alert>
 
             <div className="p-4 rounded-xl border border-[var(--border)] bg-[var(--surface-soft)] space-y-3">
@@ -356,7 +356,7 @@ export default function EditIcLineModal({
                   <strong>{line?.unitPrice} ({line?.basis})</strong>
                 </div>
                 <div>
-                  <span className="text-[var(--text-secondary)]">Chi phí Gross:</span>{" "}
+                  <span className="text-[var(--text-secondary)]">Chi phí Gồm VAT:</span>{" "}
                   <strong className="text-[#587216]">
                     {line?.cost ? displayMoney(line.cost.gross) : "—"}
                   </strong>
@@ -370,7 +370,7 @@ export default function EditIcLineModal({
               </Button>
               <Link className="tf-button-primary text-sm flex items-center gap-1.5" href={worksheetHref}>
                 <Plus size={15} />
-                Tạo Revision điều chỉnh mới (Worksheet)
+                Lập điều chỉnh IC
               </Link>
             </div>
           </div>
@@ -548,8 +548,8 @@ export default function EditIcLineModal({
                           value={basis}
                           onChange={(e) => setBasis(e.target.value as "NET" | "GROSS")}
                         >
-                          <option value="NET">NET (Chưa VAT)</option>
-                          <option value="GROSS">GROSS (Đã gồm VAT)</option>
+                          <option value="NET">Trước VAT</option>
+                          <option value="GROSS">Gồm VAT</option>
                         </Select>
                       </div>
 
@@ -576,7 +576,7 @@ export default function EditIcLineModal({
 
                       <div className="flex flex-wrap items-center gap-3 tabular-nums">
                         <div>
-                          <span className="text-[var(--text-secondary)]">Net: </span>
+                          <span className="text-[var(--text-secondary)]">Trước VAT: </span>
                           <strong className="text-[var(--foreground)]">
                             {liveCost ? displayMoney(liveCost.net) : "—"}
                           </strong>
@@ -588,7 +588,7 @@ export default function EditIcLineModal({
                           </strong>
                         </div>
                         <div className="border-l border-[#587216]/30 pl-3">
-                          <span className="text-[var(--text-secondary)]">Gross: </span>
+                          <span className="text-[var(--text-secondary)]">Gồm VAT: </span>
                           <strong className="text-sm font-bold text-[#587216]">
                             {liveCost ? displayMoney(liveCost.gross) : "—"}
                           </strong>
@@ -674,11 +674,11 @@ export default function EditIcLineModal({
                       </span>
                       <span className="tf-ic-reference-summary">
                         <span>
-                          <small>Bán Net</small>
+                          <small>Doanh thu trước VAT</small>
                           <strong>{activeQuoteLine?.cost ? displayMoney(activeQuoteLine.cost.net) : "—"}</strong>
                         </span>
                         <span>
-                          <small>Margin</small>
+                          <small>Tỷ suất dự toán</small>
                           <strong className={liveMargin && !liveMargin.isPositive ? "is-negative" : ""}>
                             {liveMargin ? liveMargin.percentDisplay : "—"}
                           </strong>
@@ -711,7 +711,7 @@ export default function EditIcLineModal({
                             <div><dt>Số ngày bán</dt><dd>{activeQuoteLine.days || "1"}</dd></div>
                             <div><dt>Đơn giá bán ({activeQuoteLine.basis})</dt><dd>{displayMoney(activeQuoteLine.unitPrice)}</dd></div>
                             <div><dt>VAT bán</dt><dd>{activeQuoteLine.vatPercent}%</dd></div>
-                            <div><dt>Bán Gross</dt><dd>{activeQuoteLine.cost ? displayMoney(activeQuoteLine.cost.gross) : "—"}</dd></div>
+                            <div><dt>Doanh thu gồm VAT</dt><dd>{activeQuoteLine.cost ? displayMoney(activeQuoteLine.cost.gross) : "—"}</dd></div>
                             <div><dt>Lãi gộp</dt><dd>{liveMargin ? liveMargin.marginDisplay : "—"}</dd></div>
                           </dl>
                           <div className="tf-ic-reference-actions">
@@ -724,7 +724,7 @@ export default function EditIcLineModal({
                         </>
                       ) : (
                         <p className="tf-ui-help tf-ic-reference-empty">
-                          <Info size={15} /> Chọn một dòng Báo giá nếu cần theo dõi lãi gộp và margin.
+                          <Info size={15} /> Chọn một dòng Báo giá nếu cần theo dõi chênh lệch báo giá và IC.
                         </p>
                       )}
                       <p className="tf-ui-help">Dữ liệu Báo giá chỉ dùng để tham chiếu và không bị sửa tại đây.</p>

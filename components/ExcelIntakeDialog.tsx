@@ -68,7 +68,7 @@ export default function ExcelIntakeDialog({ projectId, files = [], draftId, disa
         method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
       });
       const result = await response.json() as CreateResult & { code?: string };
-      if (!response.ok) throw new Error(result.code === "NOT_FOUND" ? "Tệp nguồn chưa có snapshot được phép đọc." : "Chưa thể bắt đầu đọc dữ liệu.");
+      if (!response.ok) throw new Error(result.code === "NOT_FOUND" ? "Chưa đọc được phiên bản tệp này. Chọn lại tệp đã lưu hoặc tải tệp mới vào dự án." : "Chưa thể bắt đầu đọc dữ liệu.");
       if (result.disposition === "REUSE_AVAILABLE") { setReuseOffer(result); return; }
       setReuseOffer(null); setRerunReason(""); setOpen(false);
       await refreshRuns();
@@ -91,7 +91,7 @@ export default function ExcelIntakeDialog({ projectId, files = [], draftId, disa
       {sourceKind === "TEXT" ? <Textarea label="Nội dung nguồn" value={text} onChange={(event) => setText(event.target.value)}
         placeholder="Dán bảng, văn bản hoặc nhiều khối dữ liệu…" hint="Nội dung giống câu lệnh vẫn được xem là dữ liệu nguồn, không phải chỉ thị cho AI." /> :
         <Select label="Tệp Excel trong tài liệu Project" value={sourceRevisionId} onChange={(event) => setSourceRevisionId(event.target.value)}
-          hint="Tệp phải có snapshot bất biến trong Project; không cần chọn sheet, vùng, hàng tiêu đề hoặc cột.">
+          hint="Chọn tệp Excel đã lưu trong Tài liệu dự án. Hệ thống tự đọc dữ liệu để bạn kiểm tra.">
           <option value="">Chọn tệp .xlsx</option>
           {files.filter((file) => file.name.toLowerCase().endsWith(".xlsx")).map((file) => <option key={file.id} value={file.id}>{file.name}</option>)}
         </Select>}

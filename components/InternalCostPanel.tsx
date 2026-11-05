@@ -685,7 +685,7 @@ export default function InternalCostPanel({
                           : "text-amber-700 hover:text-amber-900"
                       }`}
                     >
-                      Margin mỏng / Lỗ ({filterCounts.lowMargin})
+                      Biên dự toán thấp / Âm ({filterCounts.lowMargin})
                     </button>
                   )}
                 </div>
@@ -718,10 +718,10 @@ export default function InternalCostPanel({
                     <th scope="col">Nội dung chi phí & Ghi chú</th>
                     <th scope="col" className="w-16">ĐVT</th>
                     <th scope="col" className="w-14 text-right">SL</th>
-                    <th scope="col" className="w-28 text-right">Chi phí Net</th>
-                    <th scope="col" className="w-28 text-right">Chi phí Gross</th>
-                    <th scope="col" className="w-36 text-right">Báo giá song song (Net)</th>
-                    <th scope="col" className="w-32 text-right">Lãi gộp & % Margin</th>
+                    <th scope="col" className="w-28 text-right">Chi phí trước VAT</th>
+                    <th scope="col" className="w-28 text-right">Chi phí gồm VAT</th>
+                    <th scope="col" className="w-36 text-right">Báo giá song song (Trước VAT)</th>
+                    <th scope="col" className="w-32 text-right">Chênh lệch báo giá − IC</th>
                     <th scope="col" className="w-40">Nhà Cung Cấp (NCC)</th>
                     <th scope="col" className="w-20 text-center">Minh chứng</th>
                     <th scope="col" className="w-16 text-center">Thao tác</th>
@@ -928,7 +928,7 @@ export default function InternalCostPanel({
                     {parallelTotals && (
                       <div className="flex flex-wrap items-center gap-6 pr-6 border-r border-[var(--border)]">
                         <div>
-                          <span className="text-xs text-blue-600 dark:text-blue-400 block font-medium">Doanh thu Báo giá (Net)</span>
+                          <span className="text-xs text-blue-600 dark:text-blue-400 block font-medium">Doanh thu báo giá (Trước VAT)</span>
                           <strong className="text-sm font-mono tabular-nums text-blue-700 dark:text-blue-300">
                             {displayMoney(parallelTotals.totalSellNet)}
                           </strong>
@@ -950,7 +950,7 @@ export default function InternalCostPanel({
                         </div>
 
                         <div>
-                          <span className="text-xs text-[var(--text-secondary)] block">Tỷ suất Margin</span>
+                          <span className="text-xs text-[var(--text-secondary)] block">Tỷ suất dự toán</span>
                           <strong
                             className={`text-sm font-mono tabular-nums ${
                               parallelTotals.margin && !parallelTotals.margin.isPositive
@@ -969,7 +969,7 @@ export default function InternalCostPanel({
                     {/* Cụm tổng chi phí IC */}
                     <div className="flex flex-wrap items-center gap-6 ml-auto">
                       <div className="text-right">
-                        <span className="text-xs text-[var(--text-secondary)] block">Tổng chi phí Net</span>
+                        <span className="text-xs text-[var(--text-secondary)] block">Tổng chi phí trước VAT</span>
                         <strong className="text-sm font-mono tabular-nums text-[var(--foreground)]">
                           {displayMoney(visibleTotals.net)}
                         </strong>
@@ -983,7 +983,7 @@ export default function InternalCostPanel({
                       </div>
 
                       <div className="text-right border-l border-[var(--border)] pl-6">
-                        <span className="text-xs text-[var(--text-secondary)] block">Tổng gồm VAT (Gross)</span>
+                        <span className="text-xs text-[var(--text-secondary)] block">Tổng gồm VAT</span>
                         <strong className="text-lg font-mono tabular-nums text-[#587216]">
                           {displayMoney(visibleTotals.gross)}
                         </strong>
@@ -1048,7 +1048,7 @@ export default function InternalCostPanel({
                               IC-R{rev.number}
                             </span>
                             {isEffective && (
-                              <Badge tone="success">Baseline</Badge>
+                              <Badge tone="success">IC có hiệu lực</Badge>
                             )}
                           </div>
                           <Badge
@@ -1123,7 +1123,7 @@ export default function InternalCostPanel({
                           className="tf-link text-xs inline-block"
                           onClick={() => setSelectedRevisionId(visibleStatus.baselineRevisionId!)}
                         >
-                          Mở baseline ngân sách IC-R{revisions.find(r => r.id === visibleStatus.baselineRevisionId)?.number}
+                          Mở IC có hiệu lực IC-R{revisions.find(r => r.id === visibleStatus.baselineRevisionId)?.number}
                         </button>
                       )}
                     </div>
@@ -1134,7 +1134,7 @@ export default function InternalCostPanel({
               {/* DIFF REVISION SO SÁNH */}
               <details className="rounded-xl border border-[var(--border)] p-4 bg-[var(--surface)]">
                 <summary className="font-semibold text-sm cursor-pointer text-[var(--foreground)]">
-                  So sánh thay đổi với các revision khác
+                  So sánh thay đổi với các phiên bản khác
                 </summary>
                 <div className="mt-3">
                   <IcRevisionDiff revision={visibleRevision} revisions={revisions} />
@@ -1156,7 +1156,7 @@ export default function InternalCostPanel({
                           </span>
                           <span>{snapshot.submittedAt ?? "Thời gian gửi trước đây"}</span>
                         </div>
-                        <Table caption="Nội dung IC snapshot đã gửi" hideCaption>
+                        <Table caption="Nội dung IC tại lần gửi" hideCaption>
                           <thead>
                             <tr>
                               <th scope="col">Nội dung</th>

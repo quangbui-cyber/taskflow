@@ -35,7 +35,9 @@ import { validateLiquidationAmounts } from "./customerAccounting";
 import { deriveFinancialSummary } from "./financialSummary";
 import { derivePersonalWork, pendingNormalizedCashRequestIds, personalWorkRequestScope } from "./personalWork";
 import { deriveIcEntryAction } from "./icEntryAction";
-import { dossierDecisionPreviews, paymentSubmissionPreview } from "./nextStepProjection";
+import { dossierDecisionPreviews, paymentSubmissionPreview, operationConfirmationPreviews, cashConfirmationPreview, settlementDecisionPreviews } from "./nextStepProjection";
+import { resubmitRetainedPayment } from "./retainedPayment";
+import { assertFreshSupplierVersions } from "./paymentResubmission";
 import { isProjectSettlementRequest } from "./projectSettlement";
 import { createCustomerAcceptanceSnapshot, parseCustomerAcceptanceProjection, type CustomerAcceptanceActualInput } from "./customerAcceptanceProjection";
 import { appendDigitalSigningEvent, finalizeDigitalApprovedSnapshot, requiresDigitalSignature, type DigitalSigningRole } from "@/lib/workflow/signing";
@@ -117,6 +119,19 @@ async function releaseVendorInvoiceApplications(tx: Prisma.TransactionClient, re
     where: { applications: { some: { requestId } } },
     data: { state: terminalState },
   });
+}
+
+async function paymentCorrectionDraft(tx: Prisma.TransactionClient, projectId: string, sourceId: string, creatorId: string, reason: string) {
+  const reviewed = await tx.workflowRequest.findFirst({ where: { id: sourceId, projectId, module: "COSTFLOW", creatorId, state: { in: ["RETURNED", "REJECTED"] } }, include: { paymentRecipients: true, paymentLines: { orderBy: { position: "asc" } } } });
+  const body = reviewed?.payload as Record<string, unknown> | undefined;
+  if (!reviewed || body?.normalizedPayment !== true || !["ADVANCE", "VENDOR_PAYMENT"].includes(reviewed.kind) || !reviewed.paymentLines.length) throw new Error("Không tìm thấy hồ sơ nguồn đủ điều kiện tạo bản sửa.");
+  const children = await tx.workflowRequest.findMany({ where: { projectId, parentId: reviewed.id, state: { notIn: ["WITHDRAWN", "CANCELLED"] } }, select: { id: true, state: true } });
+  if (children.length === 1 && children[0].state === "DRAFT") return children[0].id;
+  if (children.length) throw new Error("Hồ sơ đã có bản sửa. Mở bản mới nhất để tiếp tục.");
+  const correction = await tx.workflowRequest.create({ data: { projectId, module: "COSTFLOW", kind: reviewed.kind, title: `${reviewed.title} · bản sửa`, creatorId, cashAssigneeId: reviewed.cashAssigneeId, parentId: reviewed.id, state: "DRAFT", steps: json([]), payload: json({ ...body, resubmission: { sourceRequestId: reviewed.id, sourceAttemptId: reviewed.currentAttemptId ?? "", response: reason } }) } });
+  for (const row of reviewed.paymentRecipients) await tx.paymentRecipientSnapshot.create({ data: { projectId, requestId: correction.id, recipientKey: row.recipientKey, recipientType: row.recipientType, displayName: row.displayName, bankName: row.bankName, accountLast4: row.accountLast4, sourceVersion: row.sourceVersion, totalAmount: row.totalAmount } });
+  for (const row of reviewed.paymentLines) await tx.paymentRequestLine.create({ data: { projectId, requestId: correction.id, stableKey: row.stableKey, position: row.position, description: row.description, amount: row.amount, icRevisionId: row.icRevisionId, icLineId: row.icLineId, sourceSnapshot: json(row.sourceSnapshot), recipientKey: row.recipientKey, evidenceManifest: json(row.evidenceManifest) } });
+  return correction.id;
 }
 
 export async function assertCostFlowMutationAllowed(projectId: string, command: string) {
@@ -630,7 +645,7 @@ export async function loadFinance(projectId: string, actor: Actor) {
   const creator = users.find(person => person.id === actor.id);
   const activeIds = new Set(users.map(person => person.id));
   const icSubmissionSetup = fullAccess ? { managerReady: !!creator?.managerId && activeIds.has(creator.managerId), accountantReady: activeIds.has(savedData?.config.accountantId ?? ""), ceoReady: activeIds.has(savedData?.config.ceoId ?? "") } : undefined;
-  return { paymentSubmissionPreview: fullAccess ? paymentSubmissionPreview(workspace?.version ?? 0, users.find(person => person.id === users.find(person => person.id === actor.id)?.managerId)) : undefined, icSubmissionSetup, icEntryAction: deriveIcEntryAction({ projectId, data: savedData ?? emptyFinance(), actorId: actor.id, actorRole: activeActor.role, fullAccess, requests: visible, people: users }), project: { ...project, members: fullAccess ? project.members : [], client: fullAccess ? project.client : null }, clients, suppliers, fullAccess, canManageCustomerAccounting, canManageSettlementCash, settlementObligationProgress, version: workspace?.version ?? 0, data: fullAccess && savedData ? savedData : { ...emptyFinance(), closed: savedData?.closed ?? false }, requests: visible.map(({ signingLifecycle, ...request }) => ({ ...request, decisionPreviews: isProjectSettlementRequest(request.kind, request.payload as RequestPayload) || request.kind === "ACTUAL_COST_APPROVAL" ? {} : dossierDecisionPreviews({ ...request, steps: request.steps as ApprovalStep[] }, actor.id, users), signingMode: signingLifecycle?.mode ?? null, signingEvidenceState: signingLifecycle?.evidenceState ?? null })), cash, users, files, evidence, supplements, history, paymentDossiers, paymentLedger, actualCosts, customerAccounting, financialSummary: fullAccess ? financialSummary : undefined, customerAcceptanceSnapshots, exportSources, settlementDossier, settlementCorrection, financialCloseRequests, personalWork };
+  return { operationPreviews: fullAccess ? operationConfirmationPreviews(workspace?.version ?? 0, users.find(person => person.id === savedData?.config.managerId)) : undefined, paymentSubmissionPreview: fullAccess ? paymentSubmissionPreview(workspace?.version ?? 0, users.find(person => person.id === users.find(person => person.id === actor.id)?.managerId)) : undefined, icSubmissionSetup, icEntryAction: deriveIcEntryAction({ projectId, data: savedData ?? emptyFinance(), actorId: actor.id, actorRole: activeActor.role, fullAccess, requests: visible, people: users }), project: { ...project, members: fullAccess ? project.members : [], client: fullAccess ? project.client : null }, clients, suppliers, fullAccess, canManageCustomerAccounting, canManageSettlementCash, settlementObligationProgress, version: workspace?.version ?? 0, data: fullAccess && savedData ? savedData : { ...emptyFinance(), closed: savedData?.closed ?? false }, requests: visible.map(({ signingLifecycle, ...request }) => ({ ...request, cashConfirmationPreview: cashConfirmationPreview({ ...request, steps: request.steps as ApprovalStep[], signingEvidenceState: signingLifecycle?.evidenceState, refund: (request.payload as RequestPayload).refund }, actor.id), decisionPreviews: isProjectSettlementRequest(request.kind, request.payload as RequestPayload) ? settlementDecisionPreviews({ ...request, steps: request.steps as ApprovalStep[] }, actor.id, users) : request.kind === "ACTUAL_COST_APPROVAL" ? {} : dossierDecisionPreviews({ ...request, steps: request.steps as ApprovalStep[] }, actor.id, users), signingMode: signingLifecycle?.mode ?? null, signingEvidenceState: signingLifecycle?.evidenceState ?? null })), cash, users, files, evidence, supplements, history, paymentDossiers, paymentLedger, actualCosts, customerAccounting, financialSummary: fullAccess ? financialSummary : undefined, customerAcceptanceSnapshots, exportSources, settlementDossier, settlementCorrection, financialCloseRequests, personalWork };
 }
 
 function correctionScopesForRead(value: Prisma.JsonValue) {
@@ -742,6 +757,7 @@ export async function executeFinance(projectId: string, expectedVersion: number,
       const parentId = text(form, "parentRequestId");
       const parent = parentId ? requests.find(r => r.id === parentId && r.kind === kind && r.creatorId === actor.id && ["RETURNED", "REJECTED", "WITHDRAWN", "CANCELLED"].includes(r.state)) : undefined;
       if (parentId && !parent) throw new Error("Hồ sơ nguồn không thuộc đúng loại/project/người lập hoặc chưa ở trạng thái được gửi lại.");
+      if (parent && kind === "ADVANCE" && await tx.paymentRequestLine.count({ where: { requestId: parent.id } })) throw new Error("Mở bản sửa ĐNTU liên kết để giữ đúng từng khoản và chứng từ nguồn.");
       if (parent) {
         const response = String(body.explanation ?? "").trim();
         if (!response) throw new Error("Cần một phản hồi chung cho các nội dung được yêu cầu sửa trước khi gửi lại.");
@@ -779,6 +795,8 @@ export async function executeFinance(projectId: string, expectedVersion: number,
         revisionId?: unknown;
         lineId?: unknown;
         recipientKey?: unknown;
+        supplierVersionId?: unknown;
+        bankVersionId?: unknown;
         evidenceIds?: unknown;
       }>;
       if (!Array.isArray(parsedLines)) throw new Error("Danh sách khoản đề nghị không hợp lệ.");
@@ -808,6 +826,7 @@ export async function executeFinance(projectId: string, expectedVersion: number,
         } else if (recipientKey.startsWith("SUPPLIER:")) {
           const supplier = await resolveSupplierRecipient(tx, projectId, recipientKey);
           if (!supplier) throw new Error("Không tìm thấy phiên bản NCC hoặc tài khoản hiện hành.");
+          assertFreshSupplierVersions(supplier, { supplierVersionId: rawLine.supplierVersionId, bankVersionId: rawLine.bankVersionId });
           normalizedSupplierRecipients.set(supplier.recipientKey, supplier);
           recipientInput = { projectId, key: supplier.recipientKey, type: "VENDOR", name: supplier.displayName, bankName: supplier.bankName, accountLast4: supplier.accountLast4, sourceVersion: supplier.frozenSupplierVersion };
         } else {
@@ -950,6 +969,23 @@ export async function executeFinance(projectId: string, expectedVersion: number,
     };
 
     switch (command) {
+      case "CREATE_PAYMENT_CORRECTION_DRAFT": {
+        needCreator();
+        if (!request || request.kind !== "ADVANCE" || request.creatorId !== actor.id) throw new Error("Chỉ người lập được tạo bản sửa ĐNTU của mình.");
+        affectedRequestId = await paymentCorrectionDraft(tx, projectId, request.id, actor.id, "");
+        successMessage = "Đã mở bản sửa ĐNTU liên kết với hồ sơ nguồn.";
+        break;
+      }
+      case "RESUBMIT_RETAINED_PAYMENT": {
+        needCreator();
+        affectedRequestId = await resubmitRetainedPayment(tx, {
+          projectId, actorId: actor.id, sourceId: text(form, "parentRequestId"), sourceVersion: Number(text(form, "sourceVersion")),
+          title: text(form, "title"), response: text(form, "explanation"), chain: await ordinarySteps(),
+          signatureData: form.get("signatureData"), signaturePin: form.get("signaturePin"),
+        });
+        successMessage = "Đã trình lại hồ sơ, giữ nguyên nguồn tiền và chứng từ.";
+        break;
+      }
       case "REQUEST_CLOSE_PROJECT":
       case "REQUEST_REOPEN_PROJECT": {
         const kind = command === "REQUEST_CLOSE_PROJECT" ? "CLOSE" as const : "REOPEN" as const;
@@ -968,7 +1004,7 @@ export async function executeFinance(projectId: string, expectedVersion: number,
           const closeInput = await currentTwoWayCloseInput(tx, projectId);
           const blockers = twoWayCloseBlockers(closeInput);
           if (blockers.length) throw new Error(blockers.join(" "));
-          if (!closeInput.dossier?.canonicalHash) throw new Error("Phiên bản quyết toán thiếu binding hash bất biến.");
+          if (!closeInput.dossier?.canonicalHash) throw new Error("Chưa xác minh được phiên bản quyết toán để đóng tài chính. Mở lại hồ sơ và liên hệ quản trị viên nếu vẫn lỗi.");
           exactCloseBinding = { dossierVersionId: closeInput.dossier.versionId, canonicalHash: closeInput.dossier.canonicalHash, workspaceVersion: expectedVersion + 1 };
         }
         const attemptId = randomUUID();
@@ -1663,6 +1699,7 @@ export async function executeFinance(projectId: string, expectedVersion: number,
           break;
         }
         if (!["ADVANCE", "VENDOR_PAYMENT", "REIMBURSEMENT"].includes(kind)) throw new Error("Loại hồ sơ không hợp lệ.");
+        if (kind !== "ADVANCE" && text(form, "parentRequestId")) throw new Error("Mở bản trình lại của hồ sơ để giữ đúng nguồn AC và phân bổ đã lưu.");
         const approvedActuals = ["VENDOR_PAYMENT", "REIMBURSEMENT"].includes(kind) ? await resolveApprovedActuals() : [];
         const key = await recipient(text(form, "recipientKey"));
         if (kind === "ADVANCE" && !key.startsWith("USER:")) throw new Error("Tạm ứng dành cho nhân viên.");
@@ -1727,6 +1764,7 @@ export async function executeFinance(projectId: string, expectedVersion: number,
         assertApprovalToken(request, form, submittedVersion);
         const role = steps[request.currentStep]?.role;
         const action = text(form, "decision") as Decision;
+        if (action === "WITHDRAW" && await tx.workflowRequest.count({ where: { parentId: request.id, state: { notIn: ["DRAFT", "WITHDRAWN", "CANCELLED"] } } })) throw new Error("Hồ sơ đã có bản trình lại. Xử lý bản sửa mới nhất để giữ đúng phân bổ nguồn.");
         const policy = icDecisionPolicy(request.kind, role, action);
         const corrections = correctionItems(form, action, { optional: policy.correctionsOptional });
         const next = decide({ ...request, steps }, actor.id, action, text(form, "reason"), { reasonOptional: policy.reasonOptional });
@@ -1800,7 +1838,8 @@ export async function executeFinance(projectId: string, expectedVersion: number,
           await tx.workflowRequest.update({ where: { id: target.id }, data: { state: "CANCELLED", version: { increment: 1 } } });
           await releaseVendorInvoiceApplications(tx, target.id, "CANCELLED");
           await tx.actualCostApplication.updateMany({ where: { requestId: target.id, state: "ACTIVE" }, data: { state: "RELEASED", releasedAt: new Date() } });
-          await tx.advanceApplication.deleteMany({ where: { expenseId: `AC_SET:${target.id}` } });
+          const retainedIds = (target.payload as RequestPayload).advanceApplicationIds ?? [];
+          await tx.advanceApplication.deleteMany({ where: { projectId, OR: [{ id: { in: retainedIds } }, { expenseId: `AC_SET:${target.id}` }] } });
           const targetActuals = await tx.actualCostApplication.findMany({ where: { requestId: target.id }, select: { line: { select: { stableLineId: true } } } });
           await tx.advanceApplication.deleteMany({ where: { expenseId: { in: targetActuals.map(item => item.line.stableLineId) }, projectId } });
         }
@@ -1838,7 +1877,8 @@ export async function executeFinance(projectId: string, expectedVersion: number,
         if (action === "WITHDRAW" && next.state === "WITHDRAWN") {
           const requestActuals = await tx.actualCostApplication.findMany({ where: { requestId: request.id }, select: { line: { select: { stableLineId: true } } } });
           await tx.actualCostApplication.updateMany({ where: { requestId: request.id, state: "ACTIVE" }, data: { state: "RELEASED", releasedAt: new Date() } });
-          await tx.advanceApplication.deleteMany({ where: { projectId, OR: [{ expenseId: `AC_SET:${request.id}` }, { expenseId: { in: requestActuals.map(item => item.line.stableLineId) } }] } });
+          const retainedIds = Array.isArray((request.payload as RequestPayload).advanceApplicationIds) ? (request.payload as RequestPayload).advanceApplicationIds! : [];
+          await tx.advanceApplication.deleteMany({ where: { projectId, OR: [{ id: { in: retainedIds } }, { expenseId: `AC_SET:${request.id}` }, { expenseId: { in: requestActuals.map(item => item.line.stableLineId) } }] } });
         }
         await tx.workflowDecision.create({ data: { requestId: request.id, version: request.version + 1, step: request.currentStep, actorId: actor.id, action, reason: text(form, "reason") } });
         const decisionDetails = corrections.length || vendorChecks.length ? json({ ...(corrections.length ? { correctionItems: corrections } : {}), ...(vendorChecks.length ? { vendorChecks } : {}) }) : undefined;
@@ -1871,14 +1911,8 @@ export async function executeFinance(projectId: string, expectedVersion: number,
             });
           }
         }
-        if (normalizedPayload.normalizedPayment === true && action === "RETURN") {
-          const existingDraft = await tx.workflowRequest.findFirst({ where: { projectId, module: "COSTFLOW", parentId: request.id, state: "DRAFT" }, select: { id: true } });
-          if (existingDraft) throw new Error("Bản sửa liên kết đã tồn tại. Tải lại trang.");
-          const reviewed = await tx.workflowRequest.findUniqueOrThrow({ where: { id: request.id }, include: { paymentRecipients: true, paymentLines: { orderBy: { position: "asc" } } } });
-          const correction = await tx.workflowRequest.create({ data: { projectId, module: "COSTFLOW", kind: request.kind, title: `${request.title} · bản sửa`, creatorId: request.creatorId, cashAssigneeId: request.cashAssigneeId, parentId: request.id, state: "DRAFT", steps: json([]), payload: json({ ...normalizedPayload, resubmission: { sourceRequestId: request.id, sourceAttemptId: request.currentAttemptId ?? "", response: text(form, "reason") } }) } });
-          for (const recipientSnapshot of reviewed.paymentRecipients) await tx.paymentRecipientSnapshot.create({ data: { projectId, requestId: correction.id, recipientKey: recipientSnapshot.recipientKey, recipientType: recipientSnapshot.recipientType, displayName: recipientSnapshot.displayName, bankName: recipientSnapshot.bankName, accountLast4: recipientSnapshot.accountLast4, sourceVersion: recipientSnapshot.sourceVersion, totalAmount: recipientSnapshot.totalAmount } });
-          for (const line of reviewed.paymentLines) await tx.paymentRequestLine.create({ data: { projectId, requestId: correction.id, stableKey: line.stableKey, position: line.position, description: line.description, amount: line.amount, icRevisionId: line.icRevisionId, icLineId: line.icLineId, sourceSnapshot: json(line.sourceSnapshot), recipientKey: line.recipientKey, evidenceManifest: json(line.evidenceManifest) } });
-          affectedRequestId = correction.id;
+        if (normalizedPayload.normalizedPayment === true && ["RETURN", "REJECT"].includes(action)) {
+          affectedRequestId = await paymentCorrectionDraft(tx, projectId, request.id, request.creatorId, text(form, "reason"));
         }
         if (request.kind === "IC" && role === "CEO" && action === "RETURN") {
           const reviewed = data.revisions.find(revision => revision.requestId === request.id);
@@ -1951,7 +1985,7 @@ export async function executeFinance(projectId: string, expectedVersion: number,
     const updated = await tx.costFlowWorkspace.updateMany({ where: { projectId, version: expectedVersion }, data: { version: { increment: 1 }, data: json(data) } });
     if (updated.count !== 1) throw new Error("Dữ liệu đã thay đổi. Tải lại để tránh ghi trùng.");
     await tx.costFlowHistory.create({ data: { projectId, version: expectedVersion + 1, actorId: actor.id, action: command, snapshot: json(data) } });
-    return { success: successMessage ?? (savedCloseRequestId ? financialCloseState ? `Đã lưu quyết định; tài chính hiện ${financialCloseState === "CLOSED" ? "đóng" : "mở"}.` : "Đã gửi yêu cầu đóng/mở tài chính." : savedCustomerAcceptanceId ? `Đã lưu snapshot nghiệm thu khách hàng v${savedCustomerAcceptanceVersion}.` : savedScopes ? `Đã lưu ${savedScopes.map(scope => scope === "QUOTE" ? "Báo giá" : scope === "IC" ? "IC" : "phần đã chọn").join(" và ")}.` : "Đã lưu hồ sơ và lịch sử."), requestId: affectedRequestId, closeRequestId: savedCloseRequestId, financialCloseState, revisionId: savedRevisionId, quotationId: savedQuotationId, draftId: savedDraftId, savedAt: savedDraftId ? data.quotationDrafts?.find(draft => draft.id === savedDraftId)?.updatedAt : undefined, customerAcceptanceId: savedCustomerAcceptanceId, customerAcceptanceVersion: savedCustomerAcceptanceVersion, savedScopes, version: expectedVersion + 1 };
+    return { success: successMessage ?? (savedCloseRequestId ? financialCloseState ? `Đã lưu quyết định; tài chính hiện ${financialCloseState === "CLOSED" ? "đóng" : "mở"}.` : "Đã gửi yêu cầu đóng/mở tài chính." : savedCustomerAcceptanceId ? `Đã lưu phiên bản nghiệm thu khách hàng v${savedCustomerAcceptanceVersion}.` : savedScopes ? `Đã lưu ${savedScopes.map(scope => scope === "QUOTE" ? "Báo giá" : scope === "IC" ? "IC" : "phần đã chọn").join(" và ")}.` : "Đã lưu hồ sơ và lịch sử."), requestId: affectedRequestId, closeRequestId: savedCloseRequestId, financialCloseState, revisionId: savedRevisionId, quotationId: savedQuotationId, draftId: savedDraftId, savedAt: savedDraftId ? data.quotationDrafts?.find(draft => draft.id === savedDraftId)?.updatedAt : undefined, customerAcceptanceId: savedCustomerAcceptanceId, customerAcceptanceVersion: savedCustomerAcceptanceVersion, savedScopes, version: expectedVersion + 1 };
   }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 15000 });
 }
 

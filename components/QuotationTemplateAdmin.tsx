@@ -23,7 +23,7 @@ function AdminForm({ children, command, proposalId, templateId, reason = false }
 
 export default function QuotationTemplateAdmin({ proposals, templates }: { proposals: Proposal[]; templates: Template[] }) {
   return <div className="space-y-6">
-    <Panel><h2 className="text-lg font-semibold">Đề xuất đang chờ</h2><p className="tf-ui-help mt-1">Duyệt sẽ tạo một template snapshot độc lập; nội dung không sửa đè về sau.</p>
+    <Panel><h2 className="text-lg font-semibold">Đề xuất đang chờ</h2><p className="tf-ui-help mt-1">Duyệt để lưu mẫu báo giá mới. Nội dung mẫu đã duyệt được giữ nguyên.</p>
       {proposals.filter(item => item.status === "PENDING").length ? <div className="tf-quotation-template-admin-list">{proposals.filter(item => item.status === "PENDING").map(item => <article key={item.id}><div><h3>{item.proposedName}</h3><p className="tf-ui-help">{item.proposedByName} · {new Intl.DateTimeFormat("vi-VN").format(new Date(item.createdAt))}</p>{item.note && <p>{item.note}</p>}</div><div className="tf-quotation-template-admin-actions"><AdminForm command="APPROVE" proposalId={item.id}>Công bố</AdminForm><AdminForm command="REJECT" proposalId={item.id} reason>Từ chối</AdminForm></div></article>)}</div> : <EmptyState title="Không có đề xuất đang chờ" />}
     </Panel>
     <Panel><h2 className="text-lg font-semibold">Template báo giá</h2><p className="tf-ui-help mt-1">Template đã lưu trữ không xuất hiện khi Account tạo báo giá mới.</p>

@@ -1,6 +1,7 @@
 "use client";
 
 import { Alert, Badge, Panel, Table } from "@/components/ui/Presentation";
+import { AC_AUDIT_LABELS } from "@/lib/costflow/labels";
 import { displayMoney } from "@/lib/costflow/money";
 import type { ActualCostControlCenter } from "@/lib/costflow/actualCostControlCenter";
 
@@ -16,5 +17,5 @@ export function VendorView({ center }: { center: ActualCostControlCenter }) {
 
 export function AuditView({ center }: { center: ActualCostControlCenter }) {
   if (!center.audit.length) return <Alert tone="success" title="Chưa phát hiện bất thường">Các kiểm tra tự động hiện không ghi nhận cờ bất thường.</Alert>;
-  return <Table caption="Bất thường và dấu vết kiểm toán" hideCaption><thead><tr><th>Mức độ</th><th>Loại</th><th>Nội dung</th><th>Tham chiếu</th></tr></thead><tbody>{center.audit.map((item, index) => <tr key={`${item.code}:${item.occurrenceId ?? item.requestId ?? item.milestoneId}:${index}`}><td><Badge tone={item.severity}>{item.severity}</Badge></td><td>{item.code}</td><td>{item.label}</td><td>{item.occurrenceId ? <a className="tf-link" href={`#actual-cost-detail-${item.occurrenceId}`}>Mở AC</a> : item.requestId ?? item.milestoneId ?? "—"}</td></tr>)}</tbody></Table>;
+  return <Table caption="Bất thường và dấu vết kiểm toán" hideCaption><thead><tr><th>Mức độ</th><th>Loại</th><th>Nội dung</th><th>Tham chiếu</th></tr></thead><tbody>{center.audit.map((item, index) => <tr key={`${item.code}:${item.occurrenceId ?? item.requestId ?? item.milestoneId}:${index}`}><td><Badge tone={item.severity}>{{ info: "Lưu ý", warning: "Cảnh báo", danger: "Cần xử lý" }[item.severity]}</Badge></td><td>{AC_AUDIT_LABELS[item.code] ?? "Cần kiểm tra"}</td><td>{item.label}</td><td>{item.occurrenceId ? <a className="tf-link" href={`#actual-cost-detail-${item.occurrenceId}`}>Mở AC</a> : item.requestId ?? item.milestoneId ?? "—"}</td></tr>)}</tbody></Table>;
 }

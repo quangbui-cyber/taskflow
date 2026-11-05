@@ -99,7 +99,7 @@ export default function WorkflowDecisionDialog({ request }: { request: QueueRequ
               <div className="flex items-center justify-between">
                 <span className="text-xs font-semibold text-zinc-900 flex items-center gap-1.5">
                   <PenTool size={14} className="text-brand-600" />
-                  Ký duyệt số (E-Sign & Mã PIN 6 số)
+                  Ký xác nhận nội bộ · PIN 6 số
                 </span>
                 <span
                   className="text-xs font-semibold px-2 py-0.5 rounded"
@@ -108,7 +108,7 @@ export default function WorkflowDecisionDialog({ request }: { request: QueueRequ
                     color: signatureData ? "var(--success)" : "var(--warning)",
                   }}
                 >
-                  {signatureData ? "Đã ký số" : "Chưa ký"}
+                  {signatureData ? "Đã ký xác nhận nội bộ" : "Chưa ký"}
                 </span>
               </div>
 
@@ -126,7 +126,7 @@ export default function WorkflowDecisionDialog({ request }: { request: QueueRequ
                       <img src={signatureData} alt="Chữ ký phê duyệt" className="max-w-full max-h-full object-contain" />
                     </div>
                     <div className="text-xs">
-                      <p className="font-semibold text-[var(--foreground)]">Chữ ký số đã sẵn sàng</p>
+                      <p className="font-semibold text-[var(--foreground)]">Chữ ký xác nhận nội bộ đã sẵn sàng</p>
                       <p className="text-xs text-[var(--success)] flex items-center gap-1">
                         <ShieldCheck size={12} />
                         PIN 6 số đã sẵn sàng để máy chủ xác thực
@@ -156,7 +156,7 @@ export default function WorkflowDecisionDialog({ request }: { request: QueueRequ
                     className="text-xs"
                   >
                     <PenTool size={13} className="mr-1" />
-                    Ký số điện tử & Xác nhận PIN
+                    Ký xác nhận nội bộ điện tử & Xác nhận PIN
                   </Button>
                 </div>
               )}
@@ -198,7 +198,7 @@ export default function WorkflowDecisionDialog({ request }: { request: QueueRequ
           {ceoIcDecision && ["RETURN", "REJECT"].includes(decision) && (
             <Alert tone="warning" title={decision === "RETURN" ? "Trả IC để sửa" : "Từ chối IC"}>
               {decision === "RETURN"
-                ? "Bản đã xét được giữ nguyên; Account sửa trên revision liên kết mới và trình lại từ Quản lý. Ngân sách hiện hành không tự bị vô hiệu."
+                ? "Bản đã xét được giữ nguyên; Account sửa trên phiên bản liên kết mới và trình lại từ Quản lý. Ngân sách hiện hành không tự bị vô hiệu."
                 : "Kết quả CEO được lưu riêng; ngân sách đã có hiệu lực không tự bị vô hiệu và không phải quyền thanh toán."}
             </Alert>
           )}

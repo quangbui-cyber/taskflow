@@ -31,6 +31,7 @@ import { displayMoney } from "@/lib/costflow/money";
 import { isProjectSettlementRequest } from "@/lib/costflow/projectSettlement";
 import { ordinaryApprovalSteps } from "@/lib/costflow/approvalChain";
 import { FilePlus2, Building2, Search, X } from "lucide-react";
+import { RetainedPaymentEditor } from "@/components/costflow/payments/RetainedPaymentEditor";
 import { PaymentRequestEditor } from "@/components/costflow/payments/PaymentRequestEditor";
 import { PaymentRequestReview } from "@/components/costflow/payments/PaymentRequestReview";
 import AdvanceSettlementAllocator from "@/components/costflow/payments/AdvanceSettlementAllocator";
@@ -961,7 +962,7 @@ export function RequestInspectionModal({
 
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 p-3 rounded-lg bg-[var(--surface)] border border-[var(--border)]">
               <div>
-                <span className="text-[var(--text-secondary)] block text-[11px]">Tổng giá trị GROSS:</span>
+                <span className="text-[var(--text-secondary)] block text-[11px]">Tổng giá trị gồm VAT:</span>
                 <span className="font-bold font-mono text-sm text-[var(--primary)]">
                   {displayMoney(request.payload.totalGross ?? "0")}
                 </span>
@@ -1041,7 +1042,7 @@ export function RequestInspectionModal({
               </div>
               <div className="text-xs">
                 <p className="font-semibold text-indigo-950">Biểu mẫu trình ký A4 chuẩn hoá</p>
-                <p className="text-[11px] text-indigo-700">Xem và ký số trực tiếp trên biểu mẫu A4 chuẩn Excel doanh nghiệp</p>
+                <p className="text-[11px] text-indigo-700">Xem và ký xác nhận nội bộ trực tiếp trên biểu mẫu A4 chuẩn Excel doanh nghiệp</p>
               </div>
             </div>
             <div className="flex items-center gap-2">
@@ -1117,7 +1118,7 @@ export function RequestInspectionModal({
                           ✓
                         </div>
                         <span className="text-[9px] font-bold text-emerald-800 uppercase tracking-tight">
-                          ĐÃ KÝ SỐ
+                          ĐÃ KÝ XÁC NHẬN NỘI BỘ
                         </span>
                       </div>
                     ) : (
@@ -1135,7 +1136,7 @@ export function RequestInspectionModal({
 
             {/* Snapshot fingerprint and opaque QR are emitted only by the approved print route. */}
             <div className="p-2.5 rounded-lg bg-white border border-emerald-200/70 flex flex-wrap items-center justify-between gap-2 text-xs">
-              <span className="text-[11px] text-zinc-600">Mã băm snapshot và QR capability chỉ hiển thị trên bản in đã duyệt; không dùng mã hồ sơ nội bộ làm URL công khai.</span>
+              <span className="text-[11px] text-zinc-600">Bản in đã duyệt có mã QR để kiểm tra thông tin xác nhận.</span>
             </div>
 
             {/* Dual-Track Action Buttons */}
@@ -1156,7 +1157,7 @@ export function RequestInspectionModal({
                 className="text-xs"
               >
                 <PenTool size={13} className="mr-1" />
-                {eSignedData ? "Ký số bổ sung / Đổi chữ ký" : "Ký số điện tử vào hồ sơ"}
+                {eSignedData ? "Ký xác nhận nội bộ bổ sung / Đổi chữ ký" : "Ký xác nhận nội bộ điện tử vào hồ sơ"}
               </Button>
             </div>
 
@@ -1220,8 +1221,10 @@ export function RequestInspectionModal({
       {/* E. ACTION AREA: DECISION / SUBMISSION / WITHDRAW */}
       <DossierDecisionPanel key={`${request.id}:${request.version}`} finance={finance} request={request} user={user} usersMap={usersMap} />
 
+      {isCreator && ["RETURNED", "REJECTED"].includes(request.state) && ["REIMBURSEMENT", "VENDOR_PAYMENT"].includes(request.kind) && !finance.data.closed && <RetainedPaymentEditor key={request.id + ":" + request.version} finance={finance} source={request} onCreated={() => undefined} />}
+      {isCreator && request.state === "DRAFT" && request.kind === "VENDOR_PAYMENT" && request.parentId && (() => { const parent = finance.requests.find(item => item.id === request.parentId); return parent ? <RetainedPaymentEditor key={parent.id + ":" + parent.version} finance={finance} source={parent} onCreated={() => undefined} /> : <Alert tone="warning" title="Mở hồ sơ nguồn để trình lại bản sửa" />; })()}
       {/* 2. NGƯỜI LẬP GỬI DUYỆT (SUBMIT) */}
-      {request.state === "DRAFT" && isCreator && paymentDossier && (
+      {request.state === "DRAFT" && request.kind === "ADVANCE" && isCreator && paymentDossier && (
         <PaymentRequestEditor finance={finance} draft={paymentDossier} onCreated={() => undefined} />
       )}
 
@@ -1319,6 +1322,7 @@ export function RequestInspectionModal({
               requestId={request.id}
               request={request}
               label="Xác nhận rút hồ sơ"
+              confirmationPreview={request.decisionPreviews?.WITHDRAW}
               danger
               onSuccess={() => setWithdrawOpen(false)}
             >
@@ -1345,7 +1349,7 @@ export function RequestInspectionModal({
               <Textarea
                 name="explanation"
                 label="Giải trình của Quản lý"
-                hint="Được lưu vào lịch sử của đúng request/revision; không thay đổi hiệu lực hoặc kết quả CEO."
+                hint="Được lưu vào lịch sử của đúng hồ sơ và phiên bản; không thay đổi hiệu lực hoặc kết quả CEO."
                 required
               />
             </ActionForm>
@@ -1423,7 +1427,7 @@ export function RequestInspectionModal({
 
 function ReviewFrame({fullPage, children, ...props}: ComponentProps<typeof Dialog> & { fullPage: boolean }) {
   const root = useRef<HTMLDivElement>(null);
-  const close = () => { if (confirmDiscardChanges(root.current)) props.onClose(); };
+  const close = async () => { if ((await confirmDiscardChanges(root.current))) props.onClose(); };
   if (fullPage) return <section aria-label={props.title}><h1 className="tf-module-title">{props.title}</h1><p className="tf-ui-help">{props.description}</p><div ref={root}>{children}</div></section>;
   return <Dialog {...props} lockScroll onClose={close}><div ref={root}>{children}</div></Dialog>;
 }

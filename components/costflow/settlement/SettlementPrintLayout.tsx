@@ -75,9 +75,9 @@ export default function SettlementPrintLayout({
                   <th scope="col" className="border border-zinc-400 p-2 text-center">STT</th>
                   <th scope="col" className="border border-zinc-400 p-2 text-left">Nội dung</th>
                   {!customerSafe && <th scope="col" className="border border-zinc-400 p-2 text-left">Người nhận</th>}
-                  <th scope="col" className="border border-zinc-400 p-2 text-right">Net</th>
+                  <th scope="col" className="border border-zinc-400 p-2 text-right">Trước VAT</th>
                   <th scope="col" className="border border-zinc-400 p-2 text-right">VAT</th>
-                  <th scope="col" className="border border-zinc-400 p-2 text-right">Gross</th>
+                  <th scope="col" className="border border-zinc-400 p-2 text-right">Gồm VAT</th>
                 </tr>
               </thead>
               <tbody>

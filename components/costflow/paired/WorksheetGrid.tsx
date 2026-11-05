@@ -189,7 +189,7 @@ export default function WorksheetGrid({
             {/* Margin Column */}
             {((mode === "paired" && viewFilter === "ALL") || mode === "ic") && (
               <th scope="col" className="p-2 text-right w-28 border-l border-[var(--border)]">
-                Margin
+                Tỷ suất dự toán (%)
               </th>
             )}
 

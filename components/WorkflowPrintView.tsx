@@ -213,7 +213,7 @@ export function WorkflowPrintView({ doc, backHref }: { doc: WorkflowPrintDocumen
                   className="bg-indigo-600 hover:bg-indigo-700 text-white font-semibold text-xs shadow-xs"
                 >
                   <PenTool size={13} className="mr-1.5" aria-hidden="true" />
-                  Ký duyệt số (E-Sign)
+                  Ký xác nhận nội bộ
                 </Button>
 
                 <Button
@@ -267,7 +267,7 @@ export function WorkflowPrintView({ doc, backHref }: { doc: WorkflowPrintDocumen
               <ShieldCheck size={14} className="text-indigo-600 shrink-0" aria-hidden="true" />
               <span>
                 Bạn đang giữ quyền phê duyệt với vai trò <strong>{currentRoleTitle}</strong>. Bạn có thể bấm nút{" "}
-                <strong>Ký duyệt số</strong> ở trên hoặc <strong>nhấp trực tiếp vào ô chữ ký</strong> trên trang A4 bên dưới.
+                <strong>Ký xác nhận nội bộ</strong> ở trên hoặc <strong>nhấp trực tiếp vào ô chữ ký</strong> trên trang A4 bên dưới.
               </span>
             </div>
           </div>
@@ -500,10 +500,10 @@ export function WorkflowPrintView({ doc, backHref }: { doc: WorkflowPrintDocumen
                           type="button"
                           onClick={() => setSignPadOpen(true)}
                           className="group flex w-full flex-col items-center justify-center rounded border-2 border-dashed border-amber-400 bg-amber-50/70 p-1.5 transition-all hover:bg-amber-100 print:hidden cursor-pointer"
-                          title={currentTemplate ? "Ký xác nhận nội bộ" : "Bấm để ký số"}
+                          title={currentTemplate ? "Ký xác nhận nội bộ" : "Bấm để ký xác nhận nội bộ"}
                         >
                           <PenTool size={13} className="text-amber-600 mb-0.5 group-hover:scale-110 transition-transform" />
-                          <span className="text-[10px] font-bold text-amber-900">{currentTemplate ? "Ký xác nhận nội bộ" : "Bấm để ký số"}</span>
+                          <span className="text-[10px] font-bold text-amber-900">{currentTemplate ? "Ký xác nhận nội bộ" : "Bấm để ký xác nhận nội bộ"}</span>
                         </button>
                       ) : (
                         <div className="h-10"></div>
@@ -573,7 +573,7 @@ export function WorkflowPrintView({ doc, backHref }: { doc: WorkflowPrintDocumen
                           type="button"
                           onClick={() => setSignPadOpen(true)}
                           className="group flex w-full flex-col items-center justify-center rounded border-2 border-dashed border-amber-400 bg-amber-50/70 p-1.5 transition-all hover:bg-amber-100 print:hidden cursor-pointer"
-                          title={currentTemplate ? "CEO phê duyệt và ký xác nhận nội bộ" : "CEO nhấp để phê duyệt và ký số"}
+                          title={currentTemplate ? "CEO phê duyệt và ký xác nhận nội bộ" : "CEO nhấp để phê duyệt và ký xác nhận nội bộ"}
                         >
                           <PenTool size={13} className="text-amber-600 mb-0.5 group-hover:scale-110 transition-transform" />
                           <span className="text-[10px] font-bold text-amber-900">CEO phê duyệt</span>
@@ -603,7 +603,7 @@ export function WorkflowPrintView({ doc, backHref }: { doc: WorkflowPrintDocumen
               <p className="text-[10px] leading-tight">
                 {doc.isDraft
                   ? "Bản xem trước được cấp cho người có quyền; không phải bản đã xác minh."
-                  : currentTemplate ? "Bản in từ hồ sơ đã duyệt, có kiểm tra mã băm và xác thực nguồn phát hành." : "Bản in lấy từ snapshot bất biến đã duyệt và bằng chứng phát hành nội bộ."}
+                  : currentTemplate ? "Bản in từ hồ sơ đã duyệt, có kiểm tra mã băm và xác thực nguồn phát hành." : "Bản in theo đúng phiên bản hồ sơ đã được duyệt."}
               </p>
               {doc.projectionSha256 && (
                 <p className="break-all font-mono text-[9px] text-zinc-500">
@@ -619,7 +619,7 @@ export function WorkflowPrintView({ doc, backHref }: { doc: WorkflowPrintDocumen
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
                   src={doc.qrDataUrl}
-                  alt="QR xác minh snapshot đã duyệt"
+                  alt="QR đối chiếu phiên bản đã duyệt"
                   width={72}
                   height={72}
                   className="mx-auto"
@@ -648,7 +648,7 @@ export function WorkflowPrintView({ doc, backHref }: { doc: WorkflowPrintDocumen
           userName={doc.currentUser?.name}
           userRoleTitle={currentRoleTitle}
           userProfileSignature={doc.userProfileSignature}
-          title={`Ký duyệt số — ${doc.title}`}
+          title={`Ký xác nhận nội bộ — ${doc.title}`}
           loading={isPending}
         />
       )}
