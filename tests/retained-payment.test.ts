@@ -13,12 +13,13 @@ async function fixture() {
   const writes: { model: string; data: Record<string, unknown> }[] = [];
   const parent = { id: "parent", projectId: "project", creatorId: "creator", cashAssigneeId: "creator", kind: "REIMBURSEMENT", state: "RETURNED", version: 5, currentAttemptId: "original-attempt", payload: { recipientKey: "USER:creator", advance: "120", actual: "100", amount: "20", refund: "20", advanceLineIds: ["advance-line"] }, paymentLines: [{ id: "old-line", stableKey: "old-key", position: 0, projectId: "project", amount: "20", description: "Đối soát", icRevisionId: "historical-ic", icLineId: "historical-line", recipientKey: "USER:creator", sourceSnapshot: { approvedActualRefs: [reference] }, evidenceManifest: [{ id: "original-proof", name: "Nguồn gốc", sha256: "original-hash" }] }], paymentRecipients: [{ id: "old-recipient", projectId: "project", recipientKey: "USER:creator", recipientType: "EMPLOYEE", displayName: "Nhân sự", totalAmount: "20", bankName: null, accountLast4: null, sourceVersion: null }] };
   const version = { id: "approved-old", projectId: "project", lineId: "actual-line", amount: "100", line: { stableLineId: "stable-1", recipientKey: "USER:creator" }, approvals: [{ id: "approval-old", attemptId: "attempt-old", action: "APPROVED" }] };
-  const advance = { id: "reservation-original", projectId: "project", advanceLineId: "advance-line", advanceRequestId: "advance", expenseId: "stable-1", recipientKey: "USER:creator", amount: "120" };
-  const options = { children: [] as Record<string, unknown>[], cashCount: 0, otherUses: 0, versions: [version], advances: [advance] };
+  const advance = { id: "reservation-original", state: "ACTIVE", projectId: "project", advanceLineId: "advance-line", advanceRequestId: "advance", expenseId: "stable-1", recipientKey: "USER:creator", amount: "120" };
+  const options = { lockCount: 0, children: [] as Record<string, unknown>[], cashCount: 0, otherUses: 0, versions: [version], advances: [advance] };
   const create = (model: string) => async ({ data }: { data: Record<string, unknown> }) => { writes.push({ model, data }); return { ...data, id: `${model}-new`, version: 1 }; };
   const pinHash = await bcrypt.hash(input.signaturePin, 4);
   const tx = {
     workflowRequest: { findUnique: async () => parent, findMany: async () => options.children, create: create("request"), update: create("draft") },
+    settlementLock: { count: async () => options.lockCount },
     costFlowCash: { count: async () => options.cashCount },
     actualCostVersion: { findMany: async () => options.versions },
     actualCostApplication: { findMany: async () => [{ versionId: "approved-old", approvalId: "approval-old", recipientKey: "USER:creator", amount: "100" }], count: async () => options.otherUses, updateMany: create("release"), create: create("actual-use") },
@@ -139,4 +140,11 @@ test("vendor resubmission blocks changed bank, revoked verification, corrupt byt
     if (condition === "document") f.invoice.files[0].name = "different-file.pdf";
     await assert.rejects(resubmitRetainedPayment(f.tx, input)); assert.equal(f.writes.length, 0, condition);
   }
+});
+
+test("compatibility resubmission refuses released advance reservations and settlement locks", async () => {
+  const released = await fixture(); released.options.advances[0].state = "RELEASED";
+  await assert.rejects(resubmitRetainedPayment(released.tx, input), /giải phóng/); assert.equal(released.writes.length, 0);
+  const locked = await fixture(); locked.options.lockCount = 1;
+  await assert.rejects(resubmitRetainedPayment(locked.tx, input), /quyết toán/); assert.equal(locked.writes.length, 0);
 });

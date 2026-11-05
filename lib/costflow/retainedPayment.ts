@@ -12,7 +12,7 @@ const object = (value: unknown): Record<string, unknown> => value && typeof valu
 
 /** Caller owns the Serializable transaction, project permission and workspace CAS.
  * Resubmission amends the response/title. Immutable money/source corrections require
- * reconciliation rather than replacing historical AC, invoice bytes or reservations.
+ * the linked replacement API rather than this compatibility path.
  */
 export async function resubmitRetainedPayment(tx: Prisma.TransactionClient, input: {
   projectId: string; actorId: string; sourceId: string; sourceVersion: number;
@@ -46,6 +46,7 @@ export async function resubmitRetainedPayment(tx: Prisma.TransactionClient, inpu
     if (!version || !version.approvals.some(approval => approval.id === ref.approvalEventId && approval.attemptId === ref.approvalAttemptId && approval.action === "APPROVED")) throw new Error("Nguồn AC đã duyệt không còn khớp đúng phiên bản và lần duyệt.");
     if (!parent.paymentRecipients.some(recipient => recipient.recipientKey === version.line.recipientKey)) throw new Error("Người nhận của AC không khớp hồ sơ nguồn.");
   }
+  if (await tx.settlementLock.count({ where: { projectId: input.projectId, actualCostApplication: { versionId: { in: refs.map(ref => ref.versionId) } } } })) throw new Error("Nguồn AC đã khóa trong quyết toán, không thể trình lại hồ sơ cũ.");
   let retainedAdvanceIds: string[] = [];
   if (vendor) {
     if (oldApps.length !== parent.paymentLines.length || new Set(oldApps.map(app => app.invoiceId)).size !== 1 || oldApps.some(app => app.state !== "RELEASED")) throw new Error("Phân bổ hóa đơn nguồn chưa được giải phóng đầy đủ.");
@@ -78,6 +79,7 @@ export async function resubmitRetainedPayment(tx: Prisma.TransactionClient, inpu
     if (await tx.actualCostApplication.count({ where: { projectId: input.projectId, versionId: { in: refs.map(ref => ref.versionId) }, state: "ACTIVE", requestId: { not: parent.id }, request: { state: { notIn: ["WITHDRAWN", "REJECTED", "CANCELLED"] } } } })) throw new Error("AC đang được hồ sơ khác sử dụng.");
     const explicitIds = Array.isArray(payload.advanceApplicationIds) ? payload.advanceApplicationIds.filter((id): id is string => typeof id === "string") : [];
     const advances = await tx.advanceApplication.findMany({ where: { projectId: input.projectId, ...(explicitIds.length ? { id: { in: explicitIds } } : { expenseId: refs.length === 1 ? refs[0].stableLineId : `AC_SET:${parent.id}` }) } });
+    if (advances.some(row => row.state !== "ACTIVE") || (advances.length && await tx.settlementLock.count({ where: { advanceApplicationId: { in: advances.map(row => row.id) } } }))) throw new Error("Nguồn tạm ứng đã giải phóng hoặc khóa trong quyết toán. Cần lập bản thay thế và chọn lại nguồn.");
     const sourceLineIds = Array.isArray(payload.advanceLineIds) ? payload.advanceLineIds.filter((id): id is string => typeof id === "string").sort() : [];
     if (JSON.stringify(sourceLineIds) !== JSON.stringify(advances.map(row => row.advanceLineId).sort())) throw new Error("Nguồn phân bổ tạm ứng không khớp hồ sơ cũ.");
     if (advances.reduce((sum, row) => sum + BigInt(row.amount), BigInt(0)).toString() !== String(payload.advance ?? "0") || advances.some(row => row.recipientKey !== payload.recipientKey) || (explicitIds.length && advances.length !== explicitIds.length)) throw new Error("Phân bổ tạm ứng không khớp hồ sơ nguồn. Cần đối soát trước khi trình lại.");

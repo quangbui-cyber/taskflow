@@ -10,6 +10,17 @@ export function assertFreshSupplierVersions(current: { frozenSupplierVersionId: 
   if (!expected.supplierVersionId || !expected.bankVersionId || current.frozenSupplierVersionId !== expected.supplierVersionId || current.frozenBankVersionId !== expected.bankVersionId) throw new Error("NCC hoặc tài khoản đã đổi phiên bản. Tải lại, kiểm tra thông tin và ký lại trước khi gửi.");
 }
 
+/** Read-only parser; malformed historical references never fall back to latest. */
+export function paymentLineActualReferences(sourceSnapshot: unknown) {
+  const source = object(sourceSnapshot);
+  const raw = Array.isArray(source.approvedActualRefs) ? source.approvedActualRefs : source.actualCostVersionId ? [{ versionId: source.actualCostVersionId, approvalEventId: source.approvalId, approvalAttemptId: source.approvalAttemptId }] : [];
+  return raw.flatMap(value => {
+    const ref = object(value);
+    return typeof ref.versionId === "string" && typeof ref.approvalEventId === "string" && typeof ref.approvalAttemptId === "string"
+      ? [{ stableLineId: typeof ref.stableLineId === "string" ? ref.stableLineId : "", versionId: ref.versionId, approvalId: ref.approvalEventId, approvalAttemptId: ref.approvalAttemptId }] : [];
+  });
+}
+
 /** Preserve exact immutable references. A newer AC version is never a replacement. */
 export function paymentResubmissionSources(lines: PaymentLine[]) {
   const actuals: ApprovedPaymentReference[] = [];

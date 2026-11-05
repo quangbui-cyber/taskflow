@@ -7,7 +7,7 @@ import { useRouter } from "next/navigation";
 import { costFlowAction, type CostFlowActionState } from "@/app/actions/costflow";
 import { Button } from "@/components/ui/Button";
 import { Alert } from "@/components/ui/Presentation";
-import { clearSensitiveValues, isSensitiveField, submissionOutcome } from "@/lib/ui/formValues";
+import { clearSensitiveValues, isSensitiveField, submissionOutcome, invokeFormAction } from "@/lib/ui/formValues";
 import { useDirtyGuard } from "@/lib/ui/useDirtyGuard";
 
 export default function CostFlowActionForm({ finance, command, requestId, request, children, label = "Lưu", danger = false, onSuccess, onSensitiveReset, showSubmit = true, onSubmit, className, requiredSaveScopes, confirmationPreview: providedPreview, serverAction = costFlowAction }: {
@@ -22,7 +22,7 @@ export default function CostFlowActionForm({ finance, command, requestId, reques
   const guard = useDirtyGuard(formRef);
   const expectedReset = useRef<ReturnType<typeof submissionOutcome> | null>(null);
   const [state, action, pending] = useActionState(async (previous: CostFlowActionState, form: FormData) => {
-    const result = await serverAction(previous, form);
+    const result: CostFlowActionState = await invokeFormAction(() => serverAction(previous, form));
     const outcome = submissionOutcome(result, requiredSaveScopes);
     expectedReset.current = outcome;
     const hadSecrets = [...form].some(([name, value]) => isSensitiveField(name) && typeof value === "string" && !!value);

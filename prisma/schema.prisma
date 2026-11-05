@@ -722,6 +722,7 @@ model WorkflowRequest {
   cashAllocations             CostFlowCashAllocation[]
   paymentDiscussions          PaymentLineDiscussion[]
   advanceApplications         AdvanceApplication[]                @relation("AdvanceApplicationRequest")
+  settlementAdvanceApplications AdvanceApplication[]              @relation("SettlementAdvanceApplicationRequest")
   actualCostApplications      ActualCostApplication[]             @relation("ActualCostApplicationRequest")
   actualCostSheetRevision     ActualCostSheetRevision?            @relation("ActualCostSheetRevisionRequest")
   settlementVersions          ProjectSettlementVersion[]
@@ -1353,7 +1354,11 @@ model VendorInvoice {
   supplierVersionId    String
   bankAccountId        String
   bankAccountVersionId String
-  businessKey          String                     @unique
+  businessKey          String
+  version              Int                        @default(1)
+  supersedesId         String?
+  supersedes           VendorInvoice?             @relation("VendorInvoiceReplacement", fields: [supersedesId], references: [id], onDelete: Restrict)
+  replacements         VendorInvoice[]            @relation("VendorInvoiceReplacement")
   invoiceNumber        String
   symbol               String
   issuedAt             DateTime
@@ -1372,6 +1377,8 @@ model VendorInvoice {
 
   @@index([projectId, state, createdAt])
   @@index([supplierId, supplierVersionId, bankAccountVersionId])
+  @@unique([businessKey, version])
+  @@index([supersedesId])
 }
 
 model VendorInvoiceFile {
@@ -1623,6 +1630,11 @@ model AdvanceApplication {
   expenseId                     String
   recipientKey                  String
   amount                        String
+  state                         String                         @default("ACTIVE")
+  applicationRequestId          String?
+  applicationRequest            WorkflowRequest?               @relation("SettlementAdvanceApplicationRequest", fields: [applicationRequestId], references: [id], onDelete: Restrict)
+  releasedAt                    DateTime?
+  releasedById                  String?
   createdBy                     String
   createdAt                     DateTime                       @default(now())
   settlementLocks               SettlementLock[]
@@ -1633,6 +1645,8 @@ model AdvanceApplication {
   @@index([projectId, recipientKey])
   @@index([advanceRequestId, createdAt])
   @@index([expenseId])
+  @@index([projectId, applicationRequestId, state])
+  @@index([advanceLineId, state])
 }
 
 // Copies evidence bytes at use time; deleting a project upload cannot change a submitted dossier.

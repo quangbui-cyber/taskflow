@@ -2119,3 +2119,5 @@ dialog.tf-ui-dialog.tf-ic-line-drawer > .my-5 > .tf-edit-ic-line-modal,
   }
 }
 
+
+.tf-payment-submit-actions { position: sticky; bottom: 0; z-index: 2; flex-wrap: wrap; padding: 12px 0 calc(12px + env(safe-area-inset-bottom)); border-top: 1px solid var(--border); background: var(--surface); }

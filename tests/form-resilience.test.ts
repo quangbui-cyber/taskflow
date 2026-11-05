@@ -1,6 +1,15 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { formFingerprint, safeSubmittedValues, submissionOutcome } from "../lib/ui/formValues";
+import { formFingerprint, safeSubmittedValues, submissionOutcome, invokeFormAction } from "../lib/ui/formValues";
+
+test("uncertain transport outcomes preserve the form without leaking the thrown payload or claiming rollback", async () => {
+  const result = await invokeFormAction(async () => { throw new Error("private-provider-detail test-secret"); });
+  assert.equal(submissionOutcome(result).preserveValues, true);
+  assert.equal(submissionOutcome(result).clearDirty, false);
+  assert.doesNotMatch(JSON.stringify(result), /private-provider|test-secret|chưa lưu|đã hoàn tác/);
+  assert.match(result.error ?? "", /Kiểm tra hồ sơ đã lưu/);
+  assert.deepEqual(await invokeFormAction(async () => ({ success: "Đã lưu" })), { success: "Đã lưu" });
+});
 
 test("rejected action preserves ordinary values and never includes transport or secrets", () => {
   const form = new FormData();

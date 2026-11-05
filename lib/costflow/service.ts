@@ -36,8 +36,9 @@ import { deriveFinancialSummary } from "./financialSummary";
 import { derivePersonalWork, pendingNormalizedCashRequestIds, personalWorkRequestScope } from "./personalWork";
 import { deriveIcEntryAction } from "./icEntryAction";
 import { dossierDecisionPreviews, paymentSubmissionPreview, operationConfirmationPreviews, cashConfirmationPreview, settlementDecisionPreviews } from "./nextStepProjection";
+import { preparePaymentReplacement, releasePaymentReplacementSources, paymentAdvanceUses } from "./paymentReplacement";
 import { resubmitRetainedPayment } from "./retainedPayment";
-import { assertFreshSupplierVersions } from "./paymentResubmission";
+import { assertFreshSupplierVersions, paymentLineActualReferences } from "./paymentResubmission";
 import { isProjectSettlementRequest } from "./projectSettlement";
 import { createCustomerAcceptanceSnapshot, parseCustomerAcceptanceProjection, type CustomerAcceptanceActualInput } from "./customerAcceptanceProjection";
 import { appendDigitalSigningEvent, finalizeDigitalApprovedSnapshot, requiresDigitalSignature, type DigitalSigningRole } from "@/lib/workflow/signing";
@@ -299,6 +300,12 @@ export async function loadFinance(projectId: string, actor: Actor) {
       paymentDiscussions: { orderBy: { createdAt: "asc" }, select: { id: true, lineId: true, authorId: true, body: true, createdAt: true, author: { select: { name: true } } } },
     },
   });
+  const referencedVersions = [...new Set(normalizedPaymentRequests.flatMap(request => request.paymentLines.flatMap(line => paymentLineActualReferences(line.sourceSnapshot).map(ref => ref.versionId))))];
+  const [paymentSourceVersions, paymentAdvanceApplications, paymentInvoiceAllocations] = fullAccess ? await Promise.all([
+    prisma.actualCostVersion.findMany({ where: { projectId, id: { in: referencedVersions } }, include: { line: { select: { stableLineId: true, recipientKey: true, icRevisionId: true, icLineId: true } }, approvals: true, revisionLines: { select: { projectId: true, revision: { select: { projectId: true, state: true } } } } } }),
+    prisma.advanceApplication.findMany({ where: { projectId }, select: { id: true, applicationRequestId: true, expenseId: true, advanceRequestId: true, advanceLineId: true, recipientKey: true, amount: true, state: true } }),
+    prisma.vendorInvoiceActualCost.findMany({ where: { projectId, actualCostVersionId: { in: referencedVersions }, applications: { some: { state: "ACTIVE" } } }, select: { actualCostVersionId: true, allocatedAmount: true } }),
+  ]) : [[], [], []];
   const supplements = (savedData?.evidenceSupplements ?? []).filter(s => fullAccess || visible.some(r => r.id === s.requestId));
   const linkedIds = requestEvidenceIds(visible, supplements);
   const evidence = await prisma.costFlowEvidence.findMany({ where: { projectId, ...(!fullAccess ? { OR: [{ requestId: { in: visible.map(r => r.id) } }, { id: { in: linkedIds } }] } : {}) }, select: { id: true, name: true, kind: true, requestId: true, sha256: true, mimeType: true } });
@@ -342,6 +349,16 @@ export async function loadFinance(projectId: string, actor: Actor) {
       milestone: typeof paymentPayload.milestone === "string" ? paymentPayload.milestone : "",
       totalAmount: typeof paymentPayload.amount === "string" ? paymentPayload.amount : "0",
       lines: request.paymentLines,
+      actualSources: fullAccess ? request.paymentLines.flatMap(line => paymentLineActualReferences(line.sourceSnapshot).flatMap(ref => {
+        const version = paymentSourceVersions.find(version => version.id === ref.versionId && (!ref.stableLineId || version.line.stableLineId === ref.stableLineId));
+        if (!version) return [];
+        return [{ stableLineId: version.line.stableLineId, versionId: version.id, version: version.version, approvalId: ref.approvalId, approvalAttemptId: ref.approvalAttemptId, description: version.description, recipientKey: version.line.recipientKey, fundingSource: version.fundingSource, icRevisionId: version.line.icRevisionId, icLineId: version.line.icLineId, amount: version.amount, approved: version.state === "APPROVED" && version.revisionLines.some(line => line.projectId === projectId && line.revision.projectId === projectId && line.revision.state === "APPROVED") && version.approvals.some(approval => approval.id === ref.approvalId && approval.attemptId === ref.approvalAttemptId && approval.action === "APPROVED"), originalRequestedAmount: line.amount, vendorInvoiceAppliedAmount: paymentInvoiceAllocations.filter(allocation => allocation.actualCostVersionId === version.id).reduce((sum, allocation) => sum + BigInt(allocation.allocatedAmount), BigInt(0)).toString() }];
+      })) : [],
+      advanceSources: fullAccess ? paymentAdvanceApplications.filter(application => {
+        const ids = Array.isArray(paymentPayload.advanceApplicationIds) ? paymentPayload.advanceApplicationIds : [];
+        const expenses = Array.isArray(paymentPayload.expenseIds) ? paymentPayload.expenseIds : [];
+        return application.applicationRequestId === request.id || ids.includes(application.id) || (!application.applicationRequestId && !ids.length && application.expenseId === (expenses.length === 1 ? expenses[0] : `AC_SET:${request.id}`));
+      }).map(application => ({ id: application.id, advanceRequestId: application.advanceRequestId, advanceLineId: application.advanceLineId, selectedAmount: application.amount, state: application.state })) : [],
       recipients: request.paymentRecipients.map(recipient => {
         const paidOut = cash
           .filter(item => item.requestId === request.id && item.recipientKey === recipient.recipientKey && item.direction === "OUT" && item.normalizedAllocations.length > 0)
@@ -753,7 +770,7 @@ export async function executeFinance(projectId: string, expectedVersion: number,
       for (const step of chain) await activeUser(step.assigneeId);
       return chain;
     };
-    const createRequest = async (kind: string, body: RequestPayload, chain: ApprovalStep[], state = "SUBMITTED") => {
+    const createRequest = async (kind: string, body: RequestPayload, chain: ApprovalStep[], state = "SUBMITTED", draft?: { id: string; version: number }) => {
       const parentId = text(form, "parentRequestId");
       const parent = parentId ? requests.find(r => r.id === parentId && r.kind === kind && r.creatorId === actor.id && ["RETURNED", "REJECTED", "WITHDRAWN", "CANCELLED"].includes(r.state)) : undefined;
       if (parentId && !parent) throw new Error("Hồ sơ nguồn không thuộc đúng loại/project/người lập hoặc chưa ở trạng thái được gửi lại.");
@@ -764,7 +781,14 @@ export async function executeFinance(projectId: string, expectedVersion: number,
         body.resubmission = { sourceRequestId: parent.id, sourceAttemptId: parent.currentAttemptId ?? "", response };
       }
       const attemptId = state === "SUBMITTED" ? randomUUID() : null;
-      const saved = await tx.workflowRequest.create({ data: { projectId, module: "COSTFLOW", kind, title: requireValue(text(form, "title"), "tên hồ sơ"), creatorId: actor.id, cashAssigneeId: actor.id, parentId: parentId || null, steps: json(chain), payload: json(body), state, currentAttemptId: attemptId, currentStepArrivedAt: attemptId ? new Date() : null } });
+      if (draft) {
+        if (kind !== "REIMBURSEMENT" || !parent || await tx.actualCostApplication.count({ where: { requestId: draft.id } }) || await tx.advanceApplication.count({ where: { applicationRequestId: draft.id } }) || await tx.costFlowCash.count({ where: { requestId: draft.id } })) throw new Error("Bản nháp đã có phân bổ hoặc tiền, cần đối soát trước khi thay thế.");
+        await tx.paymentLineDiscussion.deleteMany({ where: { requestId: draft.id } });
+        await tx.paymentRequestLine.deleteMany({ where: { requestId: draft.id } });
+        await tx.paymentRecipientSnapshot.deleteMany({ where: { requestId: draft.id } });
+      }
+      const requestData = { projectId, module: "COSTFLOW", kind, title: requireValue(text(form, "title"), "tên hồ sơ"), creatorId: actor.id, cashAssigneeId: actor.id, parentId: parentId || null, steps: json(chain), payload: json(body), state, currentAttemptId: attemptId, currentStep: 0, currentStepArrivedAt: attemptId ? new Date() : null };
+      const saved = draft ? await tx.workflowRequest.update({ where: { id: draft.id, version: draft.version, state: "DRAFT", creatorId: actor.id, projectId, parentId }, data: { ...requestData, version: { increment: 1 } } }) : await tx.workflowRequest.create({ data: requestData });
       affectedRequestId = saved.id;
       if (attemptId) await appendDigitalSigningEvent(tx, { requestId: saved.id, version: saved.version, kind: saved.kind, role: "CREATOR", actorId: actor.id, signatureData: form.get("signatureData"), signaturePin: form.get("signaturePin"), commandKey: `SUBMIT:${attemptId}:CREATOR` });
       if (attemptId) await recordApprovalEvent(tx, { requestId: saved.id, module: saved.module, attemptId, submittedVersion: saved.version, mutationVersion: saved.version, stepIndex: 0, role: chain[0]?.role ?? "MANAGER", actorId: actor.id, action: "SUBMIT", recipients: chain[0]?.assigneeId ? [chain[0].assigneeId] : [] });
@@ -895,7 +919,7 @@ export async function executeFinance(projectId: string, expectedVersion: number,
         approvalAttemptId: text(form, "acApprovalAttemptId"),
         lineIds: lineRefs?.map(ref => ref.stableLineId) ?? form.getAll("acLineIds").map(String).filter(Boolean),
         lineRefs,
-      });
+      }, tx);
     };
     const applyActualCosts = async (requestId: string, approvedLines: Awaited<ReturnType<typeof resolveApprovedActuals>>) => {
       for (const approved of approvedLines) {
@@ -933,7 +957,7 @@ export async function executeFinance(projectId: string, expectedVersion: number,
         include: {
           request: { select: { id: true, projectId: true, kind: true, state: true } },
           cashAllocations: { where: { direction: "OUT" }, select: { amount: true } },
-          advanceApplications: { select: { amount: true } },
+          advanceApplications: { where: { state: "ACTIVE" }, select: { amount: true } },
         },
       });
       if (rows.length !== requested.length) throw new Error("Nguồn tạm ứng không thuộc Project hoặc không còn khả dụng.");
@@ -952,12 +976,13 @@ export async function executeFinance(projectId: string, expectedVersion: number,
         };
       });
     };
-    const applySelectedAdvances = async (requestId: string, approvedLines: Awaited<ReturnType<typeof resolveApprovedActuals>>, sources: AdvanceSourceSelection[]) => {
-      if (!sources.length) return;
-      const expenseId = approvedLines.length === 1 ? approvedLines[0].stableLineId : `AC_SET:${requestId}`;
+    const applySelectedAdvances = async (requestId: string, sources: AdvanceSourceSelection[]) => {
+      if (!sources.length) return [];
+      const ids: string[] = [];
+      const expenseId = `AC_SET:${requestId}`;
       for (const source of sources) {
-        await tx.advanceApplication.create({ data: {
-          projectId,
+        const saved = await tx.advanceApplication.create({ data: {
+          projectId, applicationRequestId: requestId,
           advanceRequestId: source.advanceRequestId,
           advanceLineId: source.advanceLineId,
           expenseId,
@@ -965,7 +990,9 @@ export async function executeFinance(projectId: string, expectedVersion: number,
           amount: source.selectedAmount,
           createdBy: actor.id,
         } });
+        ids.push(saved.id);
       }
+      return ids;
     };
 
     switch (command) {
@@ -1699,7 +1726,9 @@ export async function executeFinance(projectId: string, expectedVersion: number,
           break;
         }
         if (!["ADVANCE", "VENDOR_PAYMENT", "REIMBURSEMENT"].includes(kind)) throw new Error("Loại hồ sơ không hợp lệ.");
-        if (kind !== "ADVANCE" && text(form, "parentRequestId")) throw new Error("Mở bản trình lại của hồ sơ để giữ đúng nguồn AC và phân bổ đã lưu.");
+        if (kind === "VENDOR_PAYMENT" && text(form, "parentRequestId")) throw new Error("Dùng trình soạn hóa đơn NCC để lập bản thay thế.");
+        const replacement = kind === "REIMBURSEMENT" && text(form, "parentRequestId") ? await preparePaymentReplacement(tx, { projectId, actorId: actor.id, sourceId: text(form, "parentRequestId"), sourceVersion: Number(text(form, "sourceVersion")), kind, response: text(form, "explanation") }) : undefined;
+        if (replacement) await releasePaymentReplacementSources(tx, replacement, actor.id);
         const approvedActuals = ["VENDOR_PAYMENT", "REIMBURSEMENT"].includes(kind) ? await resolveApprovedActuals() : [];
         const key = await recipient(text(form, "recipientKey"));
         if (kind === "ADVANCE" && !key.startsWith("USER:")) throw new Error("Tạm ứng dành cho nhân viên.");
@@ -1708,6 +1737,7 @@ export async function executeFinance(projectId: string, expectedVersion: number,
         const revision = requireEffectiveIc(text(form, "revisionId"));
         const beneficiary = data.beneficiaries.find(b => `VENDOR:${b.id}` === key);
         const body: RequestPayload = { revisionId: revision.id, recipientKey: key, beneficiaryVersion: beneficiary?.version, explanation: text(form, "explanation"), lines: revision.lines, beneficiary: beneficiary ? { name: beneficiary.name, bank: beneficiary.bank, account: beneficiary.account } : undefined };
+        if (replacement) body.replacement = replacement.history;
         let selectedAdvances: AdvanceSourceSelection[] = [];
         if (kind === "REIMBURSEMENT") {
           if (approvedActuals.some(line => line.recipientKey !== key)) throw new Error("AC đã duyệt phải cùng người nhận của hồ sơ hoàn tạm ứng.");
@@ -1724,6 +1754,7 @@ export async function executeFinance(projectId: string, expectedVersion: number,
             : { selectedAdvanceLineIds: [], actualUsed: approvedActuals.reduce((total, line) => total + BigInt(line.approvedAmount), BigInt(0)).toString(), advanceApplied: "0", unusedOrRefundDue: "0", overspendOrAdditionalDue: approvedActuals.reduce((total, line) => total + BigInt(line.approvedAmount), BigInt(0)).toString() };
           body.advance = settlement.advanceApplied;
           body.advanceLineIds = settlement.selectedAdvanceLineIds;
+          body.selectedAdvanceSources = selectedAdvances.map(source => ({ advanceRequestId: source.advanceRequestId, advanceLineId: source.advanceLineId, selectedAmount: source.selectedAmount }));
           body.actual = settlement.actualUsed;
           body.refund = settlement.unusedOrRefundDue;
           body.additional = settlement.overspendOrAdditionalDue;
@@ -1736,15 +1767,17 @@ export async function executeFinance(projectId: string, expectedVersion: number,
           body.expenseIds = approvedActuals.map(line => line.stableLineId);
         } else body.amount = positive(text(form, "amount"));
         if (kind === "ADVANCE" && requests.some(r => r.kind === "ADVANCE" && (r.payload as RequestPayload).recipientKey === key && !["WITHDRAWN", "REJECTED", "CANCELLED"].includes(r.state))) requireValue(body.explanation ?? "", "giải trình tạm ứng bổ sung");
-        const saved = await createRequest(kind, body, await ordinarySteps());
+        const saved = await createRequest(kind, body, await ordinarySteps(), "SUBMITTED", replacement?.draft);
+        if (replacement) successMessage = "Đã trình bản thay thế có liên kết; bản cũ và mã phân bổ được giữ trong lịch sử.";
         if (approvedActuals.length) {
           await applyActualCosts(saved.id, approvedActuals);
-          await applySelectedAdvances(saved.id, approvedActuals, selectedAdvances);
+          body.advanceApplicationIds = await applySelectedAdvances(saved.id, selectedAdvances);
+          await tx.workflowRequest.update({ where: { id: saved.id }, data: { payload: json(body) } });
           const recipientType = key.startsWith("VENDOR:") ? "VENDOR" : "EMPLOYEE";
           const displayName = recipientType === "VENDOR" ? data.beneficiaries.find(item => `VENDOR:${item.id}` === key)?.name ?? "NCC" : (await tx.user.findUnique({ where: { id: key.slice(5) }, select: { name: true } }))?.name ?? "Nhân sự";
           await tx.paymentRecipientSnapshot.create({ data: { projectId, requestId: saved.id, recipientKey: key, recipientType, displayName, totalAmount: body.amount! } });
           const source = await tx.actualCostLine.findUniqueOrThrow({ where: { id: approvedActuals[0].lineId! }, select: { icRevisionId: true, icLineId: true } });
-          await tx.paymentRequestLine.create({ data: { projectId, requestId: saved.id, stableKey: `settlement:${saved.id}`, position: 0, description: kind === "REIMBURSEMENT" ? "Đối soát AC đã duyệt" : "Thanh toán AC đã duyệt", amount: body.amount!, icRevisionId: source.icRevisionId ?? revision.id, icLineId: source.icLineId ?? revision.lines[0]?.id ?? "UNBUDGETED", sourceSnapshot: json({ approvedActualRefs: approvedActuals.map(line => ({ stableLineId: line.stableLineId, versionId: line.versionId, approvalEventId: line.approvalEventId, approvalAttemptId: line.approvalAttemptId })) }), recipientKey: key, evidenceManifest: json([]) } });
+          await tx.paymentRequestLine.create({ data: { projectId, requestId: saved.id, stableKey: `settlement:${saved.id}`, position: 0, description: kind === "REIMBURSEMENT" ? "Đối soát AC đã duyệt" : "Thanh toán AC đã duyệt", amount: body.amount!, icRevisionId: source.icRevisionId ?? revision.id, icLineId: source.icLineId ?? revision.lines[0]?.id ?? "UNBUDGETED", sourceSnapshot: json({ selectedAdvances: body.selectedAdvanceSources ?? [], approvedActualRefs: approvedActuals.map(line => ({ stableLineId: line.stableLineId, versionId: line.versionId, approvalEventId: line.approvalEventId, approvalAttemptId: line.approvalAttemptId })) }), recipientKey: key, evidenceManifest: json([]) } });
         }
         if (beneficiary?.proofId) {
           const original = await tx.costFlowEvidence.findUnique({ where: { id: beneficiary.proofId } });
@@ -1834,14 +1867,13 @@ export async function executeFinance(projectId: string, expectedVersion: number,
           const cancellableIc = !!revision?.effective && ["SUBMITTED", "APPROVED", "RETURNED", "REJECTED"].includes(target?.state ?? "");
           if (!target || (!cancellableIc && target.state !== "APPROVED") || cash.some(c => c.requestId === target.id)) throw new Error("Hồ sơ đã thay đổi hoặc đã có giao dịch tiền, không được hủy theo nhánh chưa chi.");
           if (revision && cash.some(c => (requests.find(r => r.id === c.requestId)?.payload as RequestPayload)?.revisionId === revision.id)) throw new Error("Đã chi theo IC này, không được hủy theo nhánh chưa chi.");
+          if (await tx.settlementLock.count({ where: { projectId, actualCostApplication: { requestId: target.id } } })) throw new Error("Nguồn đã khóa trong quyết toán; cần dùng luồng điều chỉnh đã được duyệt.");
           if (revision) revision.effective = false;
           await tx.workflowRequest.update({ where: { id: target.id }, data: { state: "CANCELLED", version: { increment: 1 } } });
           await releaseVendorInvoiceApplications(tx, target.id, "CANCELLED");
           await tx.actualCostApplication.updateMany({ where: { requestId: target.id, state: "ACTIVE" }, data: { state: "RELEASED", releasedAt: new Date() } });
-          const retainedIds = (target.payload as RequestPayload).advanceApplicationIds ?? [];
-          await tx.advanceApplication.deleteMany({ where: { projectId, OR: [{ id: { in: retainedIds } }, { expenseId: `AC_SET:${target.id}` }] } });
-          const targetActuals = await tx.actualCostApplication.findMany({ where: { requestId: target.id }, select: { line: { select: { stableLineId: true } } } });
-          await tx.advanceApplication.deleteMany({ where: { expenseId: { in: targetActuals.map(item => item.line.stableLineId) }, projectId } });
+          const uses = await paymentAdvanceUses(tx, target);
+          if (uses.length) await tx.advanceApplication.updateMany({ where: { id: { in: uses.map(row => row.id) }, state: "ACTIVE" }, data: { state: "RELEASED", releasedAt: new Date(), releasedById: actor.id } });
         }
         if (request.kind === "IC") {
           const revision = data.revisions.find(r => r.requestId === request.id);
@@ -1875,10 +1907,10 @@ export async function executeFinance(projectId: string, expectedVersion: number,
           await releaseVendorInvoiceApplications(tx, request.id, next.state as "RETURNED" | "REJECTED" | "WITHDRAWN" | "CANCELLED");
         }
         if (action === "WITHDRAW" && next.state === "WITHDRAWN") {
-          const requestActuals = await tx.actualCostApplication.findMany({ where: { requestId: request.id }, select: { line: { select: { stableLineId: true } } } });
+          if (await tx.settlementLock.count({ where: { projectId, actualCostApplication: { requestId: request.id } } })) throw new Error("Nguồn đã khóa trong quyết toán; cần dùng luồng điều chỉnh đã được duyệt.");
           await tx.actualCostApplication.updateMany({ where: { requestId: request.id, state: "ACTIVE" }, data: { state: "RELEASED", releasedAt: new Date() } });
-          const retainedIds = Array.isArray((request.payload as RequestPayload).advanceApplicationIds) ? (request.payload as RequestPayload).advanceApplicationIds! : [];
-          await tx.advanceApplication.deleteMany({ where: { projectId, OR: [{ id: { in: retainedIds } }, { expenseId: `AC_SET:${request.id}` }, { expenseId: { in: requestActuals.map(item => item.line.stableLineId) } }] } });
+          const uses = await paymentAdvanceUses(tx, request);
+          if (uses.length) await tx.advanceApplication.updateMany({ where: { id: { in: uses.map(row => row.id) }, state: "ACTIVE" }, data: { state: "RELEASED", releasedAt: new Date(), releasedById: actor.id } });
         }
         await tx.workflowDecision.create({ data: { requestId: request.id, version: request.version + 1, step: request.currentStep, actorId: actor.id, action, reason: text(form, "reason") } });
         const decisionDetails = corrections.length || vendorChecks.length ? json({ ...(corrections.length ? { correctionItems: corrections } : {}), ...(vendorChecks.length ? { vendorChecks } : {}) }) : undefined;

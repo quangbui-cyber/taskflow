@@ -64,6 +64,11 @@ export async function vendorPaymentAction(_previous: VendorPaymentActionState, f
       files,
       selections: parsed.map(item => ({ stableLineId: String(item.stableLineId ?? ""), versionId: String(item.versionId ?? ""), approvalId: String(item.approvalId ?? ""), approvalAttemptId: String(item.approvalAttemptId ?? ""), amount: String(item.amount ?? "") })),
       idempotencyKey: supplierText(form, "idempotencyKey"),
+      parentRequestId: supplierText(form, "parentRequestId") || undefined,
+      sourceVersion: Number(form.get("sourceVersion")),
+      explanation: supplierText(form, "explanation"),
+      retainSourceFiles: form.get("sourceFileMode") === "RETAIN",
+      confirmSourceChange: form.get("sourceChangeConfirmed") === "yes",
       signatureData: form.get("signatureData"),
       signaturePin: form.get("signaturePin"),
     });

@@ -765,7 +765,7 @@ async function deriveSourcesForCreate(tx: Prisma.TransactionClient, projectId: s
 
   const allocations = await tx.costFlowCashAllocation.findMany({
     where: { projectId, direction: "OUT" },
-    include: { cash: true, requestLine: { include: { advanceApplications: true } } },
+    include: { cash: true, requestLine: { include: { advanceApplications: { where: { state: "ACTIVE" } } } } },
     orderBy: { createdAt: "asc" },
   });
   const evidenceIds = [...new Set(allocations.map(item => item.cash.evidenceId))];

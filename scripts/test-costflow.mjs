@@ -50,6 +50,7 @@ const phase12Suites = [
 ];
 const unitSuites = [
   "tests/payment-resubmission.test.ts",
+  "tests/payment-replacement.test.ts",
   "tests/retained-payment.test.ts",
   "tests/ac-mobile-list.test.ts",
   "tests/payment-entry.test.ts",
