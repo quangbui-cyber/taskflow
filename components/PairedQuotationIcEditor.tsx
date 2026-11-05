@@ -1,5 +1,6 @@
 "use client";
 
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { icSubmissionReadiness } from "@/lib/costflow/icSubmissionReadiness";
 import { useDirtyGuard } from "@/lib/ui/useDirtyGuard";
 
@@ -101,6 +102,8 @@ export default function PairedQuotationIcEditor({
   const [rows, setRows] = useState<PairedRow[]>(() =>
     hydratePairedEditorDefaults(normalizePairedRows(initial?.rows ?? pairedFromLegacy(source, revision)))
   );
+  const [finalizeConfirmOpen, setFinalizeConfirmOpen] = useState(false);
+  const [savedAt, setSavedAt] = useState(initial?.updatedAt ?? "");
   const [draftId, setDraftId] = useState(initial?.id ?? "");
   const [version, setVersion] = useState(finance.version);
   const [title, setTitle] = useState(initial?.title ?? source?.title ?? finance.project.name);
@@ -542,7 +545,16 @@ export default function PairedQuotationIcEditor({
             }));
             setSavedSnapshot(JSON.stringify(saved));
           }
-          if (result.draftId) setDraftId(result.draftId);
+          if (result.draftId) {
+            setDraftId(result.draftId);
+            if (!embedded) {
+              const url = new URL(window.location.href);
+              url.searchParams.set("draftId", result.draftId);
+              url.searchParams.delete("start");
+              window.history.replaceState(window.history.state, "", url);
+            }
+          }
+          if (result.savedAt) setSavedAt(result.savedAt);
           if (result.version !== undefined) setVersion(result.version);
           if (result.quotationId) setQuotationId(result.quotationId);
         }
@@ -563,8 +575,7 @@ export default function PairedQuotationIcEditor({
   const requestFinalize = () => {
     if (readinessIssues.length) setPreflightOpen(true);
     else {
-      if (typeof window !== "undefined" && !window.confirm("Bạn có chắc chắn muốn chốt phiên bản báo giá này? Sau khi chốt, phiên bản báo giá sẽ trở thành chính thức.")) return;
-      save("FINALIZE_PAIRED_QUOTATION", mode === "paired" && !locked ? "BOTH" : "QUOTE");
+      setFinalizeConfirmOpen(true);
     }
   };
 
@@ -772,6 +783,7 @@ export default function PairedQuotationIcEditor({
       </section>}
 
       <WorksheetSaveBar
+        savedAt={savedAt}
         mode={mode}
         locked={locked}
         saleTotal={saleTotal}
@@ -1026,6 +1038,7 @@ export default function PairedQuotationIcEditor({
         )}
         . Giá đã nhập được giữ.
       </Dialog>
+      <ConfirmDialog open={finalizeConfirmOpen} onClose={() => setFinalizeConfirmOpen(false)} title="Chốt phiên bản báo giá" confirmLabel="Chốt phiên bản báo giá" pending={pending} consequences={["Báo giá được lưu thành phiên bản phát hành để tra cứu và xuất cho khách.", "Thao tác này không gửi duyệt IC, không ghi nhận chi tiền hoặc đóng tài chính."]} onConfirm={() => { setFinalizeConfirmOpen(false); save("FINALIZE_PAIRED_QUOTATION", mode === "paired" && !locked ? "BOTH" : "QUOTE"); }} />
     </section>
   );
 }

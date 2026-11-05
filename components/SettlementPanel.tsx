@@ -15,6 +15,7 @@ import { Dialog } from "@/components/ui/Dialog";
 import { Input, Select, Textarea } from "@/components/ui/Field";
 import { Alert, Badge, EmptyState, Panel } from "@/components/ui/Presentation";
 import { displayMoney } from "@/lib/costflow/money";
+import { STATE_LABELS } from "@/lib/costflow/labels";
 import { recipientDisplayName } from "@/lib/costflow/labels";
 
 type SettlementDossierView = {
@@ -132,7 +133,7 @@ export default function SettlementPanel({ finance: baseFinance, user, canCreate 
             {!dossier
               ? "Chưa lập hồ sơ quyết toán tổng hợp"
               : current?.request.state !== "APPROVED"
-              ? `Hồ sơ v${current?.version} (${current?.request.state})`
+              ? `Hồ sơ v${current?.version} (${current ? STATE_LABELS[current.request.state] ?? "Chưa xác định" : "Chưa có hồ sơ"})`
               : warningLines.length > 0
               ? `Còn ${warningLines.length} dòng AC chưa DD duyệt`
               : `${current?.locks.length ?? 0} nguồn AC đã khóa SETTLED`}
@@ -218,7 +219,7 @@ export default function SettlementPanel({ finance: baseFinance, user, canCreate 
           <span>Chi tiết các trục trạng thái độc lập (Kiểm toán & Kỹ thuật)</span>
         </summary>
         <dl className="grid gap-3 pt-2 sm:grid-cols-2 xl:grid-cols-6 text-xs">
-          <div><dt className="text-[var(--text-secondary)]">Trạng thái duyệt</dt><dd className="font-semibold text-[var(--foreground)]">{current?.request.state ?? "Chưa có hồ sơ"}</dd></div>
+          <div><dt className="text-[var(--text-secondary)]">Trạng thái duyệt</dt><dd className="font-semibold text-[var(--foreground)]">{current ? STATE_LABELS[current.request.state] ?? "Chưa xác định" : "Chưa có hồ sơ"}</dd></div>
           <div><dt className="text-[var(--text-secondary)]">Khóa quyết toán</dt><dd className="font-semibold text-[var(--foreground)]">{current?.locks.length ? `${current.locks.length} khóa SETTLED` : "Chưa khóa"}</dd></div>
           <div><dt className="text-[var(--text-secondary)]">Tiến độ tiền</dt><dd className="font-semibold text-[var(--foreground)]">{!hasSettlementSources ? "Chưa đủ dữ liệu" : outstandingGross === "0" ? "Đã cân đối" : `Còn ${displayMoney(outstandingGross)}`}</dd></div>
           <div><dt className="text-[var(--text-secondary)]">Trạng thái ký</dt><dd className="font-semibold text-[var(--foreground)]">{current?.request.state === "APPROVED" ? "Xem riêng trên bản xuất" : "Chưa đến bước ký"}</dd></div>
@@ -232,11 +233,11 @@ export default function SettlementPanel({ finance: baseFinance, user, canCreate 
 
     {current && <>
       <Panel className="space-y-4">
-        <div className="flex flex-wrap items-start justify-between gap-3"><div><h3 className="font-bold">Hồ sơ quyết toán tổng hợp · v{current.version}</h3><p className="text-xs text-[var(--text-secondary)]">Request {current.request.id} · canonical hash {current.canonicalHash.slice(0, 12)}…</p></div><Badge tone={current.request.state === "APPROVED" ? "success" : current.request.state === "RETURNED" ? "danger" : "warning"}>{current.request.state}</Badge></div>
+        <div className="flex flex-wrap items-start justify-between gap-3"><div><h3 className="font-bold">Hồ sơ quyết toán tổng hợp · v{current.version}</h3><p className="text-xs text-[var(--text-secondary)]">Mã hồ sơ {current.request.id} · mã đối chiếu {current.canonicalHash.slice(0, 12)}…</p></div><Badge tone={current.request.state === "APPROVED" ? "success" : current.request.state === "RETURNED" ? "danger" : "warning"}>{STATE_LABELS[current.request.state] ?? "Chưa xác định"}</Badge></div>
         <ProjectSettlementTable projectId={finance.project.id} version={current} warnings={warningLines} paymentRows={settlementRows} recipientName={recipientName} />
         {canEditDossier && <div className="grid gap-4 [&_button]:min-h-11 lg:grid-cols-2">
           <SettlementEvidenceUploader finance={finance} requestId={current.request.id} settlementVersion={current.request.version} obligations={current.obligations} evidence={current.evidence} canEdit recipientName={recipientName} />
-          <ActionForm finance={finance} command={current.request.state === "RETURNED" ? "RESUBMIT_SETTLEMENT_DOSSIER" : "SUBMIT_SETTLEMENT_DOSSIER"} requestId={current.request.id} label={current.request.state === "RETURNED" ? "Gửi lại từ Quản lý" : "Gửi duyệt Manager → Accountant → CEO"}>
+          <ActionForm finance={finance} command={current.request.state === "RETURNED" ? "RESUBMIT_SETTLEMENT_DOSSIER" : "SUBMIT_SETTLEMENT_DOSSIER"} requestId={current.request.id} label={current.request.state === "RETURNED" ? "Gửi lại từ Quản lý" : "Gửi duyệt Quản lý → Kế toán → CEO"}>
             <input type="hidden" name="settlementVersion" value={current.request.version} />
             {current.request.state === "RETURNED" && <Textarea name="reason" label="Phản hồi sửa hồ sơ" required />}
             <Alert tone="info" title="Máy chủ sẽ tính lại toàn bộ">AC chưa duyệt và ba mục chứng từ cố định là các blocker tách biệt; giao diện không có quyền bỏ qua.</Alert>
@@ -260,7 +261,7 @@ export default function SettlementPanel({ finance: baseFinance, user, canCreate 
         </summary>
         <div className="mt-3 space-y-3">
           <p className="text-xs text-[var(--text-secondary)]">Mở lại hoặc thay thế tạo nguồn mới có liên kết; prior bytes, hash, cash, khóa và chữ ký giữ nguyên.</p>
-          <ol className="space-y-2">{dossier.versions.map(version => <li key={version.id} className="rounded-lg border border-[var(--border)] p-3 text-sm"><div className="flex flex-wrap items-center justify-between gap-2"><strong>v{version.version} · {version.request.state}</strong><Badge tone={version.id === current?.id ? "info" : "neutral"}>{version.id === current?.id ? "Hiện hành" : "Bất biến"}</Badge></div><p className="mt-1 text-xs text-[var(--text-secondary)]">{version.supersedesId ? `Kế tiếp ${version.supersedesId}` : "Phiên bản đầu"} · {version.replacementReason || "Không có lý do thay thế"}</p><p className="mt-1 break-all font-mono text-xs">{version.canonicalHash}</p></li>)}</ol>
+          <ol className="space-y-2">{dossier.versions.map(version => <li key={version.id} className="rounded-lg border border-[var(--border)] p-3 text-sm"><div className="flex flex-wrap items-center justify-between gap-2"><strong>v{version.version} · {STATE_LABELS[version.request.state] ?? "Chưa xác định"}</strong><Badge tone={version.id === current?.id ? "info" : "neutral"}>{version.id === current?.id ? "Hiện hành" : "Bất biến"}</Badge></div><p className="mt-1 text-xs text-[var(--text-secondary)]">{version.supersedesId ? `Kế tiếp ${version.supersedesId}` : "Phiên bản đầu"} · {version.replacementReason || "Không có lý do thay thế"}</p><p className="mt-1 break-all font-mono text-xs">{version.canonicalHash}</p></li>)}</ol>
         </div>
       </details>
     )}

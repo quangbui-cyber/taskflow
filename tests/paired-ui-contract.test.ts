@@ -42,7 +42,7 @@ test("paired UI contract: WorksheetDetailDrawer and Editor enforce destructive g
   const editor = source("components/PairedQuotationIcEditor.tsx");
 
   // Confirmation guard before removing from quote
-  assert.match(drawer, /window\.confirm\("Bạn có chắc chắn muốn bỏ dòng này khỏi báo giá\?"\)/);
+  assert.match(drawer, /<ConfirmDialog[\s\S]*title="Bỏ dòng khỏi báo giá"/);
   assert.match(drawer, /onRequestDelete\(detail\.itemId\)/);
   assert.match(drawer, />\s*Xóa hẳn\s*<\/Button>/);
   assert.match(editor, /title="Xóa hẳn hạng mục\?"/);
@@ -61,7 +61,7 @@ test("paired UI contract: WorksheetDetailDrawer and Editor enforce destructive g
   assert.match(drawer, /<Paperclip[^>]*aria-hidden="true"/);
 
   // Finalize confirmation guard in Editor
-  assert.match(editor, /window\.confirm\("Bạn có chắc chắn muốn chốt phiên bản báo giá này\?/);
+  assert.match(editor, /<ConfirmDialog[\s\S]*title="Chốt phiên bản báo giá"/);
 });
 
 test("paired UI contract: CustomerQuotationView applies tabular numbers and table caption", () => {
@@ -118,7 +118,7 @@ test("paired UI contract: QuotationSettingsDrawer and QuotationTotalsEditor enfo
   assert.match(settings, /tabular-nums/);
 
   // QuotationTotalsEditor delete guard
-  assert.match(totals, /window\.confirm\(`Bạn có chắc chắn muốn xóa dòng/);
+  assert.match(totals, /<ConfirmDialog[\s\S]*title="Xóa dòng tính tổng"/);
 
   // WorksheetHeader and WorksheetSaveBar clean copy
   assert.doesNotMatch(header, /Chốt phiên bản BG/);

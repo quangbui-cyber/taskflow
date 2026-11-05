@@ -1,7 +1,8 @@
 "use client";
 
-import type { RefObject } from "react";
+import { useState, type RefObject } from "react";
 import { Paperclip, ArrowUp, ArrowDown } from "lucide-react";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { Dialog } from "@/components/ui/Dialog";
 import { Button } from "@/components/ui/Button";
 import { Input, Select, Textarea } from "@/components/ui/Field";
@@ -71,6 +72,7 @@ export default function WorksheetDetailDrawer({
   onModeChangePrompt,
   onError
 }: WorksheetDetailDrawerProps) {
+  const [removeFromQuote, setRemoveFromQuote] = useState<string | null>(null);
   if (!open || !detail) return null;
 
   const outlineEntry = outlineById.get(detail.itemId);
@@ -90,7 +92,7 @@ export default function WorksheetDetailDrawer({
 
   const detailRole = outline.find(entry => entry.row.itemId === detail.itemId)?.role;
 
-  return (
+  return (<>
     <Dialog
       open={open}
       onClose={onClose}
@@ -416,9 +418,7 @@ export default function WorksheetDetailDrawer({
                 variant="secondary"
                 size="sm"
                 onClick={() => {
-                  if (typeof window !== "undefined" && !window.confirm("Bạn có chắc chắn muốn bỏ dòng này khỏi báo giá?")) return;
-                  onRemoveFromQuote(detail.itemId);
-                  onClose();
+                  setRemoveFromQuote(detail.itemId);
                 }}
               >
                 Bỏ khỏi báo giá
@@ -442,5 +442,6 @@ export default function WorksheetDetailDrawer({
         )}
       </fieldset>
     </Dialog>
-  );
+    <ConfirmDialog open={removeFromQuote !== null} onClose={() => setRemoveFromQuote(null)} title="Bỏ dòng khỏi báo giá" confirmLabel="Bỏ khỏi báo giá" pending={pending} consequences={["Dòng được bỏ khỏi phần bán trong nội dung đang sửa; hồ sơ đã lưu chưa thay đổi.", "Kiểm tra rồi lưu nháp để ghi nhận thay đổi."]} onConfirm={() => { if (removeFromQuote) onRemoveFromQuote(removeFromQuote); setRemoveFromQuote(null); onClose(); }} />
+  </>);
 }

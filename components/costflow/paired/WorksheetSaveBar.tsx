@@ -4,6 +4,7 @@ import { useState, useRef } from "react";
 import Link from "next/link";
 import { ChevronDown } from "lucide-react";
 import { Button } from "@/components/ui/Button";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { Dialog } from "@/components/ui/Dialog";
 import { Alert } from "@/components/ui/Presentation";
 import { displayMoney, source as moneySource } from "@/lib/costflow/money";
@@ -11,6 +12,7 @@ import { workspaceSaveLabel, type PairedSaveScope } from "@/lib/costflow/workspa
 import type { CostFlowActionState } from "@/app/actions/costflow";
 
 export interface WorksheetSaveBarProps {
+  savedAt?: string;
   mode: "quote" | "paired" | "ic";
   locked: boolean;
   saleTotal: { gross: string; incomplete: boolean; net: string; rawNet: string };
@@ -35,6 +37,7 @@ export interface WorksheetSaveBarProps {
 }
 
 export default function WorksheetSaveBar({
+  savedAt,
   mode,
   locked,
   saleTotal,
@@ -57,6 +60,7 @@ export default function WorksheetSaveBar({
   onStartPairedFromQuote,
   onDismissSuccess
 }: WorksheetSaveBarProps) {
+  const [quoteOnlyConfirmOpen, setQuoteOnlyConfirmOpen] = useState(false);
   const [saveMenuOpen, setSaveMenuOpen] = useState(false);
   const [quoteActionsOpen, setQuoteActionsOpen] = useState(false);
   const quoteActionsTrigger = useRef<HTMLButtonElement>(null);
@@ -64,15 +68,13 @@ export default function WorksheetSaveBar({
 
   const runSave = (scope: PairedSaveScope) => {
     setSaveMenuOpen(false);
-    if (
-      scope === "QUOTE" && mode === "paired" && hasBuyInputs && typeof window !== "undefined" &&
-      !window.confirm("Lần lưu này chỉ lưu Báo giá. Dữ liệu Giá vốn và minh chứng đang nhập sẽ không được lưu. Tiếp tục?")
-    ) return;
+    if (scope === "QUOTE" && mode === "paired" && hasBuyInputs) { setQuoteOnlyConfirmOpen(true); return; }
     onSave(scope);
   };
 
   return (
     <div className="tf-paired-save-bar">
+      {savedAt && <p className="tf-ui-help">Lưu gần nhất: <time dateTime={savedAt}>{new Date(savedAt).toLocaleString("vi-VN", {timeZone:"Asia/Ho_Chi_Minh"})}</time></p>}
       <div className="tf-paired-totals">
         {mode !== "ic" && (
           <span title={`Báo giá Gồm VAT: ${displayMoney(saleTotal.gross)}${saleTotal.incomplete ? " · Tạm tính" : ""}`}>
@@ -142,6 +144,7 @@ export default function WorksheetSaveBar({
         </div>
       </div>
 
+      <ConfirmDialog open={quoteOnlyConfirmOpen} onClose={() => setQuoteOnlyConfirmOpen(false)} title="Chỉ lưu Báo giá" confirmLabel="Chỉ lưu Báo giá" pending={pending} consequences={["Lần này chỉ lưu dữ liệu bán và Báo giá.", "Giá vốn và minh chứng IC đang nhập không nằm trong lần lưu này. Lưu Báo giá & IC để lưu cả hai phần."]} onConfirm={() => { setQuoteOnlyConfirmOpen(false); onSave("QUOTE"); }} />
       {state.error && <Alert tone="danger" title={state.error} />}
       <Dialog
         open={!!state.success}
