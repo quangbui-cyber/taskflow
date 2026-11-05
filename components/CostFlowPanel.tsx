@@ -30,6 +30,7 @@ import type { ApprovalStep } from "@/lib/workflow/approval";
 import { FilePlus2, Plus, Settings2 } from "lucide-react";
 
 export type Request = {
+  decisionPreviews?: Partial<Record<import("@/lib/workflow/approval").Decision, import("@/lib/costflow/nextStepProjection").NextStepPreview>>;
   id: string;
   module: string;
   parentId: string | null;
