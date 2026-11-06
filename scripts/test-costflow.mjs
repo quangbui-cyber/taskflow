@@ -5,6 +5,16 @@ const integration = process.argv.includes("--integration");
 const unitOnly = process.argv.includes("--unit");
 const checkIntegrationDatabaseUrl = process.argv.includes("--check-integration-database-url");
 const listOnly = process.argv.includes("--list");
+if (process.argv.includes("--phase16-rollback")) {
+  if (process.env.DATABASE_URL !== "postgresql://postgres@127.0.0.1:55439/taskflow") {
+    console.error("Phase16 rollback probes require only the existing pinned local taskflow database.");
+    process.exit(1);
+  }
+  const probe = spawnSync(process.execPath, ["--conditions=react-server", "--import=tsx", "--test", "tests/phase16-payment-postgres.integration.test.ts"], {
+    stdio: "inherit", env: { ...process.env, COSTFLOW_PHASE16_ROLLBACK_PROBES: "1" },
+  });
+  process.exit(probe.status ?? 1);
+}
 if (process.argv.includes("--review-readonly")) {
   if (process.env.DATABASE_URL !== "postgresql://postgres@127.0.0.1:55439/taskflow") {
     console.error("Read-only review probes require the pinned local taskflow URL.");
