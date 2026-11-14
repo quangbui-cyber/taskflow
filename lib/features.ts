@@ -51,3 +51,9 @@ export function creativeEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
 
 export const CREATIVE_DISABLED_MESSAGE = "Góc Đọc & Cảm Hứng đang tạm ẩn.";
 
+/** Điều phối chỉ bật khi môi trường đã sẵn sàng; thiếu/sai giá trị vẫn tắt. */
+export function workloadEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
+  const flag = env.WORKLOAD_ENABLED?.trim().toLowerCase();
+  return flag === "true" || flag === "1";
+}
+
