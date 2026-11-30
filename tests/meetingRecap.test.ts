@@ -623,7 +623,7 @@ const usage = (over: Partial<Record<string, number>> = {}) => ({
 });
 
 test("limits have safe defaults and can be raised with env vars, ignoring junk", () => {
-  // 3 giờ 45 mỗi file: đủ cho họp 2–3 giờ (ghi trong app 48 kbps ≈ 81 MB, dưới mức 100 MB của Groq).
+  // 3 giờ 45 mỗi file: đủ cho họp 2–3 giờ (ghi trong app 24 kbps ≈ 41 MB, file lớn được cắt nhỏ trước khi gửi Groq).
   assert.deepEqual(recapLimits(env({})), {
     maxAudioMinutes: 225,
     dailyAudioMinutes: 900,
@@ -691,7 +691,7 @@ test("a timed-out AI call is never retried, so it cannot be billed twice", async
   assert.equal(calls, 1);
 });
 
-test("a full-length in-app recording still fits Groq's file size limit", async () => {
+test("a full-length in-app recording still fits the upload limit", async () => {
   const { RECORDING_BITS_PER_SECOND } = await import("../lib/meetingRecorder");
   const { RECAP_MAX_AUDIO_BYTES } = await import("../lib/meetingRecap");
   const longest = recapLimits(env({})).maxAudioMinutes * 60 * (RECORDING_BITS_PER_SECOND / 8);

@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import {
   AlertTriangle,
   Copy,
+  Download,
   FileAudio,
   Mic,
   Pencil,
@@ -45,6 +46,8 @@ export type MeetingRecapView = {
   sentAt: string | null;
   savedToProject?: boolean;
   updatedAt: string;
+  /** Chép lời chưa xong và file ghi âm vẫn còn trên máy chủ */
+  hasAudio: boolean;
   stale: boolean;
 };
 
@@ -59,6 +62,17 @@ const formatDateTime = (value: string) =>
     month: "2-digit",
     year: "numeric",
   }).format(new Date(value));
+
+async function retryTranscription(meetingId: string): Promise<MeetingRecapActionState> {
+  try {
+    const res = await fetch(`/api/meetings/${meetingId}/recap/retry`, { method: "POST" });
+    if (res.ok) return { success: "Đang chép lời lại…" };
+    const data = (await res.json().catch(() => ({}))) as { error?: string };
+    return { error: data.error || "Chưa thử lại được. Tải lại trang rồi thử lần nữa." };
+  } catch {
+    return { error: "Không kết nối được. Kiểm tra mạng rồi thử lại." };
+  }
+}
 
 /** Bản chép lời đầy đủ, kèm cảnh báo khi có đoạn máy không chép được. */
 function TranscriptDetails({ recap, transcript }: { recap: MeetingRecapView; transcript: string }) {
@@ -348,6 +362,27 @@ export default function MeetingRecapPanel({
     );
   }
 
+  // Chép lời lỗi nhưng file ghi âm vẫn còn: thử lại ngay hoặc tải file về.
+  const keptAudioActions = recap?.hasAudio && (
+    <span className="flex flex-wrap gap-2">
+      {enabled && (
+        <button
+          type="button"
+          disabled={pending}
+          onClick={() => run(() => retryTranscription(meetingId))}
+          className="tf-button-secondary !min-h-8 !px-3 text-xs"
+        >
+          <RefreshCw size={14} aria-hidden="true" />
+          Thử lại
+        </button>
+      )}
+      <a href={`/api/meetings/${meetingId}/recap/audio`} download className="tf-button-secondary !min-h-8 !px-3 text-xs">
+        <Download size={14} aria-hidden="true" />
+        Tải file ghi âm
+      </a>
+    </span>
+  );
+
   // ----- Người tổ chức / admin -----
   return (
     <div className="space-y-5">
@@ -368,7 +403,9 @@ export default function MeetingRecapPanel({
           <span className="min-w-0 flex-1">
             {recap.transcript
               ? "Lần xử lý trước bị gián đoạn nhưng bản chép lời đã được lưu. Bấm Thử viết lại để viết biên bản."
-              : "Lần xử lý trước bị gián đoạn. Hãy tải file ghi âm lên lại."}
+              : recap.hasAudio
+                ? "Lần xử lý trước bị gián đoạn."
+                : "Lần xử lý trước bị gián đoạn. Hãy tải file ghi âm lên lại."}
           </span>
           {recap.transcript && enabled && (
             <button
@@ -381,6 +418,7 @@ export default function MeetingRecapPanel({
               Thử viết lại
             </button>
           )}
+          {keptAudioActions}
         </div>
       )}
 
@@ -399,6 +437,7 @@ export default function MeetingRecapPanel({
               Thử viết lại
             </button>
           )}
+          {keptAudioActions}
         </div>
       )}
 
@@ -567,7 +606,11 @@ export default function MeetingRecapPanel({
                 disabled={pending}
                 className="inline-flex items-center gap-1.5 text-xs font-medium text-zinc-500 hover:text-red-700"
                 onClick={() => {
-                  if (window.confirm("Xoá biên bản và bản chép lời của cuộc họp này? Không khôi phục được.")) {
+                  if (window.confirm(
+                      recap.hasAudio
+                        ? "Xoá biên bản và file ghi âm của cuộc họp này? Không khôi phục được."
+                        : "Xoá biên bản và bản chép lời của cuộc họp này? Không khôi phục được."
+                    )) {
                     run(() => deleteMeetingRecap(meetingId), () => setEditing(false));
                   }
                 }}

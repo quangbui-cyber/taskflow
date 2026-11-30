@@ -14,7 +14,17 @@ export const RECAP_THINKING_LEVELS = ["minimal", "low", "medium", "high"] as con
 export type RecapThinkingLevel = (typeof RECAP_THINKING_LEVELS)[number];
 
 /** Lỗi đã có câu báo tiếng Việt, hiện thẳng cho người dùng. */
-export class RecapServiceError extends Error {}
+export class RecapServiceError extends Error {
+  /** false = dịch vụ đã từ chối nên lượt này không tốn tiền, không tính vào hạn mức. */
+  billed: boolean;
+  constructor(message: string, { billed = true }: { billed?: boolean } = {}) {
+    super(message);
+    this.billed = billed;
+  }
+}
+
+/** Groq từ chối chính file này (400/413): có thể cắt hoặc nén lại rồi gửi lần nữa. */
+export class GroqRejectedError extends RecapServiceError {}
 
 export function recapModels(env: NodeJS.ProcessEnv = process.env) {
   return {
@@ -45,31 +55,57 @@ const isTimeout = (error: unknown) =>
   error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError");
 
 function groqError(status: number): RecapServiceError {
-  if (status === 401 || status === 403) return new RecapServiceError("Groq từ chối API key. Nhờ quản trị viên kiểm tra GROQ_API_KEY.");
-  if (status === 413) return new RecapServiceError("File ghi âm quá lớn so với gói Groq hiện tại.");
-  if (status === 429) return new RecapServiceError("Groq đang quá tải hoặc đã hết hạn mức. Thử lại sau ít phút.");
-  if (status === 400) return new RecapServiceError("Groq không đọc được file ghi âm này. Thử đổi sang mp3 hoặc m4a.");
+  const unbilled = { billed: false };
+  if (status === 401 || status === 403) {
+    return new RecapServiceError("Groq từ chối API key. Nhờ quản trị viên kiểm tra GROQ_API_KEY.", unbilled);
+  }
+  if (status === 429) return new RecapServiceError("Groq đang quá tải hoặc đã hết hạn mức. Thử lại sau ít phút.", unbilled);
+  if (status === 400 || status === 413) return new GroqRejectedError("Groq không chép lời được file ghi âm này.", unbilled);
   return new RecapServiceError(`Groq gặp lỗi (${status}). Thử lại sau ít phút.`);
 }
+
+/** Lý do Groq trả về, để ghi log: bỏ link (có chữ ký) và cắt ngắn. */
+export function groqErrorDetail(body: string): string {
+  let detail = body;
+  try {
+    const parsed = JSON.parse(body) as { error?: { message?: unknown } };
+    if (typeof parsed.error?.message === "string") detail = parsed.error.message;
+  } catch {
+    // Không phải JSON thì ghi nguyên văn.
+  }
+  return detail.replace(/https?:\/\/\S+/gi, "[link]").replace(/\s+/g, " ").trim().slice(0, 300);
+}
+
+type TranscribeOptions = {
+  prompt: string;
+  env?: NodeJS.ProcessEnv;
+  /** Tổng thời gian cho mọi lần gọi (kể cả thử lại sau lỗi 429/5xx). */
+  timeoutMs?: number;
+};
 
 /**
  * Chép lời một file ghi âm Groq tự tải về qua `audioUrl` (link ký có hạn),
  * nên server không phải giữ cả file trong bộ nhớ.
  */
-export async function transcribeAudioUrl({
-  audioUrl,
-  prompt,
-  env = process.env,
-  timeoutMs = 180_000,
-}: {
-  audioUrl: string;
-  prompt: string;
-  env?: NodeJS.ProcessEnv;
-  /** Tổng thời gian cho mọi lần gọi (kể cả thử lại sau lỗi 429/5xx). */
-  timeoutMs?: number;
-}): Promise<{ segments: TranscriptSegment[]; duration: number }> {
+export function transcribeAudioUrl({ audioUrl, ...options }: TranscribeOptions & { audioUrl: string }) {
+  return callGroq((form) => form.append("url", audioUrl), options);
+}
+
+/** Chép lời một phần nhỏ (dưới 25 MB), gửi thẳng dữ liệu cho Groq. */
+export function transcribeAudioFile({
+  file,
+  fileName,
+  ...options
+}: TranscribeOptions & { file: Blob; fileName: string }) {
+  return callGroq((form) => form.append("file", file, fileName), options);
+}
+
+async function callGroq(
+  attach: (form: FormData) => void,
+  { prompt, env = process.env, timeoutMs = 180_000 }: TranscribeOptions
+): Promise<{ segments: TranscriptSegment[]; duration: number }> {
   const apiKey = env.GROQ_API_KEY?.trim();
-  if (!apiKey) throw new RecapServiceError("Chưa cấu hình GROQ_API_KEY.");
+  if (!apiKey) throw new RecapServiceError("Chưa cấu hình GROQ_API_KEY.", { billed: false });
   // Một hạn chót chung: lần thử lại chỉ dùng phần thời gian còn lại.
   const deadline = Date.now() + timeoutMs;
 
@@ -78,7 +114,7 @@ export async function transcribeAudioUrl({
     if (timeLeft < 10_000) throw new RecapServiceError("Groq xử lý quá lâu. Thử lại với file ngắn hơn.");
     const form = new FormData();
     form.append("model", recapModels(env).transcribe);
-    form.append("url", audioUrl);
+    attach(form);
     form.append("language", "vi");
     form.append("response_format", "verbose_json");
     form.append("temperature", "0");
@@ -115,7 +151,8 @@ export async function transcribeAudioUrl({
       await wait(Math.min(Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter * 1000 : attempt * 5000, 20_000));
       continue;
     }
-    console.warn(`Groq transcription failed with status ${res.status}.`);
+    const detail = groqErrorDetail(await res.text().catch(() => ""));
+    console.warn(`Groq transcription failed with status ${res.status}: ${detail || "no details"}`);
     throw groqError(res.status);
   }
 }

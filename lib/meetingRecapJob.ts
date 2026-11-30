@@ -1,4 +1,4 @@
-import { del, issueSignedToken, presignUrl } from "@vercel/blob";
+import { del, get, head, issueSignedToken, presignUrl } from "@vercel/blob";
 import { randomUUID } from "node:crypto";
 import { archivePublishedRecap } from "@/lib/recapProject";
 import { pushPendingFiles } from "@/lib/driveStorage";
@@ -16,6 +16,7 @@ import {
   transcriptionHintWords,
   type TranscriptSegment,
   limitTranscriptForSummary,
+  RECAP_AUDIO_KEEP_MS,
   RECAP_STALE_MS,
   recapActionItemRows,
   renderRecapContent,
@@ -24,13 +25,13 @@ import {
   RECAP_SUMMARY_TIMEOUT_MS,
   RecapServiceError,
   summarizeTranscript,
-  transcribeAudioUrl,
 } from "@/lib/meetingRecapAi";
 import { loadRecapUsage } from "@/lib/meetingRecapData";
 import { recapLimits, retranscribeAllowed, summaryLimitReason } from "@/lib/meetingRecapLimits";
 import { loadRecapGlossary } from "@/lib/recapGlossaryData";
 import { notify } from "@/lib/notify";
 import { prisma } from "@/lib/prisma";
+import { createTranscriber } from "@/lib/recapTranscriber";
 
 const SIGNED_URL_TTL_MS = 30 * 60 * 1000;
 // Lượt chạy nền có 300 giây (maxDuration); chừa lại một chút để kịp ghi lỗi nếu hết giờ.
@@ -52,6 +53,42 @@ export async function deleteRecapAudio(pathname: string | null | undefined): Pro
   }
 }
 
+/** Xoá file và bỏ liên kết, trừ khi biên bản đã chuyển sang file khác. */
+async function dropRecapAudio(recapId: string, pathname: string): Promise<boolean> {
+  if (!(await deleteRecapAudio(pathname))) return false;
+  await prisma.meetingRecap.updateMany({
+    where: { id: recapId, audioPathname: pathname },
+    data: { audioPathname: null },
+  });
+  return true;
+}
+
+/** Mở file ghi âm để đọc; null nếu file không còn. */
+export async function openRecapAudio(pathname: string) {
+  const result = await get(pathname, { access: "private", useCache: false });
+  return result?.statusCode === 200 ? result : null;
+}
+
+async function recapTranscriber(pathname: string, audioSeconds: number) {
+  const size = await head(pathname).then(
+    (blob) => blob.size,
+    () => {
+      throw new RecapServiceError("Không mở được file ghi âm. Thử lại sau ít phút.", { billed: false });
+    }
+  );
+  return createTranscriber({
+    pathname,
+    sizeBytes: size,
+    audioSeconds,
+    signedUrl: () => signedAudioUrl(pathname),
+    openStream: async () => {
+      const audio = await openRecapAudio(pathname);
+      if (!audio) throw new Error("Meeting recap audio is missing.");
+      return audio.stream;
+    },
+  });
+}
+
 async function signedAudioUrl(pathname: string): Promise<string> {
   const token = await issueSignedToken({
     pathname,
@@ -68,7 +105,7 @@ async function signedAudioUrl(pathname: string): Promise<string> {
  * Chỉ làm khi đủ hạn mức phút trong ngày và đủ thời gian; lỗi ở bước này không làm hỏng biên bản.
  */
 async function retranscribeBadParts({
-  audioUrl,
+  transcriber,
   meetingId,
   userId,
   primary,
@@ -76,7 +113,7 @@ async function retranscribeBadParts({
   billedSeconds,
   timeoutMs,
 }: {
-  audioUrl: string;
+  transcriber: ReturnType<typeof createTranscriber>;
   meetingId: string;
   userId: string | null;
   primary: TranscriptSegment[];
@@ -94,7 +131,7 @@ async function retranscribeBadParts({
     await prisma.meetingRecapRun.create({
       data: { meetingId, userId, kind: "RETRANSCRIBE", audioSeconds: billedSeconds },
     });
-    const retry = await transcribeAudioUrl({ audioUrl, prompt: "", timeoutMs });
+    const retry = await transcriber.transcribe({ prompt: "", timeoutMs });
     console.info(`Meeting recap: re-transcribed ${Math.round(badSeconds)}s of unclear audio without the hint.`);
     return cleanTranscriptSegments(retry.segments);
   } catch (error) {
@@ -132,15 +169,18 @@ export async function runMeetingRecap(recapId: string, startedAt: Date): Promise
   // Từ điển lỗi thì vẫn chạy bình thường, chỉ thiếu phần gợi ý thêm.
   const glossary = await loadRecapGlossary().catch(() => ({ terms: [], rules: [] }));
 
+  const currentRun = { meetingId: meeting.id, kind: "TRANSCRIBE", createdAt: { gte: startedAt } };
+  let transcriber: ReturnType<typeof createTranscriber> | null = null;
+
   try {
     let transcript = recap.transcript ?? "";
 
     if (recap.audioPathname && !recap.transcript) {
       await prisma.meetingRecap.updateMany({ where: current, data: { stage: "TRANSCRIBING" } });
-      const audioUrl = await signedAudioUrl(recap.audioPathname);
+      const run = await prisma.meetingRecapRun.findFirst({ where: currentRun, select: { audioSeconds: true } });
+      transcriber = await recapTranscriber(recap.audioPathname, run?.audioSeconds ?? 0);
       const firstStartedAt = Date.now();
-      const result = await transcribeAudioUrl({
-        audioUrl,
+      const result = await transcriber.transcribe({
         prompt: buildTranscriptionPrompt(
           meeting.title,
           personNames,
@@ -151,7 +191,7 @@ export async function runMeetingRecap(recapId: string, startedAt: Date): Promise
       const billedSeconds = Math.max(1, Math.ceil(result.duration));
       // Thay số phút ước tính bằng số phút Groq thật sự tính tiền.
       await prisma.meetingRecapRun.updateMany({
-        where: { meetingId: meeting.id, kind: "TRANSCRIBE", createdAt: { gte: startedAt } },
+        where: currentRun,
         data: { audioSeconds: billedSeconds },
       });
       const primary = cleanTranscriptSegments(result.segments);
@@ -166,7 +206,7 @@ export async function runMeetingRecap(recapId: string, startedAt: Date): Promise
         // Lần hai chỉ dùng thời gian còn lại sau khi chừa phần viết biên bản, và cần ít nhất bằng lần đầu.
         const retryBudget = RUN_BUDGET_MS - (Date.now() - runStartedAt) - SUMMARY_RESERVE_MS;
         const recovered = await retranscribeBadParts({
-          audioUrl,
+          transcriber,
           meetingId: meeting.id,
           userId: recap.createdById,
           primary,
@@ -176,17 +216,16 @@ export async function runMeetingRecap(recapId: string, startedAt: Date): Promise
         });
         if (recovered.length) transcript = formatTranscript(mergeRecoveredSegments(primary, hintWords, recovered));
       }
-      const deleted = await deleteRecapAudio(recap.audioPathname);
-      const saved = await prisma.meetingRecap.updateMany({
-        where: current,
-        data: {
-          transcript,
-          audioSeconds: Math.round(result.duration),
-          audioPathname: deleted ? null : recap.audioPathname,
-          stage: "SUMMARIZING",
-        },
-      });
-      if (saved.count === 0) return;
+      // Không có lời nói nào thì giữ lại file để người ghi biên bản nghe lại.
+      if (transcript.trim()) {
+        const saved = await prisma.meetingRecap.updateMany({
+          where: current,
+          data: { transcript, audioSeconds: Math.round(result.duration), stage: "SUMMARIZING" },
+        });
+        if (saved.count === 0) return;
+        // Chỉ xoá file sau khi bản chép lời đã nằm trong database.
+        await dropRecapAudio(recap.id, recap.audioPathname);
+      }
     } else if (transcript) {
       // Viết lại từ bản chép lời cũ: đổi các dòng chép lại gợi ý / rơi dấu thành "(không nghe rõ)".
       const cleaned = cleanStoredTranscript(transcript, hintWords);
@@ -197,7 +236,7 @@ export async function runMeetingRecap(recapId: string, startedAt: Date): Promise
     }
 
     if (!transcript.trim()) {
-      throw new RecapServiceError("Không nghe được lời nói nào trong file ghi âm. Kiểm tra lại file rồi tải lên lần nữa.");
+      throw new RecapServiceError("Không nghe được lời nói nào trong file ghi âm.");
     }
 
     // Không đủ thời gian thì dừng trước khi tính lượt; bản chép lời đã lưu để viết lại ở lượt mới.
@@ -245,73 +284,62 @@ export async function runMeetingRecap(recapId: string, startedAt: Date): Promise
     const message =
       error instanceof RecapServiceError ? error.message : "Không tạo được biên bản. Thử lại sau ít phút.";
     if (!(error instanceof RecapServiceError)) console.error("Meeting recap failed", error);
-    const latest = await prisma.meetingRecap.findFirst({ where: current, select: { audioPathname: true } });
-    if (!latest) return;
-    const deleted = await deleteRecapAudio(latest.audioPathname);
+    // File ghi âm được giữ lại khi chưa có bản chép lời (cron dọn sau RECAP_AUDIO_KEEP_MS).
     const failed = await prisma.meetingRecap.updateMany({
       where: current,
-      data: {
-        status: "FAILED",
-        stage: null,
-        error: message,
-        audioPathname: deleted ? null : latest.audioPathname,
-      },
+      data: { status: "FAILED", stage: null, error: message },
     });
     if (failed.count > 0) {
+      // Groq từ chối trước khi chép thì không tính vào hạn mức, để còn lượt thử lại.
+      if (error instanceof RecapServiceError && !error.billed) {
+        await prisma.meetingRecapRun.deleteMany({ where: currentRun });
+      }
       await notify(managerIds, {
         type: "MEETING_RECAP_FAILED",
         message: `Chưa tạo được biên bản họp “${meeting.title}”: ${message}`,
         meetingId: meeting.id,
       });
     }
+  } finally {
+    await transcriber?.cleanup().catch(() => undefined);
   }
 }
 
 /**
- * Chạy trong cron hằng ngày: lần xử lý bị treo (quá 15 phút) chuyển sang lỗi,
- * và file ghi âm còn sót trên Blob (do lần xoá trước thất bại) được xoá.
+ * Chạy trong cron hằng ngày: lần xử lý bị treo (quá 15 phút) chuyển sang lỗi, và xoá file ghi âm
+ * không còn cần: đã có bản chép lời, hoặc chép lỗi mà để quá hạn giữ.
  */
 export async function cleanupMeetingRecaps(now = new Date()) {
   const staleBefore = new Date(now.getTime() - RECAP_STALE_MS);
-  const stuck = await prisma.meetingRecap.findMany({
+  const stuck = await prisma.meetingRecap.updateMany({
     where: {
       status: "PROCESSING",
       OR: [{ processingStartedAt: null }, { processingStartedAt: { lt: staleBefore } }],
     },
-    select: { id: true, processingStartedAt: true, audioPathname: true },
+    data: { status: "FAILED", stage: null, error: "Xử lý bị gián đoạn." },
   });
-  for (const recap of stuck) {
-    const deleted = await deleteRecapAudio(recap.audioPathname);
-    await prisma.meetingRecap.updateMany({
-      where: { id: recap.id, status: "PROCESSING", processingStartedAt: recap.processingStartedAt },
-      data: {
-        status: "FAILED",
-        stage: null,
-        error: "Xử lý bị gián đoạn. Hãy tải file ghi âm lên lại.",
-        audioPathname: deleted ? null : recap.audioPathname,
-      },
-    });
-  }
 
   const leftovers = await prisma.meetingRecap.findMany({
-    where: { status: { not: "PROCESSING" }, audioPathname: { not: null } },
+    where: {
+      status: { not: "PROCESSING" },
+      audioPathname: { not: null },
+      OR: [
+        { transcript: { not: null } },
+        { processingStartedAt: null },
+        { processingStartedAt: { lt: new Date(now.getTime() - RECAP_AUDIO_KEEP_MS) } },
+      ],
+    },
     select: { id: true, audioPathname: true },
   });
   let cleaned = 0;
   for (const recap of leftovers) {
-    if (await deleteRecapAudio(recap.audioPathname)) {
-      await prisma.meetingRecap.updateMany({
-        where: { id: recap.id, audioPathname: recap.audioPathname },
-        data: { audioPathname: null },
-      });
-      cleaned += 1;
-    }
+    if (recap.audioPathname && (await dropRecapAudio(recap.id, recap.audioPathname))) cleaned += 1;
   }
   // Nhật ký lượt dùng chỉ cần cho hạn mức ngày và đối chiếu chi phí gần đây.
   await prisma.meetingRecapRun.deleteMany({
     where: { createdAt: { lt: new Date(now.getTime() - 90 * 24 * 60 * 60 * 1000) } },
   });
-  return { stuck: stuck.length, cleaned };
+  return { stuck: stuck.count, cleaned };
 }
 
 /**

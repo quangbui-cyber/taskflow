@@ -5,8 +5,9 @@
 
 import { glossaryPromptLines, type GlossaryTerm } from "@/lib/recapGlossary";
 
-export const RECAP_MAX_AUDIO_BYTES = 100 * 1024 * 1024; // giới hạn file của Groq (gói Developer)
+export const RECAP_MAX_AUDIO_BYTES = 100 * 1024 * 1024; // file lớn được cắt thành phần nhỏ trước khi gửi Groq
 export const RECAP_STALE_MS = 15 * 60 * 1000; // xử lý lâu hơn mức này coi như bị treo
+export const RECAP_AUDIO_KEEP_MS = 14 * 24 * 60 * 60 * 1000; // chép lời lỗi: giữ file ghi âm 14 ngày
 export const RECAP_CONTENT_MAX = 30_000;
 export const RECAP_TRANSCRIPT_PROMPT_MAX = 400; // Groq giới hạn prompt 224 token
 export const RECAP_PATH_PREFIX = "meeting-recaps";
