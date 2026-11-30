@@ -32,6 +32,7 @@ import { loadRecapGlossary } from "@/lib/recapGlossaryData";
 import { notify } from "@/lib/notify";
 import { prisma } from "@/lib/prisma";
 import { createTranscriber } from "@/lib/recapTranscriber";
+import { sonioxEnabled, transcribeWithSoniox } from "@/lib/sonioxTranscribe";
 
 const SIGNED_URL_TTL_MS = 30 * 60 * 1000;
 // Lượt chạy nền có 300 giây (maxDuration); chừa lại một chút để kịp ghi lỗi nếu hết giờ.
@@ -40,6 +41,9 @@ const MIN_SUMMARY_TIMEOUT_MS = 45_000;
 // Chừa cho phần viết biên bản khi quyết định có chép lại lần hai hay không.
 const SUMMARY_RESERVE_MS = 90_000;
 const MIN_RETRY_MS = 30_000;
+// Soniox quá thời gian này thì chuyển sang Groq, vẫn còn đủ giờ để chép.
+const SONIOX_TIMEOUT_MS = 150_000;
+const GROQ_TIMEOUT_MS = 180_000;
 
 /** Xoá file ghi âm tạm; lỗi xoá không làm hỏng biên bản (cron dọn lại sau). */
 export async function deleteRecapAudio(pathname: string | null | undefined): Promise<boolean> {
@@ -87,6 +91,22 @@ async function recapTranscriber(pathname: string, audioSeconds: number) {
       return audio.stream;
     },
   });
+}
+
+/** Chép lời bằng Soniox; null nếu chưa bật hoặc lỗi (khi đó dùng Groq). */
+async function trySoniox(pathname: string, terms: string[]) {
+  if (!sonioxEnabled()) return null;
+  try {
+    const result = await transcribeWithSoniox({
+      audioUrl: await signedAudioUrl(pathname),
+      terms,
+      timeoutMs: SONIOX_TIMEOUT_MS,
+    });
+    return result.segments.length ? result : null;
+  } catch (error) {
+    console.warn("Soniox transcription failed; using Groq.", error instanceof Error ? error.message : "");
+    return null;
+  }
 }
 
 async function signedAudioUrl(pathname: string): Promise<string> {
@@ -180,7 +200,12 @@ export async function runMeetingRecap(recapId: string, startedAt: Date): Promise
       const run = await prisma.meetingRecapRun.findFirst({ where: currentRun, select: { audioSeconds: true } });
       transcriber = await recapTranscriber(recap.audioPathname, run?.audioSeconds ?? 0);
       const firstStartedAt = Date.now();
-      const result = await transcriber.transcribe({
+      const soniox = await trySoniox(recap.audioPathname, [
+        ...personNames,
+        ...glossary.terms.map((term) => term.text),
+      ]);
+      const result = soniox ?? await transcriber.transcribe({
+        timeoutMs: Math.min(GROQ_TIMEOUT_MS, RUN_BUDGET_MS - (Date.now() - runStartedAt) - 10_000),
         prompt: buildTranscriptionPrompt(
           meeting.title,
           personNames,
@@ -194,9 +219,10 @@ export async function runMeetingRecap(recapId: string, startedAt: Date): Promise
         where: currentRun,
         data: { audioSeconds: billedSeconds },
       });
-      const primary = cleanTranscriptSegments(result.segments);
-      transcript = formatTranscript(mergeRecoveredSegments(primary, hintWords));
-      if (badTranscriptWindows(primary, hintWords).length > 0) {
+      const primary = soniox ? soniox.segments : cleanTranscriptSegments(result.segments);
+      transcript = formatTranscript(soniox ? primary : mergeRecoveredSegments(primary, hintWords));
+      // Lỗi chép lại gợi ý / rơi dấu chỉ có ở Whisper (Groq).
+      if (!soniox && badTranscriptWindows(primary, hintWords).length > 0) {
         // Lưu lần đầu trước khi chép lại: lượt chạy có bị cắt giữa chừng thì vẫn còn bản chép lời để viết lại.
         const firstSaved = await prisma.meetingRecap.updateMany({
           where: current,
