@@ -276,6 +276,9 @@ app lưu lại bản chép lời và biên bản.
 4. Vercel → Settings → Environment Variables → thêm, lưu dạng Sensitive:
    - `GROQ_API_KEY`
    - `GEMINI_API_KEY`
+   - `SONIOX_API_KEY` (không bắt buộc): có thì chép lời bằng Soniox, phân biệt người nói; lỗi thì tự chuyển
+     sang Groq. Tạo key tại <https://console.soniox.com>. Âm thanh cuộc họp được gửi cho Soniox; bản chép
+     lời trên Soniox bị xoá ngay sau khi lấy về.
 5. **Redeploy.** Nút **Tạo biên bản** hiện trên các cuộc họp đã bắt đầu.
 
 Thiếu một trong ba khoá (`GROQ_API_KEY`, `GEMINI_API_KEY`, `BLOB_READ_WRITE_TOKEN`) thì
