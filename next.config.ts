@@ -38,6 +38,10 @@ const nextConfig: NextConfig = {
       "./assets/fonts/DancingScript.ttf",
       "./public/brand/creative-station-logo-email.png",
     ],
+    // Cắt file ghi âm dài trước khi gửi Groq: kèm chương trình ffmpeg vào các route chạy chép lời.
+    "/api/meetings/*/recap": ["./node_modules/@ffmpeg-installer/linux-x64/ffmpeg"],
+    "/api/meetings/*/recap/retry": ["./node_modules/@ffmpeg-installer/linux-x64/ffmpeg"],
+    "/api/ext/meetings/*/recap": ["./node_modules/@ffmpeg-installer/linux-x64/ffmpeg"],
     "/mail/**": [
       "./assets/fonts/DancingScript.ttf",
       "./public/brand/creative-station-logo-email.png",

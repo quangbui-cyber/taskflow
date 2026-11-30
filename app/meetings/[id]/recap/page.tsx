@@ -238,6 +238,7 @@ export default async function MeetingRecapPage({
                     sentAt: recap.sentAt?.toISOString() ?? null,
                     savedToProject: Boolean(meeting.projectId && recap.projectFileId),
                     updatedAt: (canManage ? recap.updatedAt : recap.sentAt ?? meeting.createdAt).toISOString(),
+                    hasAudio: canManage && Boolean(recap.audioPathname) && !recap.transcript,
                     stale: canManage && isRecapStale(recap, now),
                   }
                 : null
