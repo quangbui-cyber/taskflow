@@ -21,6 +21,7 @@ import {
 import { buildCustomerEmail, previewHtml, type MailContent } from "@/lib/customerMailEmail";
 import { deliverEmail, isSenderConfigured, normalizeSmtpRef } from "@/lib/email";
 import { sendCampaignBatch } from "@/lib/customerMailSend";
+import { wakeAt } from "@/lib/cronWake";
 
 export type MailActionState = { error?: string; success?: string };
 
@@ -430,6 +431,7 @@ export async function sendCampaignNow(campaignId: string): Promise<MailActionSta
   });
   if (!started.count) return { error: "Chiến dịch đã được gửi." };
   await logEvent(campaignId, user.id, "send", `Gửi ngay ${found.campaign.recipients.length} thư`);
+  await wakeAt("customer-mail", now);
   // Gửi lượt đầu ngay sau khi trả lời; cron mỗi phút gửi tiếp phần còn lại.
   after(() => sendCampaignBatch(campaignId, { deadline: Date.now() + 50_000 }).catch(() => undefined));
   refresh(campaignId);
@@ -450,6 +452,7 @@ export async function scheduleCampaign(campaignId: string, localDateTime: string
   });
   if (!updated.count) return { error: "Chiến dịch đã được gửi." };
   await logEvent(campaignId, user.id, "schedule", `Hẹn gửi lúc ${formatVietnamDateTime(sendAt)}`);
+  await wakeAt("customer-mail", sendAt);
   refresh(campaignId);
   return { success: `Đã hẹn gửi lúc ${formatVietnamDateTime(sendAt)}.` };
 }
@@ -480,6 +483,7 @@ export async function retryFailed(campaignId: string): Promise<MailActionState> 
   if (!reset.count) return { error: "Không có thư lỗi để gửi lại." };
   await prisma.mailCampaign.update({ where: { id: campaignId }, data: { status: "sending", finishedAt: null } });
   await logEvent(campaignId, user.id, "retry", `Gửi lại ${reset.count} thư lỗi`);
+  await wakeAt("customer-mail", new Date());
   after(() => sendCampaignBatch(campaignId, { deadline: Date.now() + 50_000 }).catch(() => undefined));
   refresh(campaignId);
   return { success: `Đang gửi lại ${reset.count} thư.` };
