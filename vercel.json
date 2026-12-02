@@ -16,7 +16,7 @@
     },
     {
       "path": "/api/cron/meeting-starts",
-      "schedule": "* 0-12 * * 1-5"
+      "schedule": "* * * * *"
     },
     {
       "path": "/api/cron/drive-sync",
@@ -32,7 +32,7 @@
     },
     {
       "path": "/api/cron/customer-mail",
-      "schedule": "* 0-12 * * 1-5"
+      "schedule": "* * * * *"
     }
   ]
 }

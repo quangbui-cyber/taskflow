@@ -2,6 +2,7 @@ import { verifyExtensionToken } from "@/lib/extensionAuth";
 import { handleCorsPreflight, jsonWithCors } from "@/lib/extensionCors";
 import { parseMeetCode } from "@/lib/meetLink";
 import { prisma } from "@/lib/prisma";
+import { wakeAt } from "@/lib/cronWake";
 
 export const runtime = "nodejs";
 
@@ -55,6 +56,8 @@ export async function POST(request: Request) {
       meetingUrl: true,
     },
   });
+
+  await wakeAt("meeting-starts", now);
 
   return jsonWithCors(
     {

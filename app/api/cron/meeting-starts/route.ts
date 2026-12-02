@@ -1,4 +1,5 @@
-import { sendMeetingStartPrompts } from "@/lib/meetingStartPrompts";
+import { readWake, sleepUntil } from "@/lib/cronWake";
+import { nextMeetingStartPromptAt, sendMeetingStartPrompts } from "@/lib/meetingStartPrompts";
 
 export const runtime = "nodejs";
 
@@ -8,8 +9,14 @@ export async function GET(request: Request) {
   if (!cronSecret || request.headers.get("authorization") !== `Bearer ${cronSecret}`) {
     return new Response("Unauthorized", { status: 401 });
   }
+  // Chưa đến giờ cuộc họp nào thì không chạm database, để Neon được tắt.
+  const wake = await readWake("meeting-starts");
+  if (!wake.due) return Response.json({ ok: true, skipped: true });
   try {
-    return Response.json({ ok: true, ...(await sendMeetingStartPrompts()) });
+    const now = new Date();
+    const result = await sendMeetingStartPrompts(now);
+    await sleepUntil("meeting-starts", await nextMeetingStartPromptAt(now), wake.seen, now);
+    return Response.json({ ok: true, ...result });
   } catch (error) {
     console.error("Meeting start prompts failed", error);
     return Response.json({ ok: false }, { status: 503 });

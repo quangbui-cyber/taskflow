@@ -154,3 +154,15 @@ export async function processCustomerMail({ budget = SEND_BATCH_SIZE, timeLimitM
   }
   return { campaigns: campaigns.length, sent, failed };
 }
+
+/** Lần kế tiếp cron thư khách có việc: ngay lượt sau nếu còn chiến dịch đang gửi, không thì giờ hẹn sớm nhất. */
+export async function nextCustomerMailAt(now = new Date()): Promise<Date | null> {
+  const sending = await prisma.mailCampaign.findFirst({ where: { status: "sending" }, select: { id: true } });
+  if (sending) return now;
+  const scheduled = await prisma.mailCampaign.findFirst({
+    where: { status: "scheduled", sendAt: { not: null } },
+    orderBy: { sendAt: "asc" },
+    select: { sendAt: true },
+  });
+  return scheduled?.sendAt ?? null;
+}
