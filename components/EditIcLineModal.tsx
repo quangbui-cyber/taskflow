@@ -93,17 +93,19 @@ export default function EditIcLineModal({
     : null;
 
   const hasUnsavedChanges = Boolean(
-    description !== (line?.description ?? "")
-      || unit !== (line?.unit?.trim() ? line.unit : (initialQuoteUnit || "Gói"))
-      || quantity !== (line?.quantity?.trim() ? line.quantity : (initialQuoteQty || "1"))
-      || days !== (line?.days ?? "")
-      || unitPrice !== (line?.unitPrice ?? "")
-      || basis !== ((line?.basis as "NET" | "GROSS") || "NET")
-      || vatPercent !== (line?.vatPercent ?? "8")
-      || vendorId !== (line?.vendorId ?? "")
-      || internalNotes !== (line?.internalNotes ?? "")
-      || selectedQuotationId !== (line?.quotationId ?? initialMatch?.quotation.id ?? (quotations.slice(-1)[0]?.id ?? ""))
-      || selectedQuotationLineId !== (line?.quotationLineId ?? initialMatch?.line.id ?? "")
+    isEditableDraft && (
+      description !== (line?.description ?? "")
+        || unit !== (line?.unit?.trim() ? line.unit : (initialQuoteUnit || "Gói"))
+        || quantity !== (line?.quantity?.trim() ? line.quantity : (initialQuoteQty || "1"))
+        || days !== (line?.days ?? "")
+        || unitPrice !== (line?.unitPrice ?? "")
+        || basis !== ((line?.basis as "NET" | "GROSS") || "NET")
+        || vatPercent !== (line?.vatPercent ?? "8")
+        || vendorId !== (line?.vendorId ?? "")
+        || internalNotes !== (line?.internalNotes ?? "")
+        || selectedQuotationId !== (line?.quotationId ?? initialMatch?.quotation.id ?? (quotations.slice(-1)[0]?.id ?? ""))
+        || selectedQuotationLineId !== (line?.quotationLineId ?? initialMatch?.line.id ?? "")
+    )
   );
 
   const requestClose = () => {
@@ -353,7 +355,7 @@ export default function EditIcLineModal({
                 </div>
                 <div>
                   <span className="text-[var(--text-secondary)]">Đơn giá mua:</span>{" "}
-                  <strong>{line?.unitPrice} ({line?.basis})</strong>
+                  <strong>{line?.unitPrice ? displayMoney(line.unitPrice) : "—"} ({line?.basis})</strong>
                 </div>
                 <div>
                   <span className="text-[var(--text-secondary)]">Chi phí Gross:</span>{" "}

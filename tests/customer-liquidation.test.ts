@@ -59,11 +59,11 @@ test("customer accounting: finalized quotation then PO are explicit fallbacks an
   assert.equal(empty.margin.source, "NO_REVENUE_SOURCE");
 });
 
-test("customer accounting UI: Scope owns liquidation while AR and outgoing cash remain visibly separate", () => {
+test("customer accounting UI: close owns liquidation while AR and outgoing cash remain visibly separate", () => {
   const panel = readFileSync(new URL("../components/costflow/customer/CustomerLiquidationPanel.tsx", import.meta.url), "utf8");
   const cashIn = readFileSync(new URL("../components/costflow/customer/CustomerCashInEditor.tsx", import.meta.url), "utf8");
   const workspace = readFileSync(new URL("../components/CostFlowPanel.tsx", import.meta.url), "utf8");
-  assert.match(workspace, /activeTab === "scope"[\s\S]*CustomerLiquidationPanel/);
+  assert.match(workspace, /activeTab === "close"[\s\S]*CustomerLiquidationPanel/);
   assert.match(panel, /SAVE_CUSTOMER_LIQUIDATION/);
   assert.match(cashIn, /ADD_CUSTOMER_CASH_IN/);
   assert.match(panel, /AR còn phải thu/);

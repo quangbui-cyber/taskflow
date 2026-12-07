@@ -77,6 +77,11 @@ export default function SettlementPanel({ finance: baseFinance, user, canCreate 
     ...(!liquidation?.documentNumber || !liquidation?.signedAt || !liquidation?.evidence?.id ? ["Chưa có Biên bản thanh lý khách hàng đã ký kèm chứng từ."] : []),
     ...(customer.receivable.outstandingGross !== "0" ? ["Customer AR chưa về đúng 0."] : []),
   ];
+  const step1Pending = !current || current.request.state !== "APPROVED" || warningLines.length > 0 || !current?.locks.length;
+  const step2Pending = outstandingGross !== "0";
+  const step3Pending = !customerComplete;
+  const step4Pending = !finance.data.closed;
+  const remainingSteps = [step1Pending, step2Pending, step3Pending, step4Pending].filter(Boolean).length;
   const selectedObligation = current?.obligations.find(item => item.id === cashObligationId) ?? null;
   const selectedPayment = selectedObligation ? settlementProgress.find(row => row.obligationId === selectedObligation.id) : undefined;
   const selectedRemaining = selectedPayment?.remainingAmount ?? selectedObligation?.amountDue ?? "0";
@@ -107,8 +112,8 @@ export default function SettlementPanel({ finance: baseFinance, user, canCreate 
           {finance.data.closed
             ? "Đã đóng tài chính"
             : closeBlockers.length === 0
-            ? "Đủ 4 điều kiện"
-            : `Còn ${closeBlockers.length} điều kiện`}
+            ? "Đủ 4/4 điều kiện"
+            : `Còn ${remainingSteps}/4 điều kiện`}
         </Badge>
       </div>
 

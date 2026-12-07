@@ -693,7 +693,7 @@ function CompactRequestCard({
 // -------------------------------------------------------------
 // REQUEST INSPECTION MODAL (TRÌNH THẨM ĐỊNH & XEM CHI TIẾT HỒ SƠ)
 // -------------------------------------------------------------
-function RequestInspectionModal({
+export function RequestInspectionModal({
   open,
   onClose,
   finance,

@@ -87,13 +87,14 @@ test("payment UI: ledger has complete desktop and mobile state axes", () => {
 
 test("payment UI: workspace keeps shared approval and money surfaces distinct", () => {
   const workspace = source("components/CostFlowPanel.tsx");
+  const lifecycle = source("components/costflow/navigation/FinancialLifecycleBar.tsx");
   const approval = source("components/ApprovalRequestsPanel.tsx");
   const css = source("app/modules.css");
 
   assert.match(workspace, /ApprovalRequestsPanel/);
   assert.match(workspace, /SettlementPanel/);
-  assert.match(workspace, /Hồ sơ & Trình duyệt/);
-  assert.match(workspace, /Tiền & Quyết toán/);
+  assert.match(`${workspace}\n${lifecycle}`, /Hồ sơ & Trình duyệt/);
+  assert.match(`${workspace}\n${lifecycle}`, /Quyết toán & Thu chi/);
   assert.match(approval, /AdvanceSettlementAllocator/);
   assert.doesNotMatch(approval, /duyệt ngoại lệ/i);
   assert.doesNotMatch(`${workspace}\n${approval}`, /PAY-06/);

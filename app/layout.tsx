@@ -1,8 +1,11 @@
 import type { Metadata, Viewport } from "next";
 import { connection } from "next/server";
+import { beVietnamPro } from "./fonts";
 import "./globals.css";
 import "./design-system.css";
 import "./modules.css";
+import "./costflow.css";
+import "./costflow-next.css";
 import InteractionProvider from "@/components/InteractionProvider";
 
 export const metadata: Metadata = {
@@ -24,7 +27,7 @@ export default async function RootLayout({
   await connection();
 
   return (
-    <html lang="vi" className="h-full antialiased">
+    <html lang="vi" className={`h-full antialiased ${beVietnamPro.variable}`}>
       <body>
         <InteractionProvider>{children}</InteractionProvider>
       </body>

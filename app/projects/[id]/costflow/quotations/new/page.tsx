@@ -21,10 +21,13 @@ export default async function QuotationPage({ params, searchParams }: {
   const choosingSource = !quotationId && !draftId && start !== "blank";
   const catalog = choosingSource ? await loadQuotationReuseCatalog(id, user) : [];
   return <ModuleShell user={user} projectId={id}>
-    <div className="tf-module-page tf-costflow-page">
+    <div className="tf-module-page tf-costflow-page cfn-subroute">
       <nav className="tf-module-breadcrumb" aria-label="Đường dẫn">
-        <Link href={`/projects/${id}`}>{finance.project.name}</Link><span>›</span>
-        <Link href={`/projects/${id}/costflow`}>CostFlow</Link><span>›</span><span>Scope / Báo giá</span>
+        <Link href={`/projects/${id}/costflow?tab=scope`} className="cfn-back">← Tài chính dự án</Link>
+        <span>·</span>
+        <span>{finance.project.name}</span>
+        <span>·</span>
+        <span>Lập báo giá</span>
       </nav>
       {choosingSource
         ? <QuotationSourceChooser projectId={id} version={finance.version} items={catalog} />

@@ -1,0 +1,663 @@
+/* ==========================================================================
+   CostFlow v2 — Focus Mode ("Airy White Canvas")
+   Single-column 960px editorial layout: zero box clutter, 4 tabs, progressive
+   disclosure, restrained Creative Station Lime (#A8D431).
+   ========================================================================== */
+
+:root {
+  --cfn-bg: #ffffff;
+  --cfn-surface-subtle: #fafafa;
+  --cfn-surface-hover: #f5f6f8;
+  --cfn-border: #eceef2;
+  --cfn-border-strong: #d8dde6;
+  --cfn-ink: #111827;
+  --cfn-ink-secondary: #4b5563;
+  --cfn-ink-muted: #9ca3af;
+  --cfn-lime: #a8d431;
+  --cfn-lime-hover: #98c325;
+  --cfn-lime-ink: #182008;
+  --cfn-ok: #059669;
+  --cfn-warn: #d97706;
+  --cfn-danger: #dc2626;
+  --cfn-info: #2563eb;
+}
+
+/* Override grey app canvas on CostFlow page */
+body:has(.cfn-page),
+body:has(.cfn-page) main {
+  background: var(--cfn-bg) !important;
+}
+
+.cfn-page {
+  width: 100%;
+  max-width: 960px;
+  margin: 0 auto;
+  padding: 20px 24px 80px;
+  color: var(--cfn-ink);
+  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+}
+
+/* ── Top back link & header ──────────────────────────────────────────────── */
+.cfn-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--cfn-ink-muted);
+  text-decoration: none;
+  margin-bottom: 12px;
+  transition: color 120ms ease;
+}
+.cfn-back:hover {
+  color: var(--cfn-ink);
+}
+
+.cfn-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  margin-bottom: 24px;
+}
+
+.cfn-title-group {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+
+.cfn-title {
+  font-size: 22px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  color: var(--cfn-ink);
+  line-height: 1.25;
+  margin: 0;
+}
+
+.cfn-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+/* ── Buttons (strictly 3 quiet variants) ─────────────────────────────────── */
+.cfn-btn-primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 14px;
+  border-radius: 8px;
+  border: none;
+  background: var(--cfn-lime);
+  color: var(--cfn-lime-ink);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: background-color 120ms ease;
+}
+.cfn-btn-primary:hover {
+  background: var(--cfn-lime-hover);
+}
+.cfn-btn-primary:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.cfn-btn-secondary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 11px;
+  border-radius: 7px;
+  border: 1px solid var(--cfn-border-strong);
+  background: #ffffff;
+  color: var(--cfn-ink);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+.cfn-btn-secondary:hover {
+  background: var(--cfn-surface-subtle);
+  border-color: #c2c9d6;
+}
+
+.cfn-btn-ghost {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 32px;
+  padding: 0 8px;
+  border-radius: 7px;
+  border: none;
+  background: transparent;
+  color: var(--cfn-ink-secondary);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+.cfn-btn-ghost:hover {
+  background: var(--cfn-surface-hover);
+  color: var(--cfn-ink);
+}
+
+.cfn-btn-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 8px;
+  border: 1px solid var(--cfn-border);
+  background: #ffffff;
+  color: var(--cfn-ink-secondary);
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease, border-color 120ms ease;
+}
+.cfn-btn-icon:hover {
+  background: var(--cfn-surface-subtle);
+  border-color: var(--cfn-border-strong);
+  color: var(--cfn-ink);
+}
+
+/* ── Primary 4-tab underline navigation ──────────────────────────────────── */
+.cfn-nav {
+  display: flex;
+  align-items: center;
+  gap: 28px;
+  border-bottom: 1px solid var(--cfn-border);
+  margin-bottom: 32px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.cfn-nav::-webkit-scrollbar {
+  display: none;
+}
+
+.cfn-nav-item {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 0 0 12px;
+  border: none;
+  background: transparent;
+  color: var(--cfn-ink-muted);
+  font-size: 14px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color 120ms ease;
+}
+.cfn-nav-item:hover {
+  color: var(--cfn-ink);
+}
+.cfn-nav-item.is-active {
+  color: var(--cfn-ink);
+  font-weight: 600;
+}
+.cfn-nav-item.is-active::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 2px;
+  background: var(--cfn-ink);
+  border-radius: 2px;
+}
+
+.cfn-nav-count {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--cfn-warn);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ── Quiet segmented switch (for 2-3 sub-modes inside a tab) ─────────────── */
+.cfn-switch-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  margin-bottom: 24px;
+}
+
+.cfn-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 9px;
+  background: #f3f4f6;
+}
+
+.cfn-switch-btn {
+  border: none;
+  background: transparent;
+  padding: 5px 12px;
+  border-radius: 7px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--cfn-ink-secondary);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 120ms ease, color 120ms ease, box-shadow 120ms ease;
+}
+.cfn-switch-btn:hover {
+  color: var(--cfn-ink);
+}
+.cfn-switch-btn.is-active {
+  background: #ffffff;
+  color: var(--cfn-ink);
+  font-weight: 600;
+  box-shadow: 0 1px 2px rgba(17, 24, 39, 0.06);
+}
+
+/* ── Financial Hero Strip (3 calm numbers + 1 thin bar) ──────────────────── */
+.cfn-hero {
+  padding-bottom: 28px;
+  margin-bottom: 32px;
+  border-bottom: 1px solid var(--cfn-border);
+}
+
+.cfn-hero-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 24px;
+  margin-bottom: 18px;
+}
+
+.cfn-hero-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.cfn-hero-label {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--cfn-ink-muted);
+}
+
+.cfn-hero-value {
+  font-size: 28px;
+  font-weight: 600;
+  letter-spacing: -0.025em;
+  color: var(--cfn-ink);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.15;
+}
+
+.cfn-hero-note {
+  font-size: 12px;
+  color: var(--cfn-ink-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.cfn-progress-track {
+  height: 5px;
+  width: 100%;
+  background: #f0f2f5;
+  border-radius: 999px;
+  overflow: hidden;
+}
+
+.cfn-progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--cfn-ink);
+  transition: width 240ms ease;
+}
+.cfn-progress-fill.is-warn {
+  background: var(--cfn-warn);
+}
+.cfn-progress-fill.is-danger {
+  background: var(--cfn-danger);
+}
+
+.cfn-hero-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-top: 8px;
+  font-size: 12px;
+  color: var(--cfn-ink-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ── One-line quiet summary bar (for Plan / Spending tabs) ───────────────── */
+.cfn-summary-line {
+  display: flex;
+  align-items: baseline;
+  gap: 20px;
+  flex-wrap: wrap;
+  padding-bottom: 16px;
+  margin-bottom: 16px;
+  border-bottom: 1px solid var(--cfn-border);
+  font-size: 13px;
+  color: var(--cfn-ink-secondary);
+  font-variant-numeric: tabular-nums;
+}
+.cfn-summary-line strong {
+  color: var(--cfn-ink);
+  font-weight: 600;
+}
+
+/* ── Section Heading ─────────────────────────────────────────────────────── */
+.cfn-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+
+.cfn-section-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--cfn-ink-secondary);
+  margin: 0;
+}
+
+/* ── Clean list rows (no card borders, subtle hairlines) ─────────────────── */
+.cfn-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.cfn-list-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 13px 8px;
+  margin: 0 -8px;
+  border-bottom: 1px solid #f3f4f6;
+  border-radius: 8px;
+  transition: background-color 110ms ease;
+}
+.cfn-list-row:last-child {
+  border-bottom: none;
+}
+.cfn-list-row.is-interactive {
+  cursor: pointer;
+}
+.cfn-list-row.is-interactive:hover {
+  background: var(--cfn-surface-subtle);
+}
+
+/* ── Minimal 4-column table ──────────────────────────────────────────────── */
+.cfn-table-wrap {
+  width: 100%;
+  overflow-x: auto;
+}
+
+.cfn-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.cfn-table thead th {
+  padding: 8px 10px 10px;
+  text-align: left;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--cfn-ink-muted);
+  border-bottom: 1px solid var(--cfn-border);
+  background: transparent;
+  white-space: nowrap;
+}
+.cfn-table thead th:first-child {
+  padding-left: 4px;
+}
+.cfn-table thead th:last-child {
+  padding-right: 4px;
+}
+
+.cfn-table tbody td {
+  padding: 13px 10px;
+  border-bottom: 1px solid #f3f4f6;
+  color: var(--cfn-ink);
+  vertical-align: middle;
+}
+.cfn-table tbody td:first-child {
+  padding-left: 4px;
+}
+.cfn-table tbody td:last-child {
+  padding-right: 4px;
+}
+.cfn-table tbody tr:last-child td {
+  border-bottom: none;
+}
+.cfn-table tbody tr.is-interactive {
+  cursor: pointer;
+  transition: background-color 100ms ease;
+}
+.cfn-table tbody tr.is-interactive:hover td {
+  background: var(--cfn-surface-subtle);
+}
+
+.cfn-num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* ── Dot + Text Status ───────────────────────────────────────────────────── */
+.cfn-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  color: var(--cfn-ink-secondary);
+}
+.cfn-status::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: #9ca3af;
+  flex-shrink: 0;
+}
+.cfn-status.is-ok {
+  color: var(--cfn-ok);
+}
+.cfn-status.is-ok::before {
+  background: var(--cfn-ok);
+}
+.cfn-status.is-warn {
+  color: var(--cfn-warn);
+}
+.cfn-status.is-warn::before {
+  background: var(--cfn-warn);
+}
+.cfn-status.is-danger {
+  color: var(--cfn-danger);
+}
+.cfn-status.is-danger::before {
+  background: var(--cfn-danger);
+}
+.cfn-status.is-info {
+  color: var(--cfn-info);
+}
+.cfn-status.is-info::before {
+  background: var(--cfn-info);
+}
+
+/* ── Dropdown Menu (for ⋯ and Công cụ ▾) ─────────────────────────────────── */
+.cfn-menu {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 6px);
+  min-width: 230px;
+  padding: 5px;
+  border-radius: 10px;
+  border: 1px solid var(--cfn-border);
+  background: #ffffff;
+  box-shadow: 0 10px 28px rgba(17, 24, 39, 0.08), 0 2px 6px rgba(17, 24, 39, 0.04);
+  z-index: 40;
+}
+
+.cfn-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  padding: 8px 10px;
+  border-radius: 7px;
+  border: none;
+  background: transparent;
+  color: var(--cfn-ink);
+  font-size: 13px;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+}
+.cfn-menu-item:hover {
+  background: var(--cfn-surface-hover);
+}
+.cfn-menu-sep {
+  height: 1px;
+  background: var(--cfn-border);
+  margin: 4px 6px;
+}
+
+/* ── Empty State ─────────────────────────────────────────────────────────── */
+.cfn-empty {
+  padding: 40px 16px;
+  text-align: center;
+  color: var(--cfn-ink-muted);
+  font-size: 13px;
+}
+
+/* Fix double native + custom chevron on selects across CostFlow, drawers & subroutes */
+body:has(.cfn-page) select,
+body:has(.cfn-subroute) select,
+select.tf-field {
+  appearance: none !important;
+  -webkit-appearance: none !important;
+  -moz-appearance: none !important;
+}
+
+/* ── Soften embedded legacy views (Close / NCC / Schedule / Diff) ────────── */
+.cfn-flat-host .cf-section-card,
+.cfn-flat-host .tf-surface,
+.cfn-flat-host .tf-finance-card,
+.cfn-flat-host .tf-ledger-card,
+.cfn-flat-host .tf-card {
+  background: #ffffff !important;
+  border: none !important;
+  border-top: 1px solid var(--cfn-border) !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  padding-left: 0 !important;
+  padding-right: 0 !important;
+}
+
+.cfn-flat-host table thead th {
+  background: #ffffff !important;
+  color: var(--cfn-ink-muted) !important;
+  border-bottom: 1px solid var(--cfn-border) !important;
+  font-weight: 500 !important;
+  font-size: 12px !important;
+  text-transform: none !important;
+}
+
+/* Prevent ₫ currency wrapping in AR 5-metric grid at 960px container width */
+.cfn-flat-host .tf-customer-accounting-grid {
+  display: grid !important;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)) !important;
+  gap: 12px !important;
+  border: none !important;
+  background: transparent !important;
+}
+
+.cfn-flat-host .tf-customer-accounting-grid .tf-summary-item {
+  background: var(--cfn-surface-subtle) !important;
+  border: 1px solid var(--cfn-border) !important;
+  border-radius: 10px !important;
+  padding: 14px 16px !important;
+  min-width: 0;
+}
+
+.cfn-flat-host .tf-customer-accounting-grid .tf-summary-value {
+  display: block;
+  white-space: nowrap !important;
+  font-size: 17px !important;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Keep Close tab header compact (summary line already shows status) */
+.cfn-close-host > div > header:first-child {
+  display: none;
+}
+
+/* Harmonize secondary CostFlow routes (/costflow/paired & /costflow/quotations/new) */
+body:has(.tf-paired-page),
+body:has(.tf-paired-page) main,
+body:has(.cfn-subroute),
+body:has(.cfn-subroute) main {
+  background: var(--cfn-bg) !important;
+}
+
+.cfn-subroute {
+  background: var(--cfn-bg);
+}
+
+.cfn-subroute button,
+.cfn-subroute a.tf-button-primary {
+  white-space: nowrap;
+}
+
+.cfn-subroute table thead th,
+.tf-paired-page table thead th {
+  background: #fafafa !important;
+  color: var(--cfn-ink-secondary) !important;
+  border-bottom: 1px solid var(--cfn-border) !important;
+}
+
+/* ── Mobile (<= 640px) ───────────────────────────────────────────────────── */
+@media (max-width: 640px) {
+  .cfn-page {
+    padding: 16px 16px 64px;
+  }
+  .cfn-title {
+    font-size: 19px;
+  }
+  .cfn-nav {
+    gap: 18px;
+    margin-bottom: 24px;
+  }
+  .cfn-hero-grid {
+    grid-template-columns: 1fr;
+    gap: 16px;
+  }
+  .cfn-hero-value {
+    font-size: 24px;
+  }
+}
