@@ -66,11 +66,14 @@ export default function TaskWorkspaceModal({
   members,
   currentUserId,
   onClose,
+  planSection,
 }: {
   task: TaskDTO;
   members: MemberDTO[];
   currentUserId: string;
   onClose: () => void;
+  /** Phase 18: lịch kế hoạch nhiều ngày, tách khỏi hạn cam kết. */
+  planSection?: ReactNode;
 }) {
   const { notify } = useInteraction();
   const initialStartDate = task.startDate ? toDeadlineLocalValue(task.startDate) : "";
@@ -345,7 +348,9 @@ export default function TaskWorkspaceModal({
 
                 <TaskAttributeSelect label="Độ ưu tiên" value={priority} onChange={setPriority} options={PRIORITIES} dotClasses={PRIORITY_DOT} />
 
-                <DeadlineField label="Hạn chót" startValue={startDate} value={dueDate} onStartChange={setStartDate} onChange={setDueDate} />
+                {planSection}
+
+                <DeadlineField label={planSection ? "Hạn cam kết" : "Hạn chót"} startValue={startDate} value={dueDate} onStartChange={setStartDate} onChange={setDueDate} />
               </section>
 
               <section className="border-t border-zinc-200 pt-5">

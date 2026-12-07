@@ -72,7 +72,7 @@ async function sendTaskChat(
   );
 }
 
-export type ActionState = { error?: string; success?: string };
+export type ActionState = { error?: string; success?: string; /** Id task vừa tạo, để Gantt (Phase 18) gán nhóm/lịch ngay sau khi tạo. */ taskId?: string };
 
 const STATUS_KEYS: ReadonlySet<string> = new Set(STATUSES.map((s) => s.key));
 const PRIORITY_KEYS: ReadonlySet<string> = new Set(
@@ -203,7 +203,7 @@ export async function createTask(
 
   if (attachments.length > 0) queueOwnerDrivePush(owner);
   revalidateOwner(owner);
-  return {};
+  return { taskId: task.id };
 }
 
 export async function updateTask(

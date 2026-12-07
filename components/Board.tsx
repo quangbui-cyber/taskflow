@@ -1,6 +1,6 @@
 "use client";
 
-import { useOptimistic, useRef, useState, useTransition } from "react";
+import { useOptimistic, useRef, useState, useTransition, type ReactNode } from "react";
 import {
   DragDropContext,
   Droppable,
@@ -8,7 +8,9 @@ import {
   type DropResult,
 } from "@hello-pangea/dnd";
 import {
+  AlertTriangle,
   CalendarDays,
+  CalendarRange,
   CircleCheckBig,
   ListPlus,
   GripVertical,
@@ -21,6 +23,8 @@ import { formatHour, hasTime, isOverdue } from "@/lib/dates";
 import Avatar from "@/components/Avatar";
 import NewTaskInline from "@/components/NewTaskInline";
 import TaskWorkspaceModal from "@/components/TaskWorkspaceModal";
+import type { TaskPlanDTO } from "@/lib/workload/stageAContract";
+import { formatRange, isoToDateVN } from "@/lib/workload/timelineDates";
 
 const COLUMN_ACCENT: Record<string, string> = {
   TODO: "bg-orange-500",
@@ -44,12 +48,19 @@ export default function Board({
   members,
   currentUserId,
   initialTaskId,
+  plans,
+  planSectionFor,
+  onOpenTaskChange,
 }: {
   projectId: string;
   tasks: TaskDTO[];
   members: MemberDTO[];
   currentUserId: string;
   initialTaskId?: string | null;
+  /** Phase 18: lịch kế hoạch theo taskId, chỉ có khi bật Điều phối. */
+  plans?: Map<string, TaskPlanDTO>;
+  planSectionFor?: (task: TaskDTO) => ReactNode;
+  onOpenTaskChange?: (taskId: string | null) => void;
 }) {
   const [tasks, moveTaskOptimistically] = useOptimistic(
     serverTasks,
@@ -63,11 +74,15 @@ export default function Board({
           : t
       )
   );
-  const [openTaskId, setOpenTaskId] = useState<string | null>(
+  const [openTaskId, setOpenTaskIdState] = useState<string | null>(
     initialTaskId && serverTasks.some((task) => task.id === initialTaskId)
       ? initialTaskId
       : null
   );
+  const setOpenTaskId = (taskId: string | null) => {
+    setOpenTaskIdState(taskId);
+    onOpenTaskChange?.(taskId);
+  };
   const [visibleColumn, setVisibleColumn] = useState<string>(STATUSES[0].key);
   const [todoComposerSignal, setTodoComposerSignal] = useState(0);
   const boardScrollerRef = useRef<HTMLDivElement>(null);
@@ -246,6 +261,10 @@ export default function Board({
                         (p) => p.key === task.priority
                       );
                       const due = task.dueDate ? formatDue(task.dueDate) : null;
+                      const plan = plans?.get(task.id);
+                      const planOverDue = Boolean(
+                        plan?.plannedEndOn && task.dueDate && plan.plannedEndOn > isoToDateVN(task.dueDate) && task.status !== "DONE"
+                      );
                       return (
                         <Draggable
                           key={task.id}
@@ -306,6 +325,22 @@ export default function Board({
                                     <CalendarDays size={13} strokeWidth={1.8} aria-hidden="true" />
                                     {due.text}
                                   </span>
+                                )}
+                                {plan?.plannedStartOn && (
+                                  <span
+                                    className={`inline-flex items-center gap-1 text-[11px] ${planOverDue ? "font-semibold text-red-600" : "text-zinc-500"}`}
+                                    title={planOverDue ? "Kế hoạch kết thúc sau hạn cam kết" : "Lịch kế hoạch"}
+                                  >
+                                    {planOverDue ? (
+                                      <AlertTriangle size={13} strokeWidth={1.8} aria-hidden="true" />
+                                    ) : (
+                                      <CalendarRange size={13} strokeWidth={1.8} aria-hidden="true" />
+                                    )}
+                                    {formatRange(plan.plannedStartOn, plan.plannedEndOn)}
+                                  </span>
+                                )}
+                                {plans && plan && !plan.plannedStartOn && task.status !== "DONE" && (
+                                  <span className="text-[11px] text-amber-700">Chưa lên kế hoạch</span>
                                 )}
                                 {task.comments.length > 0 && (
                                   <span className="inline-flex items-center gap-1 text-[11px] text-zinc-400">
@@ -377,6 +412,7 @@ export default function Board({
           members={members}
           currentUserId={currentUserId}
           onClose={() => setOpenTaskId(null)}
+          planSection={planSectionFor?.(openTask)}
         />
       )}
     </div>
