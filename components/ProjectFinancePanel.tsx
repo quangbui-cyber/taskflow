@@ -22,7 +22,7 @@ export default async function ProjectFinancePanel({
 }) {
   const [{ sheet, permissions }, suppliers, project, people] = await Promise.all([
     loadFinanceSheet(projectId, viewer),
-    prisma.supplier.findMany({
+    prisma.financeSupplier.findMany({
       select: { id: true, name: true, shortName: true, taxCode: true, bankAccount: true },
       orderBy: { name: "asc" },
     }),

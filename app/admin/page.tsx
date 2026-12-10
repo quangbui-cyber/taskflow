@@ -20,6 +20,7 @@ import AccountCatalogManager from "@/components/AccountCatalogManager";
 import ClientCatalogManager from "@/components/ClientCatalogManager";
 import ClientMergeManager from "@/components/crm/ClientMergeManager";
 import { listDuplicateClientPairs } from "@/lib/crm/clientMerge";
+import QuotationTemplateAdmin from "@/components/QuotationTemplateAdmin";
 import MeetingRoomManager from "@/components/MeetingRoomManager";
 import RecapGlossaryManager from "@/components/RecapGlossaryManager";
 import DriveStorageSettings from "@/components/DriveStorageSettings";
@@ -33,6 +34,7 @@ const SETTINGS_TABS = [
   { key: "client", label: "Client" },
   { key: "crm", label: "CRM" },
   { key: "account", label: "Team & Account" },
+  { key: "quotation-templates", label: "Mẫu báo giá" },
   { key: "rooms", label: "Phòng họp" },
   { key: "glossary", label: "Từ điển họp" },
   { key: "storage", label: "Lưu trữ" },
@@ -241,6 +243,20 @@ async function SettingsContent({
       select: { id: true, kind: true, text: true, heardAs: true, useCount: true },
     });
     return <RecapGlossaryManager entries={entries} />;
+  }
+
+  if (activeTab === "quotation-templates") {
+    const [proposals, templates] = await Promise.all([
+      prisma.quotationTemplateProposal.findMany({ orderBy: { createdAt: "desc" } }),
+      prisma.quotationTemplate.findMany({ orderBy: { createdAt: "desc" } }),
+    ]);
+    const userIds = [...new Set([...proposals.map(item => item.proposedBy), ...templates.map(item => item.createdBy)])];
+    const users = await prisma.user.findMany({ where: { id: { in: userIds } }, select: { id: true, name: true } });
+    const names = new Map(users.map(user => [user.id, user.name]));
+    return <QuotationTemplateAdmin
+      proposals={proposals.map(item => ({ id: item.id, proposedName: item.proposedName, note: item.note, status: item.status, proposedByName: names.get(item.proposedBy) ?? "Tài khoản không còn hoạt động", createdAt: item.createdAt.toISOString(), rejectionReason: item.rejectionReason }))}
+      templates={templates.map(item => ({ id: item.id, name: item.name, description: item.description, status: item.status, createdByName: names.get(item.createdBy) ?? "Tài khoản không còn hoạt động", createdAt: item.createdAt.toISOString(), archivedAt: item.archivedAt?.toISOString() ?? null }))}
+    />;
   }
 
   const [accounts, salesTeams, accountUsers] = await Promise.all([

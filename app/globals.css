@@ -85,8 +85,7 @@
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
-  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display",
-    "Segoe UI", Arial, sans-serif;
+  --font-sans: var(--font-be-vietnam), -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   --font-literata: "Literata Variable", Literata, Georgia, "Times New Roman", serif;
   --font-mono: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
   --color-brand-50: #f7fbe9;
@@ -180,9 +179,27 @@ textarea:focus-visible {
   overflow-y: auto;
 }
 
+/* Module pages own their desktop scroll inside .tf-main. Keeping the document
+   fixed prevents browser/document overscroll from moving the full-height
+   sidebar and exposing a blank strip below the shell. */
+@media (min-width: 768px) {
+  html:has(.tf-module-main),
+  body:has(.tf-module-main) {
+    height: 100dvh;
+    overflow: hidden;
+    overscroll-behavior: none;
+  }
+
+  .tf-shell:has(.tf-module-main) {
+    height: 100dvh;
+    min-height: 0;
+    overflow: hidden;
+  }
+}
+
 .tf-page {
   width: 100%;
-  max-width: 1220px;
+  max-width: var(--page-width);
   margin: 0 auto;
   padding: 32px;
 }
@@ -196,19 +213,19 @@ textarea:focus-visible {
 
 .tf-panel {
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--radius-panel);
   background: var(--surface);
   box-shadow: var(--shadow-sm);
 }
 
 .tf-panel-flat {
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--radius-panel);
   background: var(--surface);
 }
 
 .tf-page-title {
-  font-size: 30px;
+  font-size: var(--text-title);
   font-weight: 650;
   line-height: 1.16;
   letter-spacing: 0;
@@ -974,4 +991,19 @@ select.tf-field:not(.appearance-none) {
   .tf-timeline {
     --tl-left: 600px;
   }
+}
+
+@media print {
+  @page costflow { size: A4 landscape; margin: 10mm; }
+  .tf-costflow-print { page: costflow; }
+  .tf-costflow-no-print { display: none !important; }
+  .tf-costflow-print { width: 100%; max-width: none; padding: 0; font-family: "Times New Roman", serif; }
+  .tf-costflow-print table { font-size: 10pt; }
+  .tf-costflow-print .overflow-x-auto { overflow: visible; }
+  .tf-costflow-print .tf-customer-hierarchy-table { font-size: 9pt; line-height: 1.2; }
+  .tf-costflow-print .tf-customer-hierarchy-table td:nth-child(7),
+  .tf-costflow-print .tf-customer-hierarchy-table td:nth-child(8) { white-space: nowrap; }
+  .tf-costflow-print .tf-customer-hierarchy-table tfoot { display: table-row-group; }
+  .tf-costflow-print .tf-customer-hierarchy-table tr { break-inside: avoid; page-break-inside: avoid; }
+  .tf-costflow-print .tf-customer-hierarchy-table .tf-customer-group-row { break-after: avoid; page-break-after: avoid; }
 }

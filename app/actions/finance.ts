@@ -116,7 +116,7 @@ export async function saveFinanceSheet(
 
   const supplierIds = collectSupplierIds(input);
   if (supplierIds.length) {
-    const found = await prisma.supplier.count({ where: { id: { in: supplierIds } } });
+    const found = await prisma.financeSupplier.count({ where: { id: { in: supplierIds } } });
     if (found !== supplierIds.length) {
       return { error: "Có nhà cung cấp vừa bị xoá khỏi danh bạ. Hãy chọn lại." };
     }

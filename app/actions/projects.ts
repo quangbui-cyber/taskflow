@@ -444,8 +444,18 @@ export async function deleteProject(projectId: string) {
   if (!project || project.ownerId !== user.id) {
     return { error: "Chỉ chủ project mới được xoá." };
   }
+  if (await prisma.costFlowWorkspace.findUnique({ where: { projectId }, select: { projectId: true } })) {
+    return { error: "Không thể xoá project có hồ sơ hoặc lịch sử CostFlow." };
+  }
   const taskIds = (await prisma.task.findMany({ where: { projectId }, select: { id: true } })).map((task) => task.id);
-  await prisma.project.delete({ where: { id: projectId } });
+  try {
+    await prisma.project.delete({ where: { id: projectId } });
+  } catch (error) {
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2003") {
+      return { error: "Project có lịch sử được bảo vệ, không thể xoá." };
+    }
+    throw error;
+  }
   // Thư mục dự án trên Drive vào thùng rác (khôi phục được 30 ngày).
   after(() => trashProjectFolderSafe(projectId, taskIds));
   revalidatePath("/");

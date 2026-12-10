@@ -7,6 +7,7 @@ export type ActiveSection =
   | "crm" | "crmClients" | "crmOpportunities" | "crmCampaigns" | "crmPipeline" | "crmImport"
   | "tasks"
   | "meetings"
+  | "workflow"
   | "documents"
   | "projects"
   | "workload"
@@ -68,6 +69,7 @@ export const HUBS: Hub[] = [
         href: "/meetings",
         visible: (flags) => flags.showMeetings,
       },
+      { key: "workflow", label: "Hồ sơ & Trình duyệt", href: "/workflow" },
     ],
   },
   {

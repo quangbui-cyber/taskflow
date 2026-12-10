@@ -24,7 +24,6 @@ async function projectChat(projectId: string) {
   });
   return project;
 }
-
 function statusLabel(status: string) {
   return STATUSES.find((item) => item.key === status)?.label ?? status;
 }
@@ -552,7 +551,6 @@ export async function addComment(
   return { success: "Đã gửi bình luận." };
 }
 
-
 /** Thêm một người vào danh sách theo dõi task (phải là thành viên project) */
 export async function addFollower(taskId: string, userId: string) {
   const task = await prisma.task.findUnique({ where: { id: taskId } });
@@ -583,7 +581,6 @@ export async function addFollower(taskId: string, userId: string) {
   revalidateOwner(owner);
   revalidatePath("/");
 }
-
 export async function removeFollower(taskId: string, userId: string) {
   const task = await prisma.task.findUnique({ where: { id: taskId } });
   if (!task) return;

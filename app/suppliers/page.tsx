@@ -1,11 +1,12 @@
 import { Truck } from "lucide-react";
 import { prisma } from "@/lib/prisma";
-import { notFound } from "next/navigation";
 import { requireUser } from "@/lib/auth";
 import { financeEnabled } from "@/lib/features";
 import Sidebar from "@/components/Sidebar";
 import HubTabs from "@/components/HubTabs";
-import SupplierDirectory from "@/components/SupplierDirectory";
+import FinanceSupplierDirectory from "@/components/SupplierDirectory";
+import { SupplierDirectory as CostFlowSupplierDirectory } from "@/components/costflow/suppliers/SupplierDirectory";
+import { listCompanySuppliers } from "@/lib/costflow/supplierReadModel";
 import {
   canDeleteSuppliers,
   canManageSuppliers,
@@ -14,15 +15,18 @@ import {
 
 export default async function SuppliersPage() {
   const user = await requireUser();
-  if (!financeEnabled()) notFound();
+  const showFinanceDirectory = financeEnabled();
   const canManage = canManageSuppliers(user.role);
   const canDelete = canDeleteSuppliers(user.role);
 
-  const [suppliers, sidebarProjects] = await Promise.all([
-    prisma.supplier.findMany({
-      include: { updatedBy: { select: { name: true } } },
-      orderBy: { name: "asc" },
-    }),
+  const [financeSuppliers, costFlowSuppliers, sidebarProjects] = await Promise.all([
+    showFinanceDirectory
+      ? prisma.financeSupplier.findMany({
+          include: { updatedBy: { select: { name: true } } },
+          orderBy: { name: "asc" },
+        })
+      : Promise.resolve([]),
+    prisma.$transaction((tx) => listCompanySuppliers(tx)),
     prisma.project.findMany({
       where: { members: { some: { userId: user.id } } },
       select: {
@@ -40,7 +44,7 @@ export default async function SuppliersPage() {
   ]);
 
   // Xếp theo ABC kiểu tiếng Việt.
-  const sorted = [...suppliers].sort((a, b) =>
+  const sorted = [...financeSuppliers].sort((a, b) =>
     a.name.localeCompare(b.name, "vi", { sensitivity: "base", numeric: true }),
   );
 
@@ -60,25 +64,38 @@ export default async function SuppliersPage() {
             </div>
           </div>
 
-          <SupplierDirectory
-            canManage={canManage}
-            canDelete={canDelete}
-            suppliers={sorted.map((supplier) => ({
-              id: supplier.id,
-              name: supplier.name,
-              shortName: supplier.shortName,
-              kind: (supplier.kind === "PERSON" ? "PERSON" : "COMPANY") as SupplierKind,
-              taxCode: supplier.taxCode,
-              phone: supplier.phone,
-              email: supplier.email,
-              bankAccount: supplier.bankAccount,
-              bankName: supplier.bankName,
-              accountHolder: supplier.accountHolder,
-              note: supplier.note,
-              updatedAt: supplier.updatedAt.toISOString(),
-              updatedByName: supplier.updatedBy?.name ?? null,
-            }))}
-          />
+          <section className="space-y-3">
+            <h2 className="text-lg font-semibold text-zinc-900">Danh bạ CostFlow đã xác minh</h2>
+            <CostFlowSupplierDirectory
+              suppliers={costFlowSuppliers}
+              canEdit={user.role === "ADMIN" || user.role === "ACCOUNT"}
+            />
+          </section>
+
+          {showFinanceDirectory && (
+            <section className="space-y-3">
+              <h2 className="text-lg font-semibold text-zinc-900">Danh bạ bảng tài chính</h2>
+              <FinanceSupplierDirectory
+                canManage={canManage}
+                canDelete={canDelete}
+                suppliers={sorted.map((supplier) => ({
+                  id: supplier.id,
+                  name: supplier.name,
+                  shortName: supplier.shortName,
+                  kind: (supplier.kind === "PERSON" ? "PERSON" : "COMPANY") as SupplierKind,
+                  taxCode: supplier.taxCode,
+                  phone: supplier.phone,
+                  email: supplier.email,
+                  bankAccount: supplier.bankAccount,
+                  bankName: supplier.bankName,
+                  accountHolder: supplier.accountHolder,
+                  note: supplier.note,
+                  updatedAt: supplier.updatedAt.toISOString(),
+                  updatedByName: supplier.updatedBy?.name ?? null,
+                }))}
+              />
+            </section>
+          )}
         </div>
       </main>
     </div>

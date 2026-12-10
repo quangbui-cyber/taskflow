@@ -16,6 +16,7 @@ import { canAddChatApp, canManageChatSpaces, googleWorkspaceConfigured } from "@
 import ProjectFilesPanel from "@/components/ProjectFilesPanel";
 import ProjectFinancePanel from "@/components/ProjectFinancePanel";
 import ProjectStatusSelect from "@/components/ProjectStatusSelect";
+import ProjectTabNav, { type ProjectTabKey } from "@/components/ProjectTabNav";
 import MeetingComposer from "@/components/MeetingComposer";
 import { financeEnabled, meetingsEnabled, workloadEnabled } from "@/lib/features";
 import ProjectTaskViews from "@/components/workload/ProjectTaskViews";
@@ -370,19 +371,8 @@ export default async function ProjectPage({
     );
   }
 
-  const base = `/projects/${project.id}`;
-  const tabs: { key: string; href: string; label: string; count?: number; active: boolean }[] = [
-    { key: "info", href: `${base}?tab=info`, label: "Thông tin", active: activeTab === "info" },
-    ...(workloadEnabled()
-      ? [
-          { key: "kanban", href: base, label: "Kanban", active: activeTab === "tasks" && taskView === "kanban" },
-          { key: "gantt", href: `${base}?view=gantt`, label: "Gantt", active: activeTab === "tasks" && taskView === "gantt" },
-        ]
-      : [{ key: "tasks", href: base, label: "Task", active: activeTab === "tasks" }]),
-    { key: "members", href: `${base}?tab=members`, label: "Thành viên", count: members.length, active: activeTab === "members" },
-    ...(hasFinanceTab ? [{ key: "finance", href: `${base}?tab=finance`, label: "Tài chính", active: false }] : []),
-    { key: "files", href: `${base}?tab=files`, label: "Tài liệu", count: project.files.length || undefined, active: activeTab === "files" },
-  ];
+  const activeTabKey: ProjectTabKey | null =
+    activeTab === "tasks" ? (workloadEnabled() ? taskView : "tasks") : activeTab;
 
   const infoRows: { label: string; value: ReactNode }[] = [
     {
@@ -550,31 +540,22 @@ export default async function ProjectPage({
             </div>
           </div>
 
-          <div className="mt-2 flex items-center gap-3">
-            <nav className="tf-scroll-tabs flex min-w-0 flex-1 gap-1" aria-label="Các tab của dự án">
-              {tabs.map((item) => (
-                <Link
-                  key={item.key}
-                  href={item.href}
-                  aria-current={item.active ? "page" : undefined}
-                  className={`-mb-px whitespace-nowrap border-b-2 px-3 py-2.5 text-sm font-medium transition-colors ${
-                    item.active
-                      ? "border-brand-500 text-zinc-950"
-                      : "border-transparent text-zinc-500 hover:text-zinc-900"
-                  }`}
-                >
-                  {item.label}
-                  {item.count !== undefined && (
-                    <span className="ml-1.5 text-xs text-zinc-400">{item.count}</span>
-                  )}
-                </Link>
-              ))}
-            </nav>
-            {activeTab === "tasks" && eventDate && timeline && (
-              <span className="hidden shrink-0 text-xs text-zinc-500 sm:inline">
-                <EventCountdown asOf={timeline.asOf} date={eventDate} withDate />
-              </span>
-            )}
+          <div className="mt-2">
+            <ProjectTabNav
+              projectId={project.id}
+              active={activeTabKey}
+              showGantt={workloadEnabled()}
+              showFinance={hasFinanceTab}
+              memberCount={members.length}
+              fileCount={project.files.length}
+              end={
+                activeTab === "tasks" && eventDate && timeline ? (
+                  <span className="hidden shrink-0 text-xs text-zinc-500 sm:inline">
+                    <EventCountdown asOf={timeline.asOf} date={eventDate} withDate />
+                  </span>
+                ) : null
+              }
+            />
           </div>
         </header>
 

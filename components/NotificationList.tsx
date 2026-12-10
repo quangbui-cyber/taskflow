@@ -41,6 +41,8 @@ export type NotificationItem = {
   opportunityId?: string | null;
   taskId: string | null;
   recognitionId: string | null;
+  workflowRequestId: string | null;
+  workflowModule: string | null;
   meetingId: string | null;
   read: boolean;
   createdAt: string;
@@ -150,6 +152,10 @@ export default function NotificationList({
 
     const destination = notification.type.startsWith("LEAVE_")
       ? "/leave"
+      : notification.workflowRequestId
+      ? notification.workflowModule === "COSTFLOW" && notification.projectId
+        ? `/projects/${notification.projectId}/costflow#request-${notification.workflowRequestId}`
+        : `/workflow/${notification.workflowRequestId}`
       : notification.type.startsWith("FINANCE_") && notification.projectId
       ? `/projects/${notification.projectId}?tab=finance`
       : notification.recognitionId

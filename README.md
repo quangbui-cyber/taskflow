@@ -7,11 +7,12 @@ TaskFlow là ứng dụng quản lý project và task nội bộ cho nhóm. App 
 ## Mục lục
 
 - [Công nghệ sử dụng](#công-nghệ-sử-dụng)
+- [Design system](#design-system)
 - [Vai trò người dùng](#vai-trò-người-dùng)
 - [Hướng dẫn sử dụng app](#hướng-dẫn-sử-dụng-app)
 - [Chạy app trên máy cá nhân](#chạy-app-trên-máy-cá-nhân)
 - [Biến môi trường](#biến-môi-trường)
-- [Đưa app lên mạng](#đưa-app-lên-mạng)
+- [Production và triển khai](#production-và-triển-khai)
 - [Cấu trúc thư mục](#cấu-trúc-thư-mục)
 - [Luồng dữ liệu chính](#luồng-dữ-liệu-chính)
 - [Một số lưu ý vận hành](#một-số-lưu-ý-vận-hành)
@@ -24,6 +25,12 @@ TaskFlow là ứng dụng quản lý project và task nội bộ cho nhóm. App 
 - Đăng nhập bằng email/mật khẩu, mật khẩu hash bằng `bcryptjs`
 - Session cookie ký bằng JWT qua `jose`
 - Kéo thả Kanban bằng `@hello-pangea/dnd`
+
+## Design system
+
+TaskFlow dùng **myCreative UI Foundation v1** làm nền giao diện chung cho các màn mới của TaskFlow, COSTFLOW và WORKFLOW. Xem [hợp đồng sử dụng và API component](docs/DESIGN_SYSTEM.md); mở `/design-system` khi app đang chạy để thử các trạng thái form, nút, bảng và dialog bằng dữ liệu giả lập.
+
+Tokens nằm trong `app/design-system.css`, component chung trong `components/ui/`. Màn đăng nhập đã áp dụng; các màn khác chuyển dần khi triển khai tính năng liên quan. TypeScript, lint phần thay đổi, build cục bộ và browser UI đã được kiểm tra; chưa xác minh DB/nghiệp vụ hoặc triển khai production.
 
 ## Vai trò người dùng
 
@@ -225,9 +232,40 @@ Tạo `SESSION_SECRET` bằng:
 node -e "console.log(require('crypto').randomBytes(48).toString('base64url'))"
 ```
 
-## Đưa app lên mạng
+## Production và triển khai
 
-Xem hướng dẫn triển khai từng bước trong [DEPLOY.md](DEPLOY.md). Tài liệu đó đang hướng dẫn theo phương án Vercel + Neon PostgreSQL.
+Production hiện tại chạy trên **Vercel** tại [taskflow-neon-two.vercel.app](https://taskflow-neon-two.vercel.app):
+
+- **Vercel project:** `trnghueys-projects/taskflow-neon`.
+- **Runtime:** Next.js App Router trên Vercel; function region của ứng dụng là Singapore (`sin1`).
+- **Database:** Neon PostgreSQL tại region Singapore.
+- **Secrets:** `DATABASE_URL`, `SESSION_SECRET` và các biến tùy chọn được lưu trong Vercel Environment Variables; không ghi giá trị vào source, log hoặc README.
+- **Build:** Vercel chạy `npm run build`. Script generate Prisma Client, chạy production migrations có guard, rồi build Next.js.
+
+Quy trình deploy production phải dùng một checkout sạch tại đúng commit cần phát hành để tránh đưa WIP chưa commit vào bundle. Luôn ghi nhận SHA trước khi deploy:
+
+```bash
+npm ci
+git rev-parse HEAD
+npx vercel link --yes --project taskflow-neon --scope trnghueys-projects
+npx vercel deploy --prod --yes --scope trnghueys-projects
+```
+
+Khi Vercel build production, `VERCEL_ENV=production` làm `scripts/deploy-migrations.mjs` chạy `prisma migrate deploy` bằng `DATABASE_URL` production. Ngoài production, script bỏ qua migration. Không chạy `prisma migrate reset`, không seed dữ liệu mẫu và không thay thế production URL bằng connection string local.
+
+Sau deploy, xác nhận deployment ở trạng thái `Ready`, alias production trỏ đúng bản mới và chạy smoke check read-only:
+
+```bash
+npx vercel inspect https://taskflow-neon-two.vercel.app --scope trnghueys-projects
+npx vercel curl /login --deployment https://taskflow-neon-two.vercel.app --scope trnghueys-projects
+npx vercel curl /manifest.webmanifest --deployment https://taskflow-neon-two.vercel.app --scope trnghueys-projects
+```
+
+Tối thiểu `/login` và `manifest.webmanifest` phải trả HTTP 200. Các màn cần đăng nhập phải chuyển về `/login` khi chưa có session; kiểm tra luồng authenticated liên quan tới thay đổi theo một bước nghiệm thu riêng và không tạo dữ liệu production chỉ để smoke test.
+
+`wrangler.jsonc`, script `build:cloudflare` và cấu hình OpenNext vẫn được giữ làm phương án legacy/tham khảo. **Cloudflare Worker không phải production hiện tại**; chỉ deploy Cloudflare khi có quyết định chuyển hạ tầng rõ ràng.
+
+Deploy kỹ thuật không đồng nghĩa với business release acceptance. COSTFLOW/WORKFLOW chỉ được đánh dấu sẵn sàng phát hành khi các checkpoint human/company/native/production và sign-off tương ứng đã hoàn tất. Xem thêm các biến môi trường, bootstrap Admin và lưu ý vận hành trong [DEPLOY.md](DEPLOY.md).
 
 ## Cấu trúc thư mục
 

@@ -4,6 +4,8 @@ import { requireUser } from "@/lib/auth";
 import Sidebar from "@/components/Sidebar";
 import HubTabs from "@/components/HubTabs";
 import { ProfileInfoForm, ProfilePasswordForm } from "@/components/ProfileForms";
+import { ProfileSignatureForm } from "@/components/ProfileSignatureForm";
+import { readOwnSignatureAsset } from "@/lib/workflow/signatureAssets";
 import GoogleConnectionCard from "@/components/GoogleConnectionCard";
 import ExtensionTokensCard from "@/components/ExtensionTokensCard";
 import { canManageChatSpaces, canSendGmail, googleWorkspaceConfigured } from "@/lib/googleWorkspace";
@@ -16,7 +18,7 @@ export default async function ProfilePage({
   searchParams: Promise<{ google?: string }>;
 }) {
   const [user, params] = await Promise.all([requireUser(), searchParams]);
-  const [profile, extensionTokens] = await Promise.all([
+  const [profile, extensionTokens, sidebarProjects, signatureAsset, signatureSecurity] = await Promise.all([
     prisma.user.findUnique({
       where: { id: user.id },
       select: {
@@ -27,9 +29,7 @@ export default async function ProfilePage({
       },
     }),
     listUserExtensionTokens(user.id),
-  ]);
-  const scopes = profile?.googleToken ? profile.googleScopes : [];
-  const sidebarProjects = await prisma.project.findMany({
+    prisma.project.findMany({
     where: { members: { some: { userId: user.id } } },
     select: {
       id: true,
@@ -42,7 +42,14 @@ export default async function ProfilePage({
       account: { select: { team: { select: { id: true, name: true } } } },
     },
     orderBy: { createdAt: "desc" },
-  });
+    }),
+    readOwnSignatureAsset(user.id),
+    prisma.user.findUniqueOrThrow({
+      where: { id: user.id },
+      select: { signaturePinHash: true },
+    }),
+  ]);
+  const scopes = profile?.googleToken ? profile.googleScopes : [];
 
   return (
     <div className="tf-shell">
@@ -64,7 +71,9 @@ export default async function ProfilePage({
                 Hồ sơ của tôi
               </h1>
             </div>
-            <p className="tf-page-subtitle">{user.email}</p>
+            <p className="tf-page-subtitle">
+              Email đăng nhập: {user.email}. Email và vai trò do Admin quản lý.
+            </p>
           </div>
 
           {/* key theo dữ liệu đã lưu: sau khi lưu, form nhận lại giá trị mới từ server */}
@@ -77,6 +86,10 @@ export default async function ProfilePage({
             birthdayMonth={
               profile?.birthday ? profile.birthday.getUTCMonth() + 1 : null
             }
+          />
+          <ProfileSignatureForm
+            initialSignatureData={signatureAsset?.dataUrl ?? null}
+            initialHasPin={Boolean(signatureSecurity.signaturePinHash)}
           />
           <GoogleConnectionCard
             configured={googleWorkspaceConfigured()}
