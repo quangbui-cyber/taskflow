@@ -107,7 +107,7 @@ export default function ProjectTimeline({
   conflicts: TimelineConflictDTO[];
   onPlansChange: (plan: TaskPlanDTO, conflicts: TimelineConflictDTO[]) => void;
   onOpenTask: (taskId: string) => void;
-  /** Gộp vào một thanh công cụ duy nhất: chuyển Kanban/Gantt ở đầu, ngày sự kiện ở cuối. */
+  /** Phần tử thêm vào đầu và cuối thanh công cụ Gantt. */
   toolbarStart?: ReactNode;
   toolbarEnd?: ReactNode;
 }) {
