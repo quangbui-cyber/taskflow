@@ -49,7 +49,6 @@ import CustomerQuotationView from "./CustomerQuotationView";
 import { Dialog } from "./ui/Dialog";
 import type { PairedDraft, PairedRow, Quotation } from "@/lib/costflow/types";
 import { Button } from "./ui/Button";
-import { Input, Select } from "./ui/Field";
 import { Alert } from "./ui/Presentation";
 import { moveQuotationTree, quotationOutline } from "@/lib/costflow/quotationHierarchy";
 import { WORKSPACE_CAPABILITIES, type PairedSaveScope } from "@/lib/costflow/workspaceFlow";
@@ -96,7 +95,9 @@ export default function PairedQuotationIcEditor({
             (revisionId ?? initial?.icRevisionId ??
               (mode === "ic"
                 ? finance.data.revisions.find(value => value.quotationId === source?.id)?.id
-                : finance.data.workingRevisionId))
+                : (finance.data.workingRevisionId ??
+                    finance.data.revisions.find(value => value.effective)?.id ??
+                    finance.data.revisions.at(-1)?.id)))
         );
   const request = finance.requests.find(r => r.id === revision?.requestId);
   const locked = !!revision && (request?.state !== "DRAFT" || revision.effective);

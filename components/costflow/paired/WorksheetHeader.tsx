@@ -63,8 +63,7 @@ export default function WorksheetHeader({
   onOpenEvidenceTargets,
   onOpenGlobalEvidence,
   onOpenSettings,
-  onFinalize,
-  onBack
+  onFinalize
 }: WorksheetHeaderProps) {
   const [addOpen, setAddOpen] = useState(false);
 
@@ -79,9 +78,14 @@ export default function WorksheetHeader({
             </p>
           </div>
           <h2>{title || "Chưa đặt tên báo giá"}</h2>
-          {embedded && mode === "quote" && (
-            <p className="tf-ui-help">{clientName || "Chưa chọn khách hàng"}</p>
-          )}
+          <p className="tf-ui-help mt-1">
+            {mode === "ic"
+              ? source
+                ? `Báo giá nguồn: BG-${source.number} · ${source.title}`
+                : "Chưa chọn báo giá nguồn"
+              : `Khách hàng: ${clientName || "Chưa chọn khách hàng"}`}
+            {targetRevenue ? ` · Doanh thu mục tiêu PO: ${displayMoney(String(targetRevenue))}` : ""}
+          </p>
         </div>
         {embedded && mode === "quote" && source ? (
           <div className="tf-scope-version-actions" aria-label="Thao tác phiên bản báo giá">
@@ -108,41 +112,16 @@ export default function WorksheetHeader({
         ) : !embedded && (
           <div className="tf-scope-version-actions" aria-label="Thao tác worksheet">
             {roundTripAction}
-            <Button variant="secondary" size="sm" disabled={pending} onClick={onBack}>
-              Quay lại
-            </Button>
+            {mode !== "ic" && (
+              <Button variant="secondary" size="sm" disabled={pending} onClick={onOpenSettings}>
+                Thiết lập báo giá
+              </Button>
+            )}
           </div>
         )}
       </div>
 
-      {/* CLIENT / TARGET REVENUE METADATA */}
-      {!(embedded && mode === "quote") && (
-        <div className="tf-paired-info-summary">
-          <div>
-            <span className="tf-paired-info-label">{mode === "ic" ? "Báo giá nguồn" : "Khách hàng"}</span>
-            <strong>
-              {mode === "ic"
-                ? source
-                  ? `BG-${source.number} · ${source.title}`
-                  : "Chưa chọn báo giá"
-                : clientName || "Chưa chọn khách hàng"}
-            </strong>
-          </div>
-          {targetRevenue && (
-            <div className="bg-[var(--surface-soft)] border border-[var(--border)] rounded px-3 py-1.5 flex items-center gap-2">
-              <span className="text-xs text-[var(--text-secondary)] font-medium">Doanh thu mục tiêu PO:</span>
-              <strong className="text-[var(--success)] font-semibold">{displayMoney(String(targetRevenue))}</strong>
-            </div>
-          )}
-          {mode !== "ic" && (
-            <Button variant="secondary" size="sm" onClick={onOpenSettings}>
-              Thiết lập báo giá
-            </Button>
-          )}
-        </div>
-      )}
-
-      {/* WORKSHEET TOOLBAR — SIMPLIFIED 3-ZONE LAYOUT */}
+      {/* WORKSHEET TOOLBAR — SIMPLIFIED FOCUS MODE */}
       <div className="tf-worksheet-toolbar">
         {/* Zone 1: View segmented control (mode paired) & Primary Actions */}
         <div className="tf-worksheet-toolbar-group">
@@ -207,23 +186,27 @@ export default function WorksheetHeader({
             </div>
           )}
 
-          {/* Zone 3: Secondary controls & Utilities */}
-          <button
-            type="button"
-            className="tf-worksheet-btn-pill"
-            onClick={onCollapseGroups}
-            title="Thu gọn nhanh về các nhóm"
-          >
-            <ChevronsDownUp size={14} aria-hidden="true" /> Thu gọn về nhóm ({groupRowsCount})
-          </button>
-          <button
-            type="button"
-            className="tf-worksheet-btn-pill"
-            onClick={onExpandAll}
-            title="Mở rộng toàn bộ các dòng"
-          >
-            <ChevronsUpDown size={14} aria-hidden="true" /> Mở rộng tất cả
-          </button>
+          {/* Zone 3: Secondary controls & Utilities (only show group controls when groups exist) */}
+          {groupRowsCount > 0 && (
+            <>
+              <button
+                type="button"
+                className="tf-worksheet-btn-pill"
+                onClick={onCollapseGroups}
+                title="Thu gọn nhanh về các nhóm"
+              >
+                <ChevronsDownUp size={14} aria-hidden="true" /> Thu gọn nhóm ({groupRowsCount})
+              </button>
+              <button
+                type="button"
+                className="tf-worksheet-btn-pill"
+                onClick={onExpandAll}
+                title="Mở rộng toàn bộ các dòng"
+              >
+                <ChevronsUpDown size={14} aria-hidden="true" /> Mở rộng tất cả
+              </button>
+            </>
+          )}
 
           {selectedCount > 0 && mode !== "quote" && (
             <button
@@ -241,17 +224,19 @@ export default function WorksheetHeader({
               className="tf-worksheet-btn-pill"
               onClick={onOpenGlobalEvidence}
             >
-              <Paperclip size={14} aria-hidden="true" /> Minh chứng chung ({globalEvidenceCount})
+              <Paperclip size={14} aria-hidden="true" /> Minh chứng ({globalEvidenceCount})
             </button>
           )}
         </div>
 
-        {/* Counter */}
-        <div className="tf-worksheet-toolbar-group">
-          <span className="text-xs text-[var(--text-secondary)]">
-            Hiển thị <strong>{visibleRowsCount}</strong> / <strong>{totalRowsCount}</strong> dòng
-          </span>
-        </div>
+        {/* Counter — only show when filtered/collapsed */}
+        {visibleRowsCount !== totalRowsCount && (
+          <div className="tf-worksheet-toolbar-group">
+            <span className="text-xs text-[var(--text-secondary)]">
+              Hiển thị <strong>{visibleRowsCount}</strong> / <strong>{totalRowsCount}</strong> dòng
+            </span>
+          </div>
+        )}
       </div>
     </>
   );

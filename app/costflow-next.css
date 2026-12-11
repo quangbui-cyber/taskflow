@@ -673,6 +673,73 @@ body:has(.cfn-subroute) main {
 
 .cfn-subroute {
   background: var(--cfn-bg);
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 20px 24px 96px;
+}
+
+.cfn-subroute .tf-module-breadcrumb {
+  margin-bottom: 14px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  font-size: 13px;
+  color: var(--cfn-ink-muted);
+}
+
+.cfn-subroute .tf-paired-workspace-heading {
+  margin-bottom: 18px;
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--cfn-border);
+}
+
+.cfn-subroute .tf-paired-workspace-heading h2 {
+  font-size: 20px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  color: var(--cfn-ink);
+}
+
+.cfn-subroute .tf-worksheet-toolbar {
+  background: transparent !important;
+  border: none !important;
+  padding: 0 0 14px !important;
+  margin-bottom: 8px !important;
+  box-shadow: none !important;
+}
+
+.cfn-subroute .tf-worksheet-view-segmented {
+  background: #f3f4f6 !important;
+  border: none !important;
+  padding: 3px !important;
+  border-radius: 9px !important;
+}
+
+.cfn-subroute .tf-worksheet-view-btn {
+  border-radius: 7px !important;
+  font-size: 13px !important;
+  padding: 5px 12px !important;
+}
+
+.cfn-subroute .tf-worksheet-btn-pill {
+  background: #ffffff !important;
+  border: 1px solid var(--cfn-border) !important;
+  border-radius: 7px !important;
+  font-size: 12px !important;
+  color: var(--cfn-ink-secondary) !important;
+  box-shadow: none !important;
+}
+.cfn-subroute .tf-worksheet-btn-pill:hover {
+  background: var(--cfn-surface-subtle) !important;
+  border-color: var(--cfn-border-strong) !important;
+  color: var(--cfn-ink) !important;
+}
+
+.cfn-subroute .tf-worksheet-table-container {
+  border: 1px solid var(--cfn-border) !important;
+  border-radius: 10px !important;
+  background: #ffffff !important;
+  box-shadow: none !important;
 }
 
 .cfn-subroute button,
@@ -683,8 +750,52 @@ body:has(.cfn-subroute) main {
 .cfn-subroute table thead th,
 .tf-paired-page table thead th {
   background: #fafafa !important;
-  color: var(--cfn-ink-secondary) !important;
+  color: var(--cfn-ink-muted) !important;
   border-bottom: 1px solid var(--cfn-border) !important;
+  font-weight: 500 !important;
+}
+
+/* Clear editable cell affordance in paired grid */
+.cfn-subroute .tf-quotation-hierarchy-table tbody input:not([type="checkbox"]) {
+  background: #fafafa !important;
+  border: 1px solid transparent !important;
+  border-radius: 6px !important;
+  transition: border-color 120ms ease, background-color 120ms ease;
+}
+.cfn-subroute .tf-quotation-hierarchy-table tbody input:not([type="checkbox"]):hover:not(:disabled) {
+  background: #ffffff !important;
+  border-color: var(--cfn-border-strong) !important;
+}
+.cfn-subroute .tf-quotation-hierarchy-table tbody input:not([type="checkbox"]):focus {
+  background: #ffffff !important;
+  border-color: var(--cfn-ink) !important;
+  outline: none !important;
+}
+
+/* Lighter totals config & centered floating save bar */
+.cfn-subroute .tf-paired-totals-config,
+.cfn-subroute details.tf-surface {
+  background: #ffffff !important;
+  border: 1px solid var(--cfn-border) !important;
+  border-radius: 10px !important;
+  box-shadow: none !important;
+}
+
+.cfn-subroute .tf-paired-save-bar {
+  background: rgba(255, 255, 255, 0.96) !important;
+  backdrop-filter: blur(8px);
+  border: 1px solid var(--cfn-border) !important;
+  border-radius: 12px !important;
+  box-shadow: 0 8px 24px rgba(17, 24, 39, 0.08) !important;
+}
+
+/* Fix drawer description left-padding alignment */
+.tf-ui-dialog-description {
+  padding-left: 0 !important;
+}
+.tf-ui-dialog-header {
+  padding-left: 24px !important;
+  padding-right: 24px !important;
 }
 
 /* ── Mobile (<= 640px) ───────────────────────────────────────────────────── */

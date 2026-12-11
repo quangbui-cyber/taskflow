@@ -116,11 +116,11 @@ export default function WorksheetGrid({
                 <th scope="col" className="p-2 text-right w-28 border-l border-[var(--border)]">
                   {mode === "ic" ? "Đơn giá vốn" : "Giá vốn"}
                 </th>
-                <th scope="col" className="p-2 text-right w-32 font-bold">
-                  Thành tiền vốn (IC)
+                <th scope="col" className="p-2 text-right w-32 font-bold whitespace-nowrap">
+                  Thành tiền IC
                 </th>
                 {mode === "ic" && (
-                  <th scope="col" className="p-2 text-center w-24">
+                  <th scope="col" className="p-2 text-center w-24 whitespace-nowrap">
                     Minh chứng
                   </th>
                 )}
@@ -129,12 +129,12 @@ export default function WorksheetGrid({
 
             {/* Margin Column */}
             {((mode === "paired" && viewFilter === "ALL") || mode === "ic") && (
-              <th scope="col" className="p-2 text-right w-28 border-l border-[var(--border)]">
+              <th scope="col" className="p-2 text-right w-24 border-l border-[var(--border)] whitespace-nowrap">
                 Margin
               </th>
             )}
 
-            <th scope="col" className="p-2 text-center w-12 border-l border-[var(--border)]">Chi tiết</th>
+            <th scope="col" className="p-2 text-center w-16 border-l border-[var(--border)] whitespace-nowrap">Chi tiết</th>
           </tr>
         </thead>
         <tbody>
@@ -589,7 +589,7 @@ export default function WorksheetGrid({
                     >
                       {row.name || "Tên chi tiết…"}
                     </button>
-                    {row.description && (
+                    {row.description && row.description.trim() !== (row.name || "").trim() && (
                       <span className="text-xs text-[var(--text-secondary)] truncate max-w-sm ml-1" title={row.description}>
                         ({row.description})
                       </span>

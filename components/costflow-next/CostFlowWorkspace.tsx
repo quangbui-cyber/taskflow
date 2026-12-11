@@ -172,8 +172,8 @@ export default function CostFlowWorkspace({
 
   const worksheetHref = (rev?: IcRevision) => {
     const params = new URLSearchParams();
-    if (latestQuotation) params.set("quotation", latestQuotation.id);
-    if (rev) params.set("revision", rev.id);
+    if (latestQuotation) params.set("quotationId", latestQuotation.id);
+    if (rev) params.set("revisionId", rev.id);
     const qs = params.toString();
     return `/projects/${finance.project.id}/costflow/paired${qs ? `?${qs}` : ""}`;
   };
