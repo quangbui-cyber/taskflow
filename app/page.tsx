@@ -30,6 +30,17 @@ import { creativeEnabled, meetingsEnabled } from "@/lib/features";
 import { isTextLine, type ArticleLine } from "@/lib/creative";
 import { ensureInitialCreativeArticles } from "@/lib/creativeSeed";
 import { getDailyInspiration } from "@/lib/daily-inspiration";
+import { daysUntilChristmas } from "@/lib/season";
+import { getActiveSeason } from "@/lib/seasonServer";
+import {
+  ChristmasIcon,
+  ChristmasStatArt,
+  ChristmasTree,
+  LogoHat,
+  SeasonalSnow,
+  type ChristmasIconName,
+  type ChristmasStatIconName,
+} from "@/components/Seasonal";
 import { formatLeaveDays, summarizeLeave, todayInVietnam } from "@/lib/leave";
 import { loadLeaveManagers } from "@/lib/leaveData";
 import {
@@ -93,27 +104,37 @@ function StatLink({
   label,
   tone = "text-brand-700",
   pulse = false,
+  christmasIcon,
 }: {
   href: string;
   value: string | number;
   label: string;
   tone?: string;
   pulse?: boolean;
+  christmasIcon?: ChristmasStatIconName;
 }) {
   return (
     <Link
       href={href}
       prefetch={false}
-      className="group min-w-[104px] rounded-[14px] border border-zinc-200 bg-white px-4 py-3 text-center transition-all duration-200 hover:-translate-y-0.5 hover:border-brand-300 hover:shadow-sm"
+      data-christmas-stat={christmasIcon}
+      className={`group relative rounded-[14px] border border-zinc-200 bg-white py-3 text-center transition-transform duration-200 motion-safe:hover:-translate-y-0.5 hover:border-brand-300 hover:shadow-sm ${
+        christmasIcon ? "min-w-0 px-2 sm:min-w-[104px] sm:px-4" : "min-w-[104px] px-4"
+      }`}
     >
+      {christmasIcon && <ChristmasStatArt name={christmasIcon} />}
       <span
-        className={`block text-2xl font-bold leading-7 tabular-nums transition-transform duration-200 group-hover:scale-105 ${tone} ${
-          pulse ? "animate-pulse" : ""
+        className={`block text-2xl font-bold leading-7 tabular-nums transition-transform duration-200 motion-safe:group-hover:scale-105 ${tone} ${
+          pulse ? "motion-safe:animate-pulse" : ""
         }`}
       >
         {value}
       </span>
-      <span className="text-xs text-zinc-600 transition-colors group-hover:text-zinc-900">{label}</span>
+      <span
+        className={`text-xs text-zinc-600 transition-colors group-hover:text-zinc-900 ${christmasIcon ? "block leading-4" : ""}`}
+      >
+        {label}
+      </span>
     </Link>
   );
 }
@@ -122,10 +143,12 @@ function QuickAction({
   href,
   label,
   icon: Icon,
+  christmasIcon,
 }: {
   href: string;
   label: string;
   icon: LucideIcon;
+  christmasIcon?: ChristmasIconName;
 }) {
   return (
     <Link
@@ -134,7 +157,8 @@ function QuickAction({
       className="tf-quick-action flex items-center gap-3 rounded-[12px] border border-transparent bg-brand-50 px-3 py-2.5 text-sm font-semibold text-zinc-800 hover:border-brand-300 hover:bg-white"
     >
       <span className="tf-quick-icon flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] bg-brand-400 text-zinc-950">
-        <Icon size={17} strokeWidth={2} aria-hidden="true" />
+        <Icon className={christmasIcon ? "hidden print:block" : undefined} size={17} strokeWidth={2} aria-hidden="true" />
+        {christmasIcon && <ChristmasIcon name={christmasIcon} className="tf-quick-christmas-icon size-7" />}
       </span>
       {label}
     </Link>
@@ -464,7 +488,10 @@ export default async function HomePage({
       (PROJECT_STATUS_ORDER[a.status] ?? 9) - (PROJECT_STATUS_ORDER[b.status] ?? 9) ||
       a.name.localeCompare(b.name, "vi", { sensitivity: "base" })
   );
-  const quote = getDailyInspiration(user.id, now).quote;
+  const season = await getActiveSeason(now);
+  const christmas = season === "christmas";
+  const quote = getDailyInspiration(user.id, now, season).quote;
+  const christmasIn = christmas ? daysUntilChristmas(now) : null;
   const dateLabel = new Intl.DateTimeFormat("vi-VN", {
     weekday: "long",
     day: "numeric",
@@ -530,14 +557,20 @@ export default async function HomePage({
 
       <main className="tf-main bg-zinc-50">
         <div className="mx-auto max-w-[1240px] space-y-5 px-4 py-6 sm:px-8 lg:px-10">
-          {/* Khung ngoài vẽ viền có ánh sáng chạy vòng (.tf-glow-border). */}
-          <div className="tf-rise tf-glow-border rounded-[20px]">
+          <div className={`tf-rise rounded-[20px] ${christmas ? "tf-christmas-greeting" : "tf-glow-border"}`}>
             <section
               aria-labelledby="greeting-heading"
               className="relative flex flex-wrap items-center justify-between gap-x-6 gap-y-4 overflow-hidden rounded-[18px] bg-white px-6 py-6 sm:px-7"
             >
-              <span className="pointer-events-none absolute -right-12 -top-24 h-56 w-56 tf-float-a rounded-full bg-brand-50" aria-hidden="true" />
-              <span className="pointer-events-none absolute -bottom-20 right-56 h-32 w-32 tf-float-b rounded-full bg-brand-100" aria-hidden="true" />
+              {christmas && <SeasonalSnow />}
+              <span
+                className={`pointer-events-none absolute -right-12 -top-24 h-56 w-56 rounded-full bg-brand-50 ${christmas ? "" : "tf-float-a"}`}
+                aria-hidden="true"
+              />
+              <span
+                className={`pointer-events-none absolute -bottom-20 right-56 h-32 w-32 rounded-full bg-brand-100 ${christmas ? "" : "tf-float-b"}`}
+                aria-hidden="true"
+              />
               {/* Chuông thông báo ở góc phải khung chào. Màn hình nhỏ đã có chuông
                   ở thanh trên cùng nên ẩn đi để không lặp. */}
               <Link
@@ -560,37 +593,61 @@ export default async function HomePage({
                   </span>
                 )}
               </Link>
-              <div className="relative min-w-0 flex-[1_1_360px]">
-                <Image
-                  src="/creative-station-logo.png"
-                  width={1914}
-                  height={370}
-                  alt="Creative Station"
-                  // Màn hình nhỏ đã có logo ở thanh trên cùng.
-                  className="hidden h-[30px] w-auto md:block"
-                  priority
-                />
-                <p className="text-[13px] md:mt-3 text-zinc-600 first-letter:uppercase">{dateLabel}</p>
-                <h1
-                  id="greeting-heading"
-                  className={`${handwriting.className} tf-handwrite text-[38px] leading-[48px] text-brand-800 sm:text-[46px] sm:leading-[56px]`}
-                >
-                  {greetingFor(now)}, {givenName(user.name)}!
-                </h1>
-                <p className="mt-1.5 text-sm italic leading-6 text-zinc-700">&ldquo;{quote}&rdquo;</p>
+              <div className="relative flex min-w-0 flex-[1_1_360px] items-center gap-3 sm:gap-5">
+                <div className="min-w-0 flex-1">
+                  {/* Màn hình nhỏ đã có logo ở thanh trên cùng. */}
+                  <span className="tf-brand relative hidden w-fit md:block">
+                    <LogoHat />
+                    <Image
+                      src="/creative-station-logo.png"
+                      width={155}
+                      height={30}
+                      alt="Creative Station"
+                      className="h-[30px] w-auto"
+                      loading="eager"
+                    />
+                  </span>
+                  <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] md:mt-3 text-zinc-600">
+                    <span className="first-letter:uppercase">{dateLabel}</span>
+                    {christmasIn !== null && (
+                      <span className="tf-xmas-badge">
+                        {christmasIn === 0 ? "Giáng sinh an lành!" : `Còn ${christmasIn} ngày đến Giáng sinh`}
+                      </span>
+                    )}
+                  </p>
+                  <h1
+                    id="greeting-heading"
+                    className={`${handwriting.className} tf-handwrite text-[38px] leading-[48px] text-brand-800 sm:text-[46px] sm:leading-[56px]`}
+                  >
+                    {greetingFor(now)}, {givenName(user.name)}!
+                  </h1>
+                  <p className="mt-1.5 text-sm italic leading-6 text-zinc-700">&ldquo;{quote}&rdquo;</p>
+                </div>
+                {christmas && <ChristmasTree />}
               </div>
-              <div className="relative flex flex-wrap gap-2.5 md:mr-14">
+              <div className="tf-home-stats relative flex flex-wrap gap-2.5 md:mr-14">
                 <StatLink
                   href="/tasks"
                   value={urgentTasks.length}
                   label="Việc gấp"
                   tone={urgentTasks.length === 0 ? "text-brand-700" : "text-red-600"}
                   pulse={urgentTasks.length > 0}
+                  christmasIcon={christmas ? "bell" : undefined}
                 />
                 {showMeetings && (
-                  <StatLink href="/meetings?view=mine" value={meetingsToday.length} label="Họp hôm nay" />
+                  <StatLink
+                    href="/meetings?view=mine"
+                    value={meetingsToday.length}
+                    label="Họp hôm nay"
+                    christmasIcon={christmas ? "calendar" : undefined}
+                  />
                 )}
-                <StatLink href="/leave" value={formatLeaveDays(leave.remaining)} label="Ngày phép còn" />
+                <StatLink
+                  href="/leave"
+                  value={formatLeaveDays(leave.remaining)}
+                  label="Ngày phép còn"
+                  christmasIcon={christmas ? "gift" : undefined}
+                />
               </div>
             </section>
           </div>
@@ -666,16 +723,16 @@ export default async function HomePage({
           >
             <h2 className="mb-2.5 text-xs font-semibold uppercase tracking-wide text-zinc-600">Truy cập nhanh</h2>
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-6">
-              <QuickAction href="/tasks" label="Việc của tôi" icon={CheckCircle2} />
+              <QuickAction href="/tasks" label="Việc của tôi" icon={CheckCircle2} christmasIcon={christmas ? "tasks" : undefined} />
               {canCreateProjects(user.role) && (
-                <QuickAction href="/projects/new" label="Tạo dự án" icon={Plus} />
+                <QuickAction href="/projects/new" label="Tạo dự án" icon={Plus} christmasIcon={christmas ? "gift" : undefined} />
               )}
               {showMeetings && (
-                <QuickAction href="/meetings" label="Đặt phòng họp" icon={CalendarClock} />
+                <QuickAction href="/meetings" label="Đặt phòng họp" icon={CalendarClock} christmasIcon={christmas ? "calendar" : undefined} />
               )}
-              <QuickAction href="/leave" label="Xin nghỉ phép" icon={Plane} />
-              <QuickAction href="/recognition" label="Gửi cảm ơn" icon={Heart} />
-              <QuickAction href="/documents" label="Tài liệu" icon={FolderOpen} />
+              <QuickAction href="/leave" label="Xin nghỉ phép" icon={Plane} christmasIcon={christmas ? "travel" : undefined} />
+              <QuickAction href="/recognition" label="Gửi cảm ơn" icon={Heart} christmasIcon={christmas ? "thanks" : undefined} />
+              <QuickAction href="/documents" label="Tài liệu" icon={FolderOpen} christmasIcon={christmas ? "documents" : undefined} />
             </div>
           </nav>
 

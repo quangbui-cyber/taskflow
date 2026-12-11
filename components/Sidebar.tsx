@@ -12,6 +12,8 @@ import {
 import LogoutButton from "@/components/LogoutButton";
 import PushDeviceSync from "@/components/PushDeviceSync";
 import Brand from "@/components/Brand";
+import { SantaHat, SeasonalLights } from "@/components/Seasonal";
+import { getActiveSeason } from "@/lib/seasonServer";
 import Avatar from "@/components/Avatar";
 import MobileSidebarMenu from "@/components/MobileSidebarMenu";
 import { canViewRevenue } from "@/lib/auth";
@@ -149,6 +151,8 @@ export default async function Sidebar({
   const unreadLabel =
     unreadCount > 0 ? `Thông báo (${unreadCount} chưa đọc)` : "Thông báo";
 
+  const christmas = (await getActiveSeason()) === "christmas";
+
   return (
     <>
       <PushDeviceSync userId={user.id} />
@@ -206,8 +210,9 @@ export default async function Sidebar({
             aria-label={`Hồ sơ của tôi: ${user.name}`}
             title="Hồ sơ của tôi: tên, ảnh đại diện, sinh nhật, mật khẩu"
             aria-current={activeSection === "profile" ? "page" : undefined}
-            className="rounded-full"
+            className="relative rounded-full"
           >
+            {christmas && <SantaHat />}
             <Avatar
               id={user.id}
               name={user.name}
@@ -220,8 +225,9 @@ export default async function Sidebar({
       </aside>
 
       <header className="sticky top-0 z-30 flex h-16 items-center justify-between border-b border-zinc-200 bg-white/95 px-4 backdrop-blur md:hidden">
+        {christmas && <SeasonalLights className="absolute inset-x-0 bottom-[-14px]" />}
         <Link href="/" prefetch={false} aria-label="myCreative - Trang chủ">
-          <Brand compact />
+          <Brand compact festive={christmas} />
         </Link>
         <div className="flex items-center gap-2">
           <Link

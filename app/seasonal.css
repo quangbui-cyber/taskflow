@@ -1,0 +1,306 @@
+/*
+ * Theme theo mùa (chỉ trang trí Trang chủ). Chỉ bật khi <html data-season="...">
+ * (xem lib/seasonServer.ts). Không đổi màu thương hiệu: chỉ thêm lớp trang trí.
+ * Mọi hiệu ứng chạy hữu hạn lần, chỉ animate transform/opacity, tắt khi
+ * prefers-reduced-motion và khi in.
+ */
+
+:root[data-season="christmas"] {
+  --xmas-red: #c8302c;
+  --xmas-pine: #1f5d3a;
+  --xmas-gold: #d9a441;
+  --xmas-snow: #a9c6e4;
+}
+
+/* ---------- Tuyết rơi (SeasonalSnow) ---------- */
+.tf-snow {
+  pointer-events: none;
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  z-index: 0;
+}
+
+.tf-snowflake {
+  position: absolute;
+  top: -12px;
+  left: var(--tf-x, 50%);
+  width: var(--tf-size, 6px);
+  height: var(--tf-size, 6px);
+  border-radius: 9999px;
+  background: var(--xmas-snow);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.7), 0 0 4px rgb(147 178 214 / 0.45);
+  opacity: 0;
+  /* Rơi 3 lượt rồi dừng: không lặp vĩnh viễn trên trang tĩnh. */
+  animation: tf-snow-fall var(--tf-duration, 9s) linear var(--tf-delay, 0s) 3 both;
+}
+
+@keyframes tf-snow-fall {
+  0% {
+    transform: translate3d(0, 0, 0);
+    opacity: 0;
+  }
+  10% {
+    opacity: var(--tf-opacity, 0.9);
+  }
+  85% {
+    opacity: var(--tf-opacity, 0.9);
+  }
+  100% {
+    transform: translate3d(var(--tf-drift, 16px), var(--tf-fall, 260px), 0);
+    opacity: 0;
+  }
+}
+
+/* ---------- Dải đèn (SeasonalLights) ---------- */
+.tf-lights {
+  pointer-events: none;
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  height: 14px;
+  padding: 0 10px;
+  border-top: 1px solid var(--color-brand-200);
+}
+
+.tf-light {
+  position: relative;
+  margin-top: 4px;
+  width: 6px;
+  height: 9px;
+  border-radius: 50% 50% 45% 45%;
+  background: var(--tf-light, var(--xmas-red));
+  animation: tf-light-twinkle 1.4s ease-in-out var(--tf-delay, 0s) 4 both;
+}
+
+.tf-light::before {
+  position: absolute;
+  inset: -4px 2px auto;
+  height: 4px;
+  background: var(--color-brand-700);
+  content: "";
+}
+
+@keyframes tf-light-twinkle {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.45;
+  }
+}
+
+/* ---------- Mũ Noel trên logo (LogoHat) ---------- */
+.tf-logo-hat {
+  display: none;
+}
+
+:root[data-season="christmas"] .tf-logo-hat {
+  display: block;
+  pointer-events: none;
+  position: absolute;
+  /* Tính theo bề rộng logo nên đúng ở mọi kích thước Brand. */
+  left: -3.5%;
+  top: var(--tf-logo-hat-top, 0px);
+  width: 15%;
+  transform: translateY(-58%) rotate(var(--tf-logo-hat-angle, -16deg));
+  transform-origin: 60% 90%;
+  z-index: 1;
+  filter: drop-shadow(0 2px 2px rgb(15 23 42 / 0.15));
+}
+
+/* Header mobile có chiều cao 64px: hạ nhẹ mũ Noel để không chạm sát mép trên màn hình. */
+header .tf-brand {
+  --tf-logo-hat-top: 3px;
+  --tf-logo-hat-angle: -14deg;
+}
+
+.tf-login-brand {
+  --tf-logo-hat-angle: -21deg;
+  --tf-logo-hat-top: -3px;
+}
+
+/* ---------- Quả châu treo (HangingOrnaments) ---------- */
+.tf-ornaments {
+  pointer-events: none;
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 0;
+  z-index: 0;
+}
+
+.tf-ornament {
+  position: absolute;
+  top: 0;
+  transform-origin: 50% 0;
+  /* Đung đưa vài nhịp khi trang mở rồi đứng yên. */
+  animation: tf-ornament-sway 2.4s ease-in-out var(--tf-delay, 0s) 3 both;
+}
+
+.tf-ornament svg {
+  display: block;
+  filter: drop-shadow(0 3px 3px rgb(15 23 42 / 0.12));
+}
+
+@keyframes tf-ornament-sway {
+  0%,
+  100% {
+    transform: rotate(0deg);
+  }
+  25% {
+    transform: rotate(5deg);
+  }
+  75% {
+    transform: rotate(-5deg);
+  }
+}
+
+/* ---------- Nhành ô rô & cây thông trang đăng nhập ---------- */
+.tf-holly {
+  pointer-events: none;
+  height: auto;
+  z-index: 1;
+  filter: drop-shadow(0 4px 6px rgb(15 23 42 / 0.1));
+}
+
+.tf-login-tree,
+.tf-login-snowman {
+  z-index: 0;
+  filter: drop-shadow(0 6px 10px rgb(15 23 42 / 0.08));
+}
+
+/* ---------- Mũ Noel trên avatar sidebar ---------- */
+.tf-xmas-hat {
+  pointer-events: none;
+  position: absolute;
+  top: -11px;
+  right: -7px;
+  width: 24px;
+  height: 22px;
+  transform: rotate(18deg);
+  z-index: 1;
+}
+
+/* ---------- Huy hiệu đếm ngược trên trang chủ ---------- */
+.tf-xmas-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid #f6d5d4;
+  border-radius: 9999px;
+  background: #fef1f1;
+  color: var(--xmas-red);
+  padding: 2px 10px;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 18px;
+}
+
+/* ---------- Trang chủ ---------- */
+.tf-christmas-greeting {
+  background: linear-gradient(135deg, #d7e7d2 0%, #efe1bd 52%, #f1d4d2 100%);
+  padding: 1.5px;
+  box-shadow: 0 2px 12px -4px rgb(31 93 58 / 0.08);
+}
+
+.tf-christmas-greeting .tf-logo-hat {
+  filter: none;
+}
+
+.tf-christmas-greeting .tf-snowflake {
+  box-shadow: none;
+}
+
+.tf-christmas-tree {
+  flex: none;
+  width: clamp(64px, 9vw, 116px);
+  height: auto;
+  pointer-events: none;
+}
+
+.tf-home-stats [data-christmas-stat] {
+  isolation: isolate;
+  overflow: hidden;
+  border-color: var(--tf-stat-border);
+  background-color: var(--tf-stat-surface);
+}
+
+.tf-home-stats [data-christmas-stat]:hover {
+  border-color: var(--tf-stat-border-hover);
+  box-shadow: 0 6px 14px -8px rgb(15 23 42 / 0.16);
+}
+
+.tf-home-stats [data-christmas-stat="bell"] {
+  --tf-stat-surface: #fff7e4;
+  --tf-stat-pattern: #e5c783;
+  --tf-stat-border: #f0dfb7;
+  --tf-stat-border-hover: #dfc07b;
+}
+
+.tf-home-stats [data-christmas-stat="calendar"] {
+  --tf-stat-surface: #edf7e8;
+  --tf-stat-pattern: #afcda5;
+  --tf-stat-border: #cfe4c8;
+  --tf-stat-border-hover: #a7cb9c;
+}
+
+.tf-home-stats [data-christmas-stat="gift"] {
+  --tf-stat-surface: #fdf0ef;
+  --tf-stat-pattern: #eab4b7;
+  --tf-stat-border: #f3d2d3;
+  --tf-stat-border-hover: #e4aeb1;
+}
+
+/* Nền icon truy cập nhanh dùng trắng ấm viền mảnh để icon Giáng sinh nhiều màu sắc nổi bật hơn. */
+:root[data-season="christmas"] .tf-quick-action:has(.tf-quick-christmas-icon) .tf-quick-icon {
+  background: #ffffff;
+  border: 1px solid #dcedb4;
+  box-shadow: 0 1px 2px rgb(70 90 22 / 0.08);
+}
+
+@media (max-width: 639px) {
+  .tf-christmas-tree {
+    width: clamp(48px, 15vw, 68px);
+  }
+
+  :root[data-season="christmas"] .tf-home-stats {
+    display: grid;
+    width: 100%;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tf-light,
+  .tf-ornament {
+    animation: none;
+  }
+  .tf-snow {
+    display: none;
+  }
+}
+
+@media print {
+  .tf-snow,
+  .tf-lights,
+  .tf-xmas-hat,
+  .tf-xmas-badge,
+  .tf-christmas-tree,
+  .tf-quick-christmas-icon,
+  .tf-home-stat-background,
+  .tf-home-stat-decoration,
+  .tf-logo-hat,
+  .tf-ornaments,
+  .tf-login-tree,
+  .tf-login-snowman,
+  .tf-holly {
+    display: none !important;
+  }
+
+  .tf-home-stats [data-christmas-stat] {
+    border-color: #e4e4e7;
+    background-color: white;
+  }
+}

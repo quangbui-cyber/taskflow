@@ -4,6 +4,8 @@ import { useActionState } from "react";
 import { LogIn } from "lucide-react";
 import { login, type AuthState } from "@/app/actions/auth";
 import Brand from "@/components/Brand";
+import { ChristmasTree, HangingOrnaments, HollySprig, SeasonalSnow, Snowman } from "@/components/Seasonal";
+import type { Season } from "@/lib/season";
 
 const GOOGLE_ERRORS: Record<string, string> = {
   failed: "Không đăng nhập được bằng Google. Vui lòng thử lại.",
@@ -15,21 +17,45 @@ const GOOGLE_ERRORS: Record<string, string> = {
 export default function LoginForm({
   googleEnabled,
   googleResult,
+  season = null,
 }: {
   googleEnabled: boolean;
   googleResult?: string;
+  season?: Season | null;
 }) {
   const [state, formAction, pending] = useActionState<AuthState, FormData>(login, {});
 
   return (
-    <main className="flex min-h-screen items-center justify-center bg-[#f6f7f9] p-5">
-      <div className="w-full max-w-sm">
+    <main className="relative flex min-h-screen items-center justify-center overflow-hidden bg-[#f6f7f9] p-5">
+      {season === "christmas" && (
+        <>
+          <SeasonalSnow count={34} fullScreen />
+          <HangingOrnaments
+            items={[
+              { left: "8%", string: 70, size: 26 },
+              { left: "16%", string: 130, size: 20 },
+              { left: "24%", string: 40, size: 16, desktopOnly: true },
+              { left: "76%", string: 50, size: 18, desktopOnly: true },
+              { left: "84%", string: 120, size: 28 },
+              { left: "92%", string: 80, size: 20 },
+            ]}
+          />
+          <Snowman className="tf-login-snowman pointer-events-none absolute bottom-3 left-3 h-auto w-[96px] sm:bottom-2 sm:left-4 sm:w-[160px] md:bottom-2 md:left-[clamp(16px,4vw,64px)] md:w-[clamp(170px,19vw,240px)] lg:bottom-3 lg:left-[clamp(28px,6vw,96px)] lg:w-[clamp(200px,21vw,290px)]" />
+          <ChristmasTree className="tf-login-tree pointer-events-none absolute bottom-3 right-3 h-auto w-[132px] sm:-bottom-3 sm:-right-8 sm:w-[260px] md:-bottom-4 md:-right-6 md:w-[clamp(300px,34vw,480px)] lg:-bottom-5 lg:right-[clamp(-16px,2vw,32px)] lg:w-[clamp(380px,37vw,560px)]" />
+        </>
+      )}
+      <div className="relative w-full max-w-sm">
         <div className="mb-8 text-center">
-          <div className="inline-flex"><Brand large /></div>
-          <p className="text-zinc-500 mt-2">Đăng nhập để tiếp tục</p>
+          <div className="tf-login-brand inline-flex"><Brand large festive={season === "christmas"} /></div>
+          <p className="text-zinc-500 mt-2">
+            {season === "christmas" ? "Giáng sinh an lành! Đăng nhập để tiếp tục" : "Đăng nhập để tiếp tục"}
+          </p>
         </div>
 
-        <div className="tf-panel space-y-5 p-6">
+        <div className="tf-panel relative space-y-5 p-6">
+          {season === "christmas" && (
+            <HollySprig className="absolute -right-3 -top-5 w-[68px] rotate-12 sm:-right-5 sm:-top-6 sm:w-[84px]" />
+          )}
           {googleEnabled && (
             <>
               <a

@@ -6,6 +6,8 @@ import HubTabs from "@/components/HubTabs";
 import { ProfileInfoForm, ProfilePasswordForm } from "@/components/ProfileForms";
 import GoogleConnectionCard from "@/components/GoogleConnectionCard";
 import ExtensionTokensCard from "@/components/ExtensionTokensCard";
+import SeasonalThemeCard from "@/components/SeasonalThemeCard";
+import { getActiveSeason, seasonAvailable } from "@/lib/seasonServer";
 import { canManageChatSpaces, canSendGmail, googleWorkspaceConfigured } from "@/lib/googleWorkspace";
 import { listUserExtensionTokens } from "@/lib/extensionAuth";
 
@@ -95,6 +97,7 @@ export default async function ProfilePage({
               revokedAt: t.revokedAt?.toISOString() ?? null,
             }))}
           />
+          {seasonAvailable() && <SeasonalThemeCard enabled={(await getActiveSeason()) !== null} />}
           <ProfilePasswordForm />
         </div>
       </main>
