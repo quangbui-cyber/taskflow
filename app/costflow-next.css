@@ -347,6 +347,52 @@ body:has(.cfn-page) main {
   font-variant-numeric: tabular-nums;
 }
 
+/* ── Quiet 1-line SOP stage rail (Pitching → Win Job → Nghiệm thu & AC → Close Job) */
+.cfn-sop-rail {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 18px;
+  padding-top: 14px;
+  border-top: 1px solid #f3f4f6;
+  font-size: 12px;
+  color: var(--cfn-ink-muted);
+}
+
+.cfn-sop-step {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 0;
+  border: none;
+  background: transparent;
+  color: var(--cfn-ink-muted);
+  font-size: 12px;
+  cursor: pointer;
+  transition: color 120ms ease;
+}
+.cfn-sop-step:hover {
+  color: var(--cfn-ink);
+}
+.cfn-sop-step.is-done {
+  color: var(--cfn-ok);
+}
+.cfn-sop-step.is-current {
+  color: var(--cfn-ink);
+  font-weight: 600;
+}
+.cfn-sop-sep {
+  color: #d1d5db;
+  user-select: none;
+}
+
+.cfn-sla-tag {
+  font-size: 11px;
+  color: var(--cfn-ink-muted);
+  font-weight: 400;
+}
+
 /* ── One-line quiet summary bar (for Plan / Spending tabs) ───────────────── */
 .cfn-summary-line {
   display: flex;

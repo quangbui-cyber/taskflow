@@ -26,9 +26,9 @@ export default function CloseView({ finance, user, canCreate, subTab, onSubTabCh
         <div className="cfn-switch" role="tablist" aria-label="Phân mục quyết toán">
           {(
             [
-              { id: "settlement", label: "Đóng dự án & Sổ quỹ" },
-              { id: "acceptance", label: "Nghiệm thu" },
-              { id: "liquidation", label: "Thu tiền khách (AR)" },
+              { id: "settlement", label: "Close Job & Sổ quỹ" },
+              { id: "acceptance", label: "Nghiệm thu (≤ 2 ngày)" },
+              { id: "liquidation", label: "Thanh lý & Thu KH (≤ 7 ngày)" },
             ] as const
           ).map(item => (
             <button
@@ -69,6 +69,7 @@ export default function CloseView({ finance, user, canCreate, subTab, onSubTabCh
             {shortMoney(outstanding)}
           </strong>
         </span>
+        <span className="text-xs text-[#9ca3af]">Hạn Close Job: ≤ 30 ngày sau event</span>
       </div>
 
       <div className="cfn-flat-host cfn-close-host">

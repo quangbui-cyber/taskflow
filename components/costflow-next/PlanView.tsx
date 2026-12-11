@@ -326,7 +326,9 @@ export default function PlanView({
                     {shortMoney(quotationProjection?.amount?.gross ?? "0")}
                   </strong>
                 </span>
-                <span className="text-xs text-[#9ca3af]">{quotationRows.length} hạng mục</span>
+                <span className="text-xs text-[#9ca3af]">
+                  {quotationRows.length} hạng mục · Duyệt BG: Ms. Trinh · HĐ & tạm ứng KH ≤ 10–15 ngày
+                </span>
               </div>
 
               <div className="cfn-table-wrap">
@@ -424,7 +426,9 @@ export default function PlanView({
                     Biên lãi dự kiến: <strong className="text-[#059669]">{overallMargin}%</strong>
                   </span>
                 )}
-                <span className="text-xs text-[#9ca3af]">{icLines.length} hạng mục · Nhấn vào dòng để sửa</span>
+                <span className="text-xs text-[#9ca3af]">
+                  {icLines.length} hạng mục · Duyệt IC trễ nhất 1 tuần trước event
+                </span>
               </div>
 
               <div className="cfn-table-wrap">

@@ -215,7 +215,7 @@ export default function CostFlowWorkspace({
           className="cfn-btn-primary"
         >
           <Plus size={14} aria-hidden="true" />
-          Tạo đề nghị chi
+          Lập ĐNTU / ĐNTT
         </button>
       );
     }

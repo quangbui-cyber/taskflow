@@ -31,6 +31,16 @@ type Props = {
   onInspectedRequestIdChange: (id: string | null) => void;
 };
 
+const SOP_KIND_SHORT: Record<string, string> = {
+  ADVANCE: "ĐNTU",
+  VENDOR_PAYMENT: "ĐNTT",
+  EXPENSE_CLAIM: "ĐNHTU / Hoàn ứng",
+  ADVANCE_SETTLEMENT: "ĐNHTU",
+  IC_APPROVAL: "Dự toán IC",
+  ACTUAL_COST_APPROVAL: "Duyệt AC",
+  SETTLEMENT_APPROVAL: "Quyết toán",
+};
+
 function requestAmount(req: Request, dossiers?: Finance["paymentDossiers"]): string | null {
   if (req.kind === "ACTUAL_COST_APPROVAL" && req.payload.totalGross) return String(req.payload.totalGross);
   if (req.payload.amount) return String(req.payload.amount);
@@ -153,7 +163,7 @@ export default function SpendingView({
             }}
             className={`cfn-switch-btn ${mode === "requests" ? "is-active" : ""}`}
           >
-            Đề nghị duyệt ({finance.requests.length})
+            ĐNTU · ĐNTT · ĐNHTU ({finance.requests.length})
           </button>
           <button
             type="button"
@@ -165,7 +175,7 @@ export default function SpendingView({
             }}
             className={`cfn-switch-btn ${mode === "ac" ? "is-active" : ""}`}
           >
-            Thực chi & Chứng từ ({acLines.length})
+            Thực chi AC ({acLines.length})
           </button>
         </div>
 
@@ -293,7 +303,7 @@ export default function SpendingView({
                     <div className="min-w-0">
                       <div className="text-sm font-medium text-[#111827] truncate">{req.title}</div>
                       <div className="text-xs text-[#9ca3af] mt-0.5">
-                        {KIND_LABELS[req.kind] ?? req.kind} · {usersMap.get(req.creatorId) ?? "—"}
+                        {SOP_KIND_SHORT[req.kind] ?? KIND_LABELS[req.kind] ?? req.kind} · {usersMap.get(req.creatorId) ?? "—"}
                       </div>
                     </div>
                     <div className="flex items-center gap-5 shrink-0">
@@ -363,7 +373,9 @@ export default function SpendingView({
                       : `Đủ ${acLines.length}/${acLines.length}`}
                   </strong>
                 </span>
-                <span className="text-xs text-[#9ca3af]">Nhấn vào khoản chi để xem & tải chứng từ</span>
+                <span className="text-xs text-[#9ca3af]">
+                  Op chốt chi phí ≤ 3 ngày · Acc lập AC trình Quản lý trực tiếp duyệt
+                </span>
               </div>
 
               {acLines.length === 0 ? (
