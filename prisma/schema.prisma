@@ -311,7 +311,6 @@ model FinanceSupplier {
 
   @@index([createdById])
   @@index([updatedById])
-  @@map("Supplier")
 }
 
 // Bảng tài chính của dự án, giống một file IC/AC: khối Báo giá, Nghiệm thu, IC, AC
@@ -1373,7 +1372,6 @@ model Supplier {
   legacyAliases  LegacySupplierAlias[]
 
   @@index([status, dedupeKey])
-  @@map("SupplierMaster")
 }
 
 model SupplierVersion {
