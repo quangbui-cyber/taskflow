@@ -110,3 +110,41 @@ for (const cancel of [false, true]) {
       }
     }));
 }
+
+test("ordinary Task edits before the effective day keep the handover applicable", () =>
+  withWorkloadSupportFixture(async (f) => {
+    const [task] = f.tasks;
+    const { id } = await schedule(f.db, { programId: f.programId, actor: f.admin, taskId: task.id,
+      recipient: f.helper, on: f.effectiveOn });
+    const edited = await f.db.task.update({ where: { id: task.id }, data: { title: "Đổi tiêu đề", status: "IN_PROGRESS",
+      order: task.order + 1, updatedAt: new Date(task.updatedAt.getTime() + 1_000) } });
+    assert.notEqual(edited.updatedAt.getTime(), task.updatedAt.getTime());
+    assert.equal((await applyDueHandovers(f.db, { now: clock(f.effectiveOn) })).applied, 1);
+    const saved = await f.db.task.findUniqueOrThrow({ where: { id: task.id } });
+    assert.equal(saved.assigneeId, f.helper);
+    assert.equal(saved.title, "Đổi tiêu đề");
+    assert.equal(saved.status, "IN_PROGRESS");
+    assert.equal((await f.db.handoverIntent.findUniqueOrThrow({ where: { id } })).status, "APPLIED");
+  }));
+
+test("handover is refused before the planning bootstrap and the worker leaves due intents planned", () =>
+  withReviewTransaction(async (tx, ids) => {
+    const on = addDays(todayVN(), 7);
+    assert.ok((await setGrant(tx, { id: ids.admin }, { kind: "PROGRAM_COORDINATOR", scopeId: ids.program, userId: ids.lead,
+      granted: true, expectedGranted: false, requestKey: randomUUID() })).ok);
+    await tx.projectMember.create({ data: { projectId: ids.project, userId: ids.outsider } });
+    const { id } = await schedule(tx, { programId: ids.program, actor: ids.lead, taskId: ids.task, recipient: ids.outsider, on });
+    // Một lượt bootstrap mới hơn chưa hoàn tất làm hệ thống lập kế hoạch chưa sẵn sàng (chỉ trong transaction này).
+    await tx.revisionBootstrapRun.create({ data: { cutoverAt: new Date("2999-01-01T00:00:00Z"), sourceCommit: randomUUID() } });
+    const program = await tx.workloadProgram.findUniqueOrThrow({ where: { id: ids.program } });
+    const task = await tx.task.findUniqueOrThrow({ where: { id: ids.task } });
+    const refused = await planHandovers(tx, { id: ids.lead }, {
+      programId: program.id, expectedProgramVersion: program.version, requestKey: randomUUID(), effectiveOn: addDays(on, 1),
+      toUserId: ids.admin, tasks: [{ id: task.id, planningVersion: task.planningVersion, updatedAt: task.updatedAt.toISOString() }],
+    });
+    assert.equal(refused.ok, false);
+    assert.equal(!refused.ok && refused.code, "BOOTSTRAP_REQUIRED");
+    assert.deepEqual(await applyDueHandovers(tx, { now: clock(on) }), { applied: 0, needsReview: 0, deferred: 0 });
+    assert.equal((await tx.handoverIntent.findUniqueOrThrow({ where: { id } })).status, "PLANNED");
+    assert.equal((await tx.task.findUniqueOrThrow({ where: { id: ids.task } })).assigneeId, task.assigneeId);
+  }));

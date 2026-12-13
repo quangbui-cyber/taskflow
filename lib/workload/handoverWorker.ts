@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { Prisma, type HandoverIntent } from "@prisma/client";
-import { workloadEnabled } from "../features";
+import { workloadPlanningEnabled } from "../features";
 import { assertTaskAccess, isValidActiveAssignee } from "../taskAccess";
 import { ownerOrNull } from "../workOwner";
 import { loadWorkloadActorFrom, loadWorkloadProgramForTask } from "./access";
@@ -44,7 +44,6 @@ async function applyHandoverTx(tx: Prisma.TransactionClient, id: string, date: D
   };
 
   const { predecessor, originProposal } = intent;
-  let expectedUpdatedAt = intent.expectedUpdatedAt.toISOString();
   const expected = jsonObject(intent.expectedOwner);
   let expectedVersion = expected?.planningVersion;
   if (predecessor) {
@@ -55,7 +54,6 @@ async function applyHandoverTx(tx: Prisma.TransactionClient, id: string, date: D
     const previous = await tx.workloadAudit.findUnique({ where: { idempotencyKey: auditKey(predecessor.id) } });
     const state = jsonObject(previous?.after);
     if (previous?.kind !== "HANDOVER_APPLIED" || typeof state?.taskUpdatedAt !== "string") return review("PREDECESSOR_CHANGED");
-    expectedUpdatedAt = state.taskUpdatedAt;
     expectedVersion = state.planningVersion;
   }
 
@@ -65,9 +63,10 @@ async function applyHandoverTx(tx: Prisma.TransactionClient, id: string, date: D
 
   const task = await tx.task.findUnique({ where: { id: intent.taskId } });
   const owner = task && ownerOrNull(task);
+  // So các trường bàn giao phụ thuộc (nguồn, người nhận việc, phiên bản kế hoạch), không so updatedAt:
+  // đổi trạng thái, tiêu đề hay kéo cột trong lúc chờ ngày hiệu lực không làm hỏng bàn giao.
   if (!task || !owner || !intent.liveTaskId || owner.kind !== expected?.kind || owner.id !== expected?.id ||
     task.assigneeId !== intent.expectedAssigneeId || task.assigneeId !== intent.fromUserId ||
-    task.updatedAt.toISOString() !== expectedUpdatedAt ||
     (expectedVersion !== undefined && task.planningVersion !== expectedVersion)) return review("SOURCE_CHANGED");
   const actor = await loadWorkloadActorFrom(tx, { id: intent.approvedBy });
   const program = await loadWorkloadProgramForTask(tx, task);
@@ -98,7 +97,8 @@ async function applyHandoverTx(tx: Prisma.TransactionClient, id: string, date: D
 export async function applyDueHandovers(db: WorkloadWriteDb, options: WorkloadWorkerOptions = {}) {
   const { date, batchSize } = workloadWorkerInput(options);
   const counts = { applied: 0, needsReview: 0, deferred: 0 };
-  if (!workloadEnabled()) return counts;
+  // Cùng điều kiện với worker kích hoạt lịch: chưa bật hoặc chưa bootstrap thì để nguyên PLANNED.
+  if (!workloadPlanningEnabled() || !(await requireWorkloadPlanningReady(db)).ok) return counts;
   const candidates = await db.handoverIntent.findMany({ where: { status: "PLANNED", effectiveOn: { lte: date } },
     select: { id: true, taskId: true, approvedBy: true, toUserId: true },
     orderBy: [{ effectiveOn: "asc" }, { taskId: "asc" }, { id: "asc" }], take: batchSize });

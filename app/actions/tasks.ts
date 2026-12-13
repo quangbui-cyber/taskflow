@@ -387,19 +387,24 @@ export async function moveTask(
   status: string,
   order: number,
   options?: { expectedUpdatedAt?: string; reviewApproverName?: string | null },
-) {
+): Promise<ActionState> {
   const task = await prisma.task.findUnique({ where: { id: taskId } });
-  if (!task) return;
+  if (!task) return { error: "Task không tồn tại." };
   const actor = await taskActor(taskId, "EDIT");
   const owner = ownerOf(task);
-  if (task.status === TASK_CANCELLED) return;
-  if ((!STATUS_KEYS.has(status) && !isTaskReviewStatus(status)) || !Number.isFinite(order)) return;
+  if (task.status === TASK_CANCELLED) return { error: "Task đã đóng." };
+  if ((!STATUS_KEYS.has(status) && !isTaskReviewStatus(status)) || !Number.isFinite(order)) return { error: "Trạng thái không hợp lệ." };
 
   const mutation = await mutateTaskWithReview(prisma, actor, {
     taskId, status, expectedUpdatedAt: options?.expectedUpdatedAt ?? task.updatedAt.toISOString(),
     reviewApproverName: options?.reviewApproverName, data: { order },
   });
-  if (!mutation.ok || mutation.replay) return;
+  if (!mutation.ok) {
+    // Làm mới bảng để thẻ về đúng trạng thái đang lưu.
+    revalidateOwner(owner);
+    return { error: mutation.error };
+  }
+  if (mutation.replay) return {};
   const updatedTask = mutation.current;
 
   // 🔔 Thay đổi trạng thái: người theo dõi nhận cập nhật; hoàn thành báo thêm người giao
@@ -439,6 +444,7 @@ export async function moveTask(
 
   revalidateOwner(owner);
   revalidatePath("/");
+  return {};
 }
 
 export async function deleteTask(taskId: string) {

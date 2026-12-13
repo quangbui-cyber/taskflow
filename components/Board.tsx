@@ -18,6 +18,7 @@ import {
   Paperclip,
 } from "lucide-react";
 import { moveTask } from "@/app/actions/tasks";
+import { useInteraction } from "@/components/InteractionProvider";
 import { STATUSES, isTaskReviewStatus, PRIORITIES, TASK_EXECUTION_PARTIES, parseTaskExecutionParty, type TaskExecutionParty, type MemberDTO, type TaskDTO } from "@/lib/types";
 import { formatHour, hasTime, isOverdue } from "@/lib/dates";
 import Avatar from "@/components/Avatar";
@@ -67,6 +68,7 @@ export default function Board({
   planSectionFor?: (task: TaskDTO) => ReactNode;
   onOpenTaskChange?: (taskId: string | null) => void;
 }) {
+  const { notify } = useInteraction();
   const [tasks, moveTaskOptimistically] = useOptimistic(
     serverTasks,
     (
@@ -139,7 +141,15 @@ export default function Board({
         status: destination.droppableId,
         order: newOrder,
       });
-      await moveTask(draggableId, destination.droppableId, newOrder, { expectedUpdatedAt: moving.updatedAt });
+      // Chỉ chuyển vào/ra trạng thái duyệt mới cần chặn ghi đè, kéo thường giữ cách lưu cũ.
+      const reviewMove = isTaskReviewStatus(moving.status) || isTaskReviewStatus(destination.droppableId);
+      try {
+        const response = await moveTask(draggableId, destination.droppableId, newOrder,
+          reviewMove ? { expectedUpdatedAt: moving.updatedAt } : undefined);
+        if (response.error) notify({ message: response.error, tone: "error" });
+      } catch {
+        notify({ message: "Không thể di chuyển task. Vui lòng thử lại.", tone: "error" });
+      }
     });
   }
 
