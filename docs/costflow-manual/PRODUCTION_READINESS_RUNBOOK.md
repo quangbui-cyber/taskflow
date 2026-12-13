@@ -14,7 +14,7 @@
 - [ ] `PROD-BACKUP-01` Provider snapshot/backup hoàn tất; ghi immutable provider ID, timestamp và retention.
 - [ ] `PROD-RESTORE-01` Restore drill/restore procedure được owner xác nhận trên môi trường không phải production.
 - [ ] `PROD-MIGRATION-01` Kiểm kê migration đã áp dụng và pending; schema/client compatibility được review.
-- [ ] `PROD-MIGRATION-02` `scripts/deploy-migrations.mjs` chỉ chạy khi `VERCEL_ENV=production`, `CLOUDFLARE_DEPLOY=1` hoặc explicit `--force`; retry chỉ cho lỗi kết nối tạm thời.
+- [ ] `PROD-MIGRATION-02` `scripts/deploy-migrations.mjs` chỉ chạy khi `VERCEL_ENV=production` hoặc explicit `--force`; retry chỉ cho lỗi kết nối tạm thời.
 - [ ] `PROD-DATA-01` Không seed/reset, không import dữ liệu giả và không thay đổi bản ghi tài chính để tạo fixture acceptance.
 
 ## C. Deployment gate

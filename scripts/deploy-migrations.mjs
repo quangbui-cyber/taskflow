@@ -3,7 +3,6 @@ import { spawnSync } from "node:child_process";
 const forced = process.argv.includes("--force");
 const productionDeploy =
   process.env.VERCEL_ENV === "production" ||
-  process.env.CLOUDFLARE_DEPLOY === "1" ||
   forced;
 
 if (!productionDeploy) {

@@ -46,7 +46,7 @@ const unitSuites = [
   "tests/session-secret-build.test.ts",
   "tests/costflow-navigation-ui-contract.test.ts",
   "tests/costflow-release-acceptance-ledger.test.mjs",
-  "tests/cloudflare-free-evidence-router.test.ts", "tests/cloudflare-paired-save.test.ts",
+  "tests/paired-save-route.test.ts", "tests/evidence-access.test.ts",
   ...(phase8 ? ["tests/actual-cost.test.ts", "tests/actual-cost-control-center.test.ts", "tests/actual-cost-security.test.ts", "tests/actual-cost-ui-contract.test.ts", "tests/customer-liquidation.test.ts", "tests/customer-acceptance-export.test.ts"] : []),
 ];
 const integrationSuites = integration ? [

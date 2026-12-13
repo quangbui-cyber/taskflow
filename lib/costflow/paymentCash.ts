@@ -5,6 +5,7 @@ import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import type { ProjectUpload } from "@/lib/projectFiles";
 import { authorizeSettlementCash } from "./paymentSettlement";
+import { loadProjectFileBytesForEvidence } from "./projectFileEvidence";
 import { executeSettlementCash } from "./settlementCash";
 
 type Actor = { id: string; role: string };
@@ -48,7 +49,14 @@ function fingerprint(value: unknown) {
   return createHash("sha256").update(JSON.stringify(value)).digest("hex");
 }
 
-async function executeOnce(projectId: string, expectedVersion: number, actor: Actor, form: FormData, upload: ProjectUpload | null) {
+async function executeOnce(
+  projectId: string,
+  expectedVersion: number,
+  actor: Actor,
+  form: FormData,
+  upload: ProjectUpload | null,
+  prefetchedSource: ProjectUpload | null,
+) {
   return prisma.$transaction(async tx => {
     const requestId = required(text(form, "requestId"), "hồ sơ thanh toán");
     const recipientKey = required(text(form, "recipientKey"), "người nhận");
@@ -88,8 +96,8 @@ async function executeOnce(projectId: string, expectedVersion: number, actor: Ac
       const sourceFileId = required(text(form, "sourceFileId"), "chứng từ chuyển tiền");
       const file = await tx.projectFile.findFirst({ where: { id: sourceFileId, projectId } });
       if (!file) throw new Error("Chứng từ không thuộc Project này.");
-      if (!file.data) throw new Error("File trên Google Drive chưa có bản sao nội dung. Hãy tải file xuống rồi tải trực tiếp làm chứng từ.");
-      evidence = { sourceFileId: file.id, name: file.name, mimeType: file.mimeType, data: new Uint8Array(file.data), sha256: createHash("sha256").update(file.data).digest("hex") };
+      const resolved = prefetchedSource ?? await loadProjectFileBytesForEvidence(file);
+      evidence = { sourceFileId: file.id, name: resolved.name, mimeType: resolved.mimeType, data: resolved.data, sha256: createHash("sha256").update(resolved.data).digest("hex") };
     }
 
     const canonical = {
@@ -144,8 +152,19 @@ export async function executePaymentCash(projectId: string, expectedVersion: num
   if (text(form, "settlementObligationId")) {
     return executeSettlementCash(projectId, actor, form, upload);
   }
+  let prefetchedSource: ProjectUpload | null = null;
+  const sourceFileId = !upload ? text(form, "sourceFileId") : "";
+  if (sourceFileId) {
+    const [currentActor, candidateFile] = await Promise.all([
+      prisma.user.findFirst({ where: { id: actor.id, isActive: true }, select: { role: true } }),
+      prisma.projectFile.findFirst({ where: { id: sourceFileId, projectId } }),
+    ]);
+    if (currentActor && ["ACCOUNT", "ADMIN"].includes(currentActor.role) && candidateFile && !candidateFile.data && candidateFile.driveFileId) {
+      prefetchedSource = await loadProjectFileBytesForEvidence(candidateFile);
+    }
+  }
   for (let attempt = 0; attempt < 3; attempt += 1) {
-    try { return await executeOnce(projectId, expectedVersion, actor, form, upload); }
+    try { return await executeOnce(projectId, expectedVersion, actor, form, upload, prefetchedSource); }
     catch (error) {
       if (!(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== "P2034" || attempt === 2) throw error;
     }

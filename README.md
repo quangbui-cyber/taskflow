@@ -263,7 +263,7 @@ npx vercel curl /manifest.webmanifest --deployment https://taskflow-neon-two.ver
 
 Tối thiểu `/login` và `manifest.webmanifest` phải trả HTTP 200. Các màn cần đăng nhập phải chuyển về `/login` khi chưa có session; kiểm tra luồng authenticated liên quan tới thay đổi theo một bước nghiệm thu riêng và không tạo dữ liệu production chỉ để smoke test.
 
-`wrangler.jsonc`, script `build:cloudflare` và cấu hình OpenNext vẫn được giữ làm phương án legacy/tham khảo. **Cloudflare Worker không phải production hiện tại**; chỉ deploy Cloudflare khi có quyết định chuyển hạ tầng rõ ràng.
+Production chỉ chạy trên Vercel + Neon. Cấu hình Cloudflare Workers/OpenNext đã được gỡ khỏi repo từ 13/12/2026.
 
 Deploy kỹ thuật không đồng nghĩa với business release acceptance. COSTFLOW/WORKFLOW chỉ được đánh dấu sẵn sàng phát hành khi các checkpoint human/company/native/production và sign-off tương ứng đã hoàn tất. Xem thêm các biến môi trường, bootstrap Admin và lưu ý vận hành trong [DEPLOY.md](DEPLOY.md).
 

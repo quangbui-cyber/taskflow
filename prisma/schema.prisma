@@ -1799,6 +1799,7 @@ model CostFlowEvidence {
   settlementEvidence   SettlementEvidence[]
 
   @@index([projectId, requestId])
+  @@index([projectId, kind, sha256])
 }
 
 // Normalized actual-cost authority. Legacy CostFlowWorkspace.expenses remains readable,

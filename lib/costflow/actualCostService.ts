@@ -20,6 +20,7 @@ import {
   type ActualCostSourceKind,
 } from "./actualCost";
 import type { FinanceData } from "./types";
+import { canAccessEvidenceViaWorkflowRequests, hasProjectFullEvidenceAccess, isAssignedToWorkflowRequest } from "./evidenceAccess";
 import { resolveSupplierRecipient } from "./supplierReadModel";
 import {
   assertActualCostDraftMutationVersion,
@@ -1225,24 +1226,116 @@ export async function attachActualCostEvidence(
 export async function findActualCostEvidenceForActor(projectId: string, evidenceId: string, actor: ActualCostActor) {
   const active = await prisma.user.findFirst({ where: { id: actor.id, isActive: true }, select: { id: true, role: true } });
   if (!active) return null;
-  const [member, dd, evidence] = await Promise.all([
+  const [member, dd, workspace, evidence] = await Promise.all([
     prisma.projectMember.findUnique({ where: { projectId_userId: { projectId, userId: actor.id } }, select: { userId: true } }),
     prisma.workflowRoleGrant.findFirst({ where: { userId: actor.id, role: "AC_DD", revokedAt: null }, select: { id: true } }),
+    prisma.costFlowWorkspace.findUnique({ where: { projectId }, select: { data: true } }),
     prisma.costFlowEvidence.findFirst({
       where: { id: evidenceId, projectId },
       select: {
-        id: true, name: true, mimeType: true, data: true,
-        actualCostLinks: { where: { projectId, version: { line: { projectId } } }, select: { id: true }, take: 1 },
-        request: { select: { creatorId: true, cashAssigneeId: true, steps: true, readers: { where: { userId: actor.id }, select: { id: true }, take: 1 } } },
+        id: true,
+        name: true,
+        mimeType: true,
+        data: true,
+        requestId: true,
+        request: {
+          select: {
+            id: true,
+            creatorId: true,
+            cashAssigneeId: true,
+            steps: true,
+            readers: { where: { userId: actor.id }, select: { id: true }, take: 1 },
+          },
+        },
       },
     }),
   ]);
   if (!evidence) return null;
-  const steps = Array.isArray(evidence.request?.steps) ? evidence.request.steps : [];
-  const assigned = !!evidence.request && (
-    evidence.request.creatorId === actor.id || evidence.request.cashAssigneeId === actor.id || evidence.request.readers.length > 0 ||
-    steps.some(step => !!step && typeof step === "object" && "assigneeId" in step && step.assigneeId === actor.id)
-  );
-  if (!member && !dd && active.role !== "ADMIN" && !assigned) return null;
+
+  const fullAccess = hasProjectFullEvidenceAccess({
+    actorId: actor.id,
+    role: active.role,
+    isMember: !!member,
+    isDd: !!dd,
+    workspaceData: workspace?.data,
+  });
+  if (fullAccess) {
+    return { id: evidence.id, name: evidence.name, mimeType: evidence.mimeType, data: evidence.data };
+  }
+
+  const directRequestAssigned =
+    !!evidence.request
+    && isAssignedToWorkflowRequest(
+      {
+        id: evidence.request.id,
+        creatorId: evidence.request.creatorId,
+        cashAssigneeId: evidence.request.cashAssigneeId,
+        steps: evidence.request.steps,
+        hasReaderGrant: evidence.request.readers.length > 0,
+      },
+      actor.id,
+    );
+  if (directRequestAssigned) {
+    return { id: evidence.id, name: evidence.name, mimeType: evidence.mimeType, data: evidence.data };
+  }
+
+  const projectRequests = await prisma.workflowRequest.findMany({
+    where: { projectId, module: "COSTFLOW" },
+    select: {
+      id: true,
+      creatorId: true,
+      cashAssigneeId: true,
+      steps: true,
+      payload: true,
+      readers: { where: { userId: actor.id }, select: { id: true }, take: 1 },
+      paymentLines: { select: { evidenceManifest: true } },
+      settlementVersions: {
+        where: { evidence: { some: { evidenceId } } },
+        select: { id: true },
+        take: 1,
+      },
+      cash: {
+        where: { evidenceId },
+        select: { id: true },
+        take: 1,
+      },
+      actualCostApplications: {
+        where: { version: { evidenceLinks: { some: { evidenceId } } } },
+        select: { id: true },
+        take: 1,
+      },
+      actualCostSheetRevision: {
+        select: {
+          lines: {
+            where: { version: { evidenceLinks: { some: { evidenceId } } } },
+            select: { id: true },
+            take: 1,
+          },
+        },
+      },
+    },
+  });
+
+  const authorizedViaWorkflow = canAccessEvidenceViaWorkflowRequests({
+    actorId: actor.id,
+    evidenceId: evidence.id,
+    evidenceRequestId: evidence.requestId,
+    workspaceData: workspace?.data,
+    requests: projectRequests.map(req => ({
+      id: req.id,
+      creatorId: req.creatorId,
+      cashAssigneeId: req.cashAssigneeId,
+      steps: req.steps,
+      hasReaderGrant: req.readers.length > 0,
+      payload: req.payload,
+      paymentLines: req.paymentLines,
+      hasSettlementEvidence: req.settlementVersions.length > 0,
+      hasCashEvidence: req.cash.length > 0,
+      hasActualCostApplicationEvidence: req.actualCostApplications.length > 0,
+      hasActualCostSheetEvidence: (req.actualCostSheetRevision?.lines.length ?? 0) > 0,
+    })),
+  });
+
+  if (!authorizedViaWorkflow) return null;
   return { id: evidence.id, name: evidence.name, mimeType: evidence.mimeType, data: evidence.data };
 }

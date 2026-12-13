@@ -1,5 +1,9 @@
 export type PaymentDocumentSnapshot = {
   id?: string;
+  invoiceId?: string;
+  invoiceFileId?: string;
+  format?: string;
+  kind?: string;
   name: string;
   sha256?: string;
 };
