@@ -7,6 +7,7 @@ import {
   CalendarDays,
   FileText,
   ShieldCheck,
+  Target,
   UsersRound,
 } from "lucide-react";
 import { notFound, redirect } from "next/navigation";
@@ -26,19 +27,23 @@ import ProjectFinancePanel from "@/components/ProjectFinancePanel";
 import ProjectStatusSelect from "@/components/ProjectStatusSelect";
 import MeetingComposer from "@/components/MeetingComposer";
 import { financeEnabled, meetingsEnabled } from "@/lib/features";
+import { crmAllowed } from "@/lib/crm/access";
 import { loadMeetingComposerData } from "@/lib/meetingComposerData";
 import {
   formatVND,
   projectStatusColor,
-  projectTypeInfo,
   projectCategoryInfo,
   type MemberDTO,
   type TaskDTO,
 } from "@/lib/types";
 import { formatExecutionRange, toDateInputVN } from "@/lib/dates";
+import { loadProgramTypes, programTypeDisplay } from "@/lib/programTypes";
 import { FINANCE_APPROVER_ROLES, canSetFinanceApprovers } from "@/lib/financePolicy";
 import { ROLE_LABELS, isUserRole } from "@/lib/roles";
 import { storedFileDriveUrl } from "@/lib/storedFileResponse";
+import { loadProjectCreationContext } from "@/lib/crm/projectCreationContext";
+import { visibleProjectStatusKeys } from "@/lib/crm/projectCreation";
+import { legacyProjectRedirectHref } from "@/lib/crm/legacyRedirect";
 
 function extractProjectMetadata(description: string | null) {
   if (!description) return { poNumber: null, poDate: null };
@@ -63,10 +68,12 @@ export default async function ProjectPage({
   const { id } = await params;
   const { tab, task: requestedTaskId, google: googleResult, chat: chatIntent } = await searchParams;
   const user = await requireUser();
+  const crmOn = await crmAllowed(user);
   const project = await prisma.project.findUnique({
     where: { id },
     include: {
       client: { select: { id: true, name: true } },
+      sourceOpportunity: { select: { id: true, name: true } },
       responsibleTeam: { select: { id: true, name: true } },
       responsibleGroup: { select: { id: true, name: true } },
       account: {
@@ -121,6 +128,7 @@ export default async function ProjectPage({
       files: {
         select: {
           id: true,
+          sourceOpportunityId: true,
           name: true,
           mimeType: true,
           size: true,
@@ -135,9 +143,24 @@ export default async function ProjectPage({
     },
   });
 
-  if (!project) notFound();
+  if (!project) {
+    const legacyHref = crmOn ? await legacyProjectRedirectHref(prisma, id) : null;
+    if (legacyHref) redirect(legacyHref);
+    notFound();
+  }
   const isMember = project.members.some((m) => m.userId === user.id);
   if (!isMember && user.role !== "ADMIN") redirect("/");
+  const creationContext = await loadProjectCreationContext(prisma, user.id);
+  const statusGroups = creationContext.crmOn ? await prisma.project.groupBy({
+    by: ["status"], where: { status: { in: ["BIDDING", "FAIL"] } }, _count: { _all: true },
+  }) : [];
+  const statusKeys = visibleProjectStatusKeys(creationContext, {
+    current: project.status, hasSourceOpportunity: Boolean(project.sourceOpportunityId),
+    statusCounts: {
+      BIDDING: statusGroups.find(({ status }) => status === "BIDDING")?._count._all ?? 0,
+      FAIL: statusGroups.find(({ status }) => status === "FAIL")?._count._all ?? 0,
+    },
+  });
 
   const showMeetings = meetingsEnabled();
   const showFinance = financeEnabled();
@@ -230,6 +253,7 @@ export default async function ProjectPage({
 
   const tasks: TaskDTO[] = project.tasks.map((t) => ({
     id: t.id,
+    fromOpportunity: crmOn && t.sourceOpportunityId !== null,
     title: t.title,
     description: t.description,
     result: t.result,
@@ -280,7 +304,8 @@ export default async function ProjectPage({
   const canViewRevenue = hasRevenueAccess(user.role) && project.category === "CLIENT";
   const categoryInfo = projectCategoryInfo(project.category);
   const projectMetadata = extractProjectMetadata(project.description);
-  const typeInfo = projectTypeInfo(project.type);
+  const programTypes = await loadProgramTypes(prisma, { activeOnly: false });
+  const typeInfo = programTypeDisplay(programTypes, project.type);
   const executionRange = formatExecutionRange(
     project.executionStartAt,
     project.executionEndAt
@@ -361,6 +386,7 @@ export default async function ProjectPage({
                 <ProjectStatusSelect
                   projectId={project.id}
                   status={project.status}
+                  statusKeys={statusKeys}
                   canEdit={isOwner || user.role === "ADMIN"}
                 />
                 {canViewRevenue && (
@@ -369,6 +395,7 @@ export default async function ProjectPage({
                   </span>
                 )}
                 <ProjectEditButton
+                  programTypes={programTypes.filter((t) => t.active || t.code === project.type)}
                   project={{
                     id: project.id,
                     name: project.name,
@@ -474,10 +501,20 @@ export default async function ProjectPage({
                     : project.responsibleGroup?.name ?? project.responsibleTeam?.name ?? "Chưa gán Team/phòng ban"}
                 </span>
                 {project.client?.name && (
+                  crmOn ? <Link href={`/crm/clients/${project.client.id}`} className="inline-flex items-center gap-1.5 hover:underline">
+                    <Building2 size={14} aria-hidden="true" />
+                    Khách: {project.client.name}
+                  </Link> :
                   <span className="inline-flex items-center gap-1.5">
                     <Building2 size={14} aria-hidden="true" />
                     {project.client.name}
                   </span>
+                )}
+                {crmOn && project.sourceOpportunity && (
+                  <Link href={`/crm/opportunities/${project.sourceOpportunity.id}`} className="inline-flex items-center gap-1.5 hover:underline">
+                    <Target size={14} aria-hidden="true" />
+                    Từ Cơ hội: {project.sourceOpportunity.name}
+                  </Link>
                 )}
                 {projectMetadata.poNumber && (
                   <span className="inline-flex items-center gap-1.5">
@@ -593,8 +630,9 @@ export default async function ProjectPage({
               projectId={project.id}
               currentUserId={user.id}
               canManageAll={isOwner || user.role === "ADMIN"}
-              initialFiles={project.files.map(({ driveFileId, ...file }) => ({
+              initialFiles={project.files.map(({ driveFileId, sourceOpportunityId, ...file }) => ({
                 ...file,
+                fromOpportunity: crmOn && sourceOpportunityId !== null,
                 createdAt: file.createdAt.toISOString(),
                 driveUrl: storedFileDriveUrl({ driveFileId, mimeType: file.mimeType }),
               }))}
