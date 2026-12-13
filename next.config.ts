@@ -25,11 +25,28 @@ const nextConfig: NextConfig = {
   // make the dev server repeatedly invalidate and rebuild the current route.
   // Vercel's Next.js builder expects the standard .next artifact directory.
   // Keep the non-synced directory only for local macOS development/builds.
-  distDir: process.env.TASKFLOW_DIST_DIR || (process.env.VERCEL === "1" ? ".next" : ".next.nosync"),
+  distDir: process.env.VERCEL === "1" ? ".next" : ".next.nosync",
+  serverExternalPackages: ["pdf-parse", "nodemailer", "exceljs", "@resvg/resvg-js"],
+  // Cron gửi thư sinh nhật đọc phông và logo từ đĩa; phải kèm vào bản build của route.
   outputFileTracingIncludes: {
-    "/api/projects/*/costflow/customer-acceptance/pdf": ["./node_modules/next/dist/compiled/@vercel/og/Geist-Regular.ttf"],
+    "/api/cron/birthday-email": [
+      "./assets/fonts/DancingScript.ttf",
+      "./public/brand/creative-station-logo-email.png",
+    ],
+    // Thư cho khách vẽ lời chào viết tay ở máy chủ (cron gửi, nút gửi thử, xem trước).
+    "/api/cron/customer-mail": [
+      "./assets/fonts/DancingScript.ttf",
+      "./public/brand/creative-station-logo-email.png",
+    ],
+    // Cắt file ghi âm dài trước khi gửi Groq: kèm chương trình ffmpeg vào các route chạy chép lời.
+    "/api/meetings/*/recap": ["./node_modules/@ffmpeg-installer/linux-x64/ffmpeg"],
+    "/api/meetings/*/recap/retry": ["./node_modules/@ffmpeg-installer/linux-x64/ffmpeg"],
+    "/api/ext/meetings/*/recap": ["./node_modules/@ffmpeg-installer/linux-x64/ffmpeg"],
+    "/mail/**": [
+      "./assets/fonts/DancingScript.ttf",
+      "./public/brand/creative-station-logo-email.png",
+    ],
   },
-  serverExternalPackages: ["pdf-parse", "nodemailer", "exceljs"],
   experimental: {
     serverActions: {
       bodySizeLimit: "4.2mb",
@@ -48,10 +65,6 @@ const nextConfig: NextConfig = {
       {
         source: "/:path*",
         headers: securityHeaders,
-      },
-      {
-        source: "/api/projects/:id/costflow/evidence/:evidenceId/preview",
-        headers: [{ key: "X-Frame-Options", value: "SAMEORIGIN" }],
       },
     ];
   },

@@ -20,7 +20,7 @@ import { STATUSES, PRIORITIES, type MemberDTO, type TaskDTO } from "@/lib/types"
 import { formatHour, hasTime, isOverdue } from "@/lib/dates";
 import Avatar from "@/components/Avatar";
 import NewTaskInline from "@/components/NewTaskInline";
-import TaskModal from "@/components/TaskModal";
+import TaskWorkspaceModal from "@/components/TaskWorkspaceModal";
 
 const COLUMN_ACCENT: Record<string, string> = {
   TODO: "bg-orange-500",
@@ -357,6 +357,7 @@ export default function Board({
                 <NewTaskInline
                   key={`${col.key}-${col.key === "TODO" ? todoComposerSignal : 0}`}
                   projectId={projectId}
+                  currentUserId={currentUserId}
                   status={col.key}
                   members={members}
                   defaultOpen={
@@ -371,7 +372,7 @@ export default function Board({
       </div>
 
       {openTask && (
-        <TaskModal
+        <TaskWorkspaceModal
           task={openTask}
           members={members}
           currentUserId={currentUserId}

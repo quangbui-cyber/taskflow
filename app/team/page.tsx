@@ -143,7 +143,7 @@ export default async function TeamPage({
       // Admin thấy mọi nhân viên; quản lý thấy nhân viên trực tiếp của mình
       prisma.user.findMany({
         where: isAdmin
-          ? { id: { not: user.id }, deletedAt: null }
+          ? { id: { not: user.id }, isActive: true, deletedAt: null }
           : activeDirectReportsWhere(user.id),
         include: {
           assignedTasks: {
@@ -299,7 +299,7 @@ export default async function TeamPage({
         <div className="tf-page space-y-6">
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div className="flex items-center gap-3">
-              <span className="flex h-10 w-10 items-center justify-center rounded-[8px] bg-emerald-50 text-emerald-700">
+              <span className="flex h-10 w-10 items-center justify-center rounded-[8px] bg-brand-50 text-brand-700">
                 <TrendingUp size={20} aria-hidden="true" />
               </span>
               <div>

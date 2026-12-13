@@ -1,3 +1,5 @@
+import { christmasInspiration, type Season } from "@/lib/season";
+
 const VN_OFFSET_MS = 7 * 60 * 60 * 1000;
 
 export const DAILY_INSPIRATIONS = [
@@ -276,14 +278,14 @@ function hashString(value: string): number {
   return hash >>> 0;
 }
 
-export function getDailyInspiration(userId: string, now = new Date()) {
+export function getDailyInspiration(userId: string, now = new Date(), season: Season | null = null) {
   const { day, month, year } = vietnamDateParts(now);
   const dateKey = `${year}-${month}-${day}`;
   const seed = `${userId}:${dateKey}`;
-  const quoteIndex = hashString(seed) % DAILY_INSPIRATIONS.length;
+  const hash = hashString(seed);
 
   return {
-    quote: DAILY_INSPIRATIONS[quoteIndex],
+    quote: season === "christmas" ? christmasInspiration(hash) : DAILY_INSPIRATIONS[hash % DAILY_INSPIRATIONS.length],
     dateKey,
   };
 }

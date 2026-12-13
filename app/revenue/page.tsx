@@ -31,8 +31,6 @@ const WON = ["ON_PROCESS", "DONE"];
 const LOST = ["CANCEL", "FAIL"];
 const RECOGNIZED_REVENUE = ["ON_PROCESS", "DONE"];
 const REVENUE_BLUE = "#2563eb";
-const REVENUE_BLUE_DARK = "#1d4ed8";
-const REVENUE_BLUE_SOFT = "#eff6ff";
 
 // Bảng màu tiết chế: một tông xanh đậm dần theo tiến trình (Bidding → Done),
 // xám cho trạng thái tạm dừng/huỷ, chỉ Fail dùng đỏ nhạt để nổi bật.
@@ -291,15 +289,11 @@ export default async function RevenuePage({
           <div>
             <div className="flex items-center gap-3">
               <span
-                className="flex h-10 w-10 items-center justify-center rounded-[8px]"
-                style={{
-                  backgroundColor: REVENUE_BLUE_SOFT,
-                  color: REVENUE_BLUE_DARK,
-                }}
+                className="flex h-10 w-10 items-center justify-center rounded-[8px] bg-brand-50 text-brand-700"
               >
                 <CircleDollarSign size={20} aria-hidden="true" />
               </span>
-              <h1 className="tf-page-title" style={{ color: REVENUE_BLUE_DARK }}>
+              <h1 className="tf-page-title">
                 Doanh số
               </h1>
             </div>

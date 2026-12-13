@@ -17,14 +17,18 @@ export function findRecapMeeting(meetingId: string) {
       organizerId: true,
       recorderId: true,
       attendees: { select: { userId: true } },
+      recapRecipients: { select: { userId: true } },
       recap: {
         select: {
           id: true,
           status: true,
           processingStartedAt: true,
           audioPathname: true,
+          audioName: true,
+          audioSeconds: true,
           transcript: true,
           content: true,
+          glossarySuggestions: true,
           sentAt: true,
         },
       },

@@ -1,15 +1,15 @@
 // Điều hướng chính: 5 khu vực trên thanh icon bên trái, mỗi khu vực có các mục
-// con hiện thành tab ở đầu trang (HubTabs). Thông báo, tài khoản và cài đặt
-// nằm ở góc dưới thanh icon nên không thuộc khu vực nào.
+// con hiện thành tab ở đầu trang (HubTabs). Thông báo và cài đặt
+// nằm ở góc dưới thanh icon nên không thuộc khu vực nào; Hồ sơ của tôi thuộc Đội ngũ.
 
 export type ActiveSection =
   | "home"
   | "tasks"
   | "meetings"
-  | "workflow"
   | "documents"
   | "projects"
   | "suppliers"
+  | "mail"
   | "team"
   | "kpi"
   | "revenue"
@@ -17,6 +17,10 @@ export type ActiveSection =
   | "leave"
   | "notifications"
   | "profile"
+  | "creative"
+  | "caro"
+  | "sudoku"
+  | "hr"
   | "admin";
 
 export type HubKey = "home" | "work" | "projects" | "performance" | "people";
@@ -24,6 +28,12 @@ export type HubKey = "home" | "work" | "projects" | "performance" | "people";
 export type NavFlags = {
   showMeetings: boolean;
   showRevenue: boolean;
+  showSuppliers: boolean;
+  /** Admin hoặc người phụ trách nhân sự. */
+  showHr: boolean;
+  showCreative?: boolean;
+  /** Gửi thư cho khách: chỉ quản trị viên. */
+  showMail?: boolean;
 };
 
 export type HubSection = {
@@ -54,8 +64,6 @@ export const HUBS: Hub[] = [
         href: "/meetings",
         visible: (flags) => flags.showMeetings,
       },
-      { key: "workflow", label: "Hồ sơ & Trình duyệt", href: "/workflow" },
-      { key: "documents", label: "Tài liệu", href: "/documents" },
     ],
   },
   {
@@ -64,7 +72,18 @@ export const HUBS: Hub[] = [
     href: "/projects",
     sections: [
       { key: "projects", label: "Danh sách dự án", href: "/projects" },
-      { key: "suppliers", label: "Danh bạ NCC", href: "/suppliers" },
+      {
+        key: "suppliers",
+        label: "Nhà cung cấp",
+        href: "/suppliers",
+        visible: (flags) => flags.showSuppliers,
+      },
+      {
+        key: "mail",
+        label: "Thư khách",
+        href: "/mail",
+        visible: (flags) => flags.showMail ?? false,
+      },
     ],
   },
   {
@@ -85,10 +104,21 @@ export const HUBS: Hub[] = [
   {
     key: "people",
     label: "Đội ngũ",
-    href: "/recognition",
+    href: "/leave",
     sections: [
-      { key: "recognition", label: "Góc cảm ơn", href: "/recognition" },
       { key: "leave", label: "Nghỉ phép", href: "/leave" },
+      { key: "documents", label: "Tài liệu", href: "/documents" },
+      { key: "creative", label: "Góc Đọc", href: "/creative", visible: (flags) => flags.showCreative ?? true },
+      { key: "recognition", label: "Kudos Wall", href: "/recognition" },
+      { key: "caro", label: "Cờ Caro", href: "/caro" },
+      { key: "sudoku", label: "Sudoku", href: "/sudoku" },
+      { key: "profile", label: "Hồ sơ của tôi", href: "/profile" },
+      {
+        key: "hr",
+        label: "Hồ sơ nhân sự",
+        href: "/hr",
+        visible: (flags) => flags.showHr,
+      },
     ],
   },
 ];

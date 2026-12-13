@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import {
   AlertTriangle,
   Copy,
+  Download,
   FileAudio,
   Mic,
   Pencil,
@@ -22,11 +23,14 @@ import {
 } from "@/app/actions/meetingRecaps";
 import { useInteraction } from "@/components/InteractionProvider";
 import MeetingRecorder from "@/components/MeetingRecorder";
+import RecapContentView from "@/components/RecapContentView";
+import RecapGlossarySuggestions from "@/components/RecapGlossarySuggestions";
+import type { GlossarySuggestion } from "@/lib/recapGlossary";
+import RecapSendDialog, { type RecapDirectoryPerson, type RecapPerson } from "@/components/RecapSendDialog";
 import {
   RECAP_AUDIO_ACCEPT,
   RECAP_UNCLEAR_TEXT,
   formatClock,
-  parseRecapContent,
   unclearTranscriptStats,
 } from "@/lib/meetingRecap";
 import { formatLimit, friendlyUploadError, uploadRecapAudio } from "@/lib/recapUploadClient";
@@ -42,6 +46,8 @@ export type MeetingRecapView = {
   sentAt: string | null;
   savedToProject?: boolean;
   updatedAt: string;
+  /** Chép lời chưa xong và file ghi âm vẫn còn trên máy chủ */
+  hasAudio: boolean;
   stale: boolean;
 };
 
@@ -57,35 +63,15 @@ const formatDateTime = (value: string) =>
     year: "numeric",
   }).format(new Date(value));
 
-function RecapContent({ content }: { content: string }) {
-  return (
-    <div className="space-y-2 text-[15px] leading-7 text-zinc-700">
-      {parseRecapContent(content).map((block, index) =>
-        block.type === "heading" ? (
-          <h2 key={index} className="pt-3 text-base font-semibold text-zinc-950 first:pt-0">
-            {block.text}
-          </h2>
-        ) : block.type === "subheading" ? (
-          <h3 key={index} className="pt-1.5 text-[15px] font-semibold text-zinc-800">
-            {block.text}
-          </h3>
-        ) : block.type === "list" ? (
-          <ul key={index} className="list-disc space-y-1 pl-5 marker:text-zinc-400">
-            {block.items.map((item, itemIndex) => (
-              <li key={itemIndex}>{item}</li>
-            ))}
-          </ul>
-        ) : block.text.startsWith("Kết luận:") ? (
-          <p key={index}>
-            <span className="font-semibold text-zinc-900">Kết luận:</span>
-            {block.text.slice("Kết luận:".length)}
-          </p>
-        ) : (
-          <p key={index}>{block.text}</p>
-        )
-      )}
-    </div>
-  );
+async function retryTranscription(meetingId: string): Promise<MeetingRecapActionState> {
+  try {
+    const res = await fetch(`/api/meetings/${meetingId}/recap/retry`, { method: "POST" });
+    if (res.ok) return { success: "Đang chép lời lại…" };
+    const data = (await res.json().catch(() => ({}))) as { error?: string };
+    return { error: data.error || "Chưa thử lại được. Tải lại trang rồi thử lần nữa." };
+  } catch {
+    return { error: "Không kết nối được. Kiểm tra mạng rồi thử lại." };
+  }
 }
 
 /** Bản chép lời đầy đủ, kèm cảnh báo khi có đoạn máy không chép được. */
@@ -291,8 +277,24 @@ export default function MeetingRecapPanel({
   recap,
   actionItems = null,
   copyText = null,
+  meetingTitle = "",
+  meetingWhen = "",
+  sendPeople = [],
+  sendDirectory = [],
+  sendExtraIds = [],
+  glossarySuggestions = [],
 }: {
+  /** Từ người ghi biên bản vừa sửa, chờ chọn thêm vào từ điển */
+  glossarySuggestions?: GlossarySuggestion[];
   meetingId: string;
+  meetingTitle?: string;
+  meetingWhen?: string;
+  /** Người tổ chức và người được mời, mặc định nhận biên bản */
+  sendPeople?: RecapPerson[];
+  /** Đồng nghiệp có thể thêm làm người nhận */
+  sendDirectory?: RecapDirectoryPerson[];
+  /** Người nhận thêm đã lưu từ các lần gửi trước */
+  sendExtraIds?: string[];
   meetingUrl: string | null;
   /** Mục "Việc cần làm" (hiển thị dưới nội dung biên bản). */
   actionItems?: ReactNode;
@@ -314,6 +316,7 @@ export default function MeetingRecapPanel({
   const [pending, startTransition] = useTransition();
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(recap?.content ?? "");
+  const [sending, setSending] = useState(false);
 
   const processing = recap?.status === "PROCESSING" && !recap.stale;
 
@@ -347,7 +350,7 @@ export default function MeetingRecapPanel({
       <section className="tf-panel px-5 py-5">
         {content ? (
           <>
-            <RecapContent content={content} />
+            <RecapContentView content={content} />
             {actionItems}
           </>
         ) : (
@@ -358,6 +361,27 @@ export default function MeetingRecapPanel({
       </section>
     );
   }
+
+  // Chép lời lỗi nhưng file ghi âm vẫn còn: thử lại ngay hoặc tải file về.
+  const keptAudioActions = recap?.hasAudio && (
+    <span className="flex flex-wrap gap-2">
+      {enabled && (
+        <button
+          type="button"
+          disabled={pending}
+          onClick={() => run(() => retryTranscription(meetingId))}
+          className="tf-button-secondary !min-h-8 !px-3 text-xs"
+        >
+          <RefreshCw size={14} aria-hidden="true" />
+          Thử lại
+        </button>
+      )}
+      <a href={`/api/meetings/${meetingId}/recap/audio`} download className="tf-button-secondary !min-h-8 !px-3 text-xs">
+        <Download size={14} aria-hidden="true" />
+        Tải file ghi âm
+      </a>
+    </span>
+  );
 
   // ----- Người tổ chức / admin -----
   return (
@@ -379,7 +403,9 @@ export default function MeetingRecapPanel({
           <span className="min-w-0 flex-1">
             {recap.transcript
               ? "Lần xử lý trước bị gián đoạn nhưng bản chép lời đã được lưu. Bấm Thử viết lại để viết biên bản."
-              : "Lần xử lý trước bị gián đoạn. Hãy tải file ghi âm lên lại."}
+              : recap.hasAudio
+                ? "Lần xử lý trước bị gián đoạn."
+                : "Lần xử lý trước bị gián đoạn. Hãy tải file ghi âm lên lại."}
           </span>
           {recap.transcript && enabled && (
             <button
@@ -392,6 +418,7 @@ export default function MeetingRecapPanel({
               Thử viết lại
             </button>
           )}
+          {keptAudioActions}
         </div>
       )}
 
@@ -410,6 +437,7 @@ export default function MeetingRecapPanel({
               Thử viết lại
             </button>
           )}
+          {keptAudioActions}
         </div>
       )}
 
@@ -476,15 +504,10 @@ export default function MeetingRecapPanel({
                     type="button"
                     disabled={pending}
                     className="tf-button-primary !min-h-9 !px-3 text-xs"
-                    onClick={() => {
-                      const again = recap?.sentAt ? " lại" : "";
-                      if (window.confirm(`Gửi${again} biên bản cho người tham dự? Họ sẽ nhận thông báo và email.`)) {
-                        run(() => sendMeetingRecap(meetingId));
-                      }
-                    }}
+                    onClick={() => setSending(true)}
                   >
                     <Send size={14} aria-hidden="true" />
-                    {recap?.sentAt ? "Gửi lại" : "Gửi cho người tham dự"}
+                    {recap?.sentAt ? "Gửi lại" : "Gửi biên bản"}
                   </button>
                 </>
               )}
@@ -515,7 +538,11 @@ export default function MeetingRecapPanel({
               </div>
             </div>
           ) : (
-            <RecapContent content={content} />
+            <RecapContentView content={content} />
+          )}
+
+          {canManage && !editing && (
+            <RecapGlossarySuggestions meetingId={meetingId} suggestions={glossarySuggestions} />
           )}
 
           {actionItems}
@@ -579,7 +606,11 @@ export default function MeetingRecapPanel({
                 disabled={pending}
                 className="inline-flex items-center gap-1.5 text-xs font-medium text-zinc-500 hover:text-red-700"
                 onClick={() => {
-                  if (window.confirm("Xoá biên bản và bản chép lời của cuộc họp này? Không khôi phục được.")) {
+                  if (window.confirm(
+                      recap.hasAudio
+                        ? "Xoá biên bản và file ghi âm của cuộc họp này? Không khôi phục được."
+                        : "Xoá biên bản và bản chép lời của cuộc họp này? Không khôi phục được."
+                    )) {
                     run(() => deleteMeetingRecap(meetingId), () => setEditing(false));
                   }
                 }}
@@ -590,6 +621,19 @@ export default function MeetingRecapPanel({
             </div>
           )}
         </section>
+      )}
+      {sending && (
+        <RecapSendDialog
+          title={meetingTitle}
+          when={meetingWhen}
+          attendees={sendPeople}
+          directory={sendDirectory}
+          initialExtraIds={sendExtraIds}
+          pending={pending}
+          resend={Boolean(recap?.sentAt)}
+          onClose={() => setSending(false)}
+          onSend={(input) => run(() => sendMeetingRecap(meetingId, input), () => setSending(false))}
+        />
       )}
     </div>
   );

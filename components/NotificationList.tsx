@@ -5,6 +5,7 @@ import { useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import {
   CalendarCheck,
+  Cake,
   CalendarClock,
   CalendarDays,
   CalendarX2,
@@ -51,6 +52,7 @@ const TYPE_ICON: Record<string, LucideIcon> = {
   TASK_FOLLOW: Eye,
   DEADLINE_REMINDER: AlarmClock,
   RECOGNITION_RECEIVED: Star,
+  RECOGNITION_COMMENT: MessageSquare,
   MEETING_INVITED: CalendarClock,
   MEETING_UPDATED: CalendarClock,
   MEETING_CANCELLED: CalendarX2,
@@ -64,6 +66,7 @@ const TYPE_ICON: Record<string, LucideIcon> = {
   LEAVE_DECISION: CalendarDays,
   FINANCE_APPROVAL_REQUEST: FileText,
   FINANCE_APPROVAL_DECISION: FileText,
+  BIRTHDAY_GREETING: Cake,
 };
 
 function timeAgo(value: string): string {

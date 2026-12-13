@@ -12,10 +12,12 @@ import {
 import LogoutButton from "@/components/LogoutButton";
 import PushDeviceSync from "@/components/PushDeviceSync";
 import Brand from "@/components/Brand";
+import { SantaHat, SeasonalLights } from "@/components/Seasonal";
+import { getActiveSeason } from "@/lib/seasonServer";
 import Avatar from "@/components/Avatar";
 import MobileSidebarMenu from "@/components/MobileSidebarMenu";
 import { canViewRevenue } from "@/lib/auth";
-import { meetingsEnabled } from "@/lib/features";
+import { creativeEnabled, financeEnabled, meetingsEnabled } from "@/lib/features";
 import {
   HUBS,
   hubForSection,
@@ -23,6 +25,7 @@ import {
   type ActiveSection,
   type HubKey,
 } from "@/lib/navigation";
+import { canManageHr } from "@/lib/employeeRecords";
 import { prisma } from "@/lib/prisma";
 import type { ProjectCategory } from "@/lib/types";
 
@@ -66,10 +69,15 @@ function RailLink({
       className={`flex flex-col items-center gap-1 rounded-[10px] px-1 pb-2 pt-2.5 text-[11px] leading-tight transition-colors ${
         active
           ? "bg-brand-100 font-semibold text-brand-800"
-          : "text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900"
+          : "text-zinc-700 hover:bg-brand-50 hover:text-zinc-950"
       }`}
     >
-      <Icon size={20} strokeWidth={1.8} aria-hidden="true" />
+      <Icon
+        size={20}
+        strokeWidth={1.8}
+        className={active ? undefined : "text-brand-700"}
+        aria-hidden="true"
+      />
       <span className="text-center">{label}</span>
     </Link>
   );
@@ -120,6 +128,7 @@ export default async function Sidebar({
     email: string;
     role?: string;
     avatarUrl?: string | null;
+    isHrManager?: boolean;
   };
   // Cây dự án đã chuyển sang trang /projects; giữ prop để các trang cũ không phải đổi.
   projects?: ProjectItem[];
@@ -132,25 +141,22 @@ export default async function Sidebar({
   const flags = {
     showMeetings: meetingsEnabled(),
     showRevenue: canViewRevenue(user.role ?? ""),
+    showSuppliers: financeEnabled(),
+    showHr: canManageHr(user),
+    showCreative: creativeEnabled(),
+    showMail: user.role === "ADMIN",
   };
   const activeHub = activeProjectId ? "projects" : hubForSection(activeSection)?.key;
   const isAdmin = user.role === "ADMIN";
   const unreadLabel =
     unreadCount > 0 ? `Thông báo (${unreadCount} chưa đọc)` : "Thông báo";
 
+  const christmas = (await getActiveSeason()) === "christmas";
+
   return (
     <>
       <PushDeviceSync userId={user.id} />
       <aside className="sticky top-0 hidden h-screen w-[84px] shrink-0 flex-col border-r border-zinc-200 bg-white px-2 py-3 md:flex">
-        <Link
-          href="/"
-          prefetch={false}
-          aria-label="myCreative - Trang chủ"
-          className="mb-4 flex h-10 items-center justify-center rounded-[10px] bg-brand-400 text-sm font-extrabold tracking-wide text-zinc-950"
-        >
-          CS
-        </Link>
-
         <nav className="flex flex-col gap-1.5" aria-label="Khu vực chính">
           {HUBS.map((hub) => (
             <RailLink
@@ -164,21 +170,24 @@ export default async function Sidebar({
         </nav>
 
         <div className="mt-auto flex flex-col items-center gap-2 pt-3">
-          <Link
-            href="/notifications"
-            prefetch={false}
-            aria-label={unreadLabel}
-            title="Thông báo"
-            aria-current={activeSection === "notifications" ? "page" : undefined}
-            className={`relative flex h-10 w-10 items-center justify-center rounded-[10px] transition-colors ${
-              activeSection === "notifications"
-                ? "bg-brand-100 text-brand-800"
-                : "text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900"
-            }`}
-          >
-            <Bell size={20} strokeWidth={1.8} aria-hidden="true" />
-            <UnreadDot count={unreadCount} />
-          </Link>
+          {/* Trang chủ đã có chuông riêng ở khung chào nên không lặp lại ở đây. */}
+          {activeSection !== "home" && (
+            <Link
+              href="/notifications"
+              prefetch={false}
+              aria-label={unreadLabel}
+              title="Thông báo"
+              aria-current={activeSection === "notifications" ? "page" : undefined}
+              className={`relative flex h-10 w-10 items-center justify-center rounded-[10px] transition-colors ${
+                activeSection === "notifications"
+                  ? "bg-brand-100 text-brand-800"
+                  : "text-brand-700 hover:bg-brand-50 hover:text-brand-800"
+              }`}
+            >
+              <Bell size={20} strokeWidth={1.8} aria-hidden="true" />
+              <UnreadDot count={unreadCount} />
+            </Link>
+          )}
           {isAdmin && (
             <Link
               href="/admin"
@@ -189,7 +198,7 @@ export default async function Sidebar({
               className={`flex h-10 w-10 items-center justify-center rounded-[10px] transition-colors ${
                 activeSection === "admin"
                   ? "bg-brand-100 text-brand-800"
-                  : "text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900"
+                  : "text-brand-700 hover:bg-brand-50 hover:text-brand-800"
               }`}
             >
               <Settings size={20} strokeWidth={1.8} aria-hidden="true" />
@@ -198,11 +207,12 @@ export default async function Sidebar({
           <Link
             href="/profile"
             prefetch={false}
-            aria-label={`Tài khoản của tôi: ${user.name}`}
-            title="Tài khoản của tôi: đổi tên, ảnh đại diện, mật khẩu"
+            aria-label={`Hồ sơ của tôi: ${user.name}`}
+            title="Hồ sơ của tôi: tên, ảnh đại diện, sinh nhật, mật khẩu"
             aria-current={activeSection === "profile" ? "page" : undefined}
-            className="rounded-full"
+            className="relative rounded-full"
           >
+            {christmas && <SantaHat />}
             <Avatar
               id={user.id}
               name={user.name}
@@ -215,8 +225,9 @@ export default async function Sidebar({
       </aside>
 
       <header className="sticky top-0 z-30 flex h-16 items-center justify-between border-b border-zinc-200 bg-white/95 px-4 backdrop-blur md:hidden">
+        {christmas && <SeasonalLights className="absolute inset-x-0 bottom-[-14px]" />}
         <Link href="/" prefetch={false} aria-label="myCreative - Trang chủ">
-          <Brand compact />
+          <Brand compact festive={christmas} />
         </Link>
         <div className="flex items-center gap-2">
           <Link
@@ -275,7 +286,7 @@ export default async function Sidebar({
                   prefetch={false}
                   aria-current={activeSection === "profile" ? "page" : undefined}
                   className="min-w-0 flex-1 rounded-[6px] px-1 py-0.5 transition-colors hover:bg-zinc-100"
-                  title="Tài khoản của tôi: đổi tên, ảnh đại diện, mật khẩu"
+                  title="Hồ sơ của tôi: tên, ảnh đại diện, sinh nhật, mật khẩu"
                 >
                   <p className="truncate text-sm font-medium">{user.name}</p>
                   <p className="truncate text-xs text-zinc-500">{user.email}</p>

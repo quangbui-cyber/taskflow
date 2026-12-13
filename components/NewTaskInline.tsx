@@ -12,18 +12,35 @@ import {
   type FormEvent,
 } from "react";
 import { createPortal } from "react-dom";
+import { upload } from "@vercel/blob/client";
 import { ChevronDown, Plus, X } from "lucide-react";
 import { createTask, type ActionState } from "@/app/actions/tasks";
-import { PRIORITIES, type MemberDTO } from "@/lib/types";
+import { PRIORITIES, STATUSES, type MemberDTO } from "@/lib/types";
 import DeadlineField from "@/components/DeadlineField";
 import UserPicker from "@/components/UserPicker";
+import TaskAttributeSelect from "@/components/TaskAttributeSelect";
 import { useInteraction } from "@/components/InteractionProvider";
 import TaskAttachmentPicker from "@/components/TaskAttachmentPicker";
-import { MAX_TASK_CREATION_FILE_SIZE } from "@/lib/taskCreationFiles";
-import { formatProjectFileSize } from "@/lib/projectFiles";
+import DetectedLinks from "@/components/DetectedLinks";
+import {
+  MAX_INLINE_TASK_FILE_BYTES,
+  MAX_TASK_CREATION_FILE_SIZE,
+  taskCreationUploadPath,
+  validateTaskCreationFile,
+} from "@/lib/taskCreationFiles";
 
 // Same breakpoint where the board switches to three columns side by side.
 const DESKTOP_QUERY = "(min-width: 768px)";
+const STATUS_DOTS: Record<string, string> = {
+  TODO: "bg-amber-500",
+  IN_PROGRESS: "bg-blue-500",
+  DONE: "bg-emerald-500",
+};
+const PRIORITY_DOTS: Record<string, string> = {
+  LOW: "bg-emerald-500",
+  MEDIUM: "bg-orange-500",
+  HIGH: "bg-red-500",
+};
 
 function subscribeToDesktop(onChange: () => void) {
   const media = window.matchMedia(DESKTOP_QUERY);
@@ -41,11 +58,13 @@ function useIsDesktop() {
 
 export default function NewTaskInline({
   projectId,
+  currentUserId,
   status,
   members,
   defaultOpen = false,
 }: {
   projectId: string;
+  currentUserId: string;
   status: string;
   members: MemberDTO[];
   defaultOpen?: boolean;
@@ -62,22 +81,65 @@ export default function NewTaskInline({
   // desktop breakpoint swaps the dialog and inline form and remounts them.
   const [title, setTitle] = useState("");
   const [assigneeId, setAssigneeId] = useState("");
+  const [taskStatus, setTaskStatus] = useState(status);
   const [priority, setPriority] = useState("MEDIUM");
+  const [startDate, setStartDate] = useState("");
   const [dueDate, setDueDate] = useState("");
   const [description, setDescription] = useState("");
   const [result, setResult] = useState("");
+  const [deliverableOpen, setDeliverableOpen] = useState(false);
+  const resetDraft = useCallback(() => {
+    setTitle("");
+    setAssigneeId("");
+    setTaskStatus(status);
+    setPriority("MEDIUM");
+    setStartDate("");
+    setDueDate("");
+    setDescription("");
+    setResult("");
+    setDeliverableOpen(false);
+    setBriefFiles([]);
+    setResultFiles([]);
+  }, [status]);
   const [state, formAction, pending] = useActionState<ActionState, FormData>(
     async (prev, formData) => {
+      const startDate = String(formData.get("startDate") ?? "");
       const dueDate = String(formData.get("dueDate") ?? "");
+      if (startDate) formData.set("startDate", new Date(startDate).toISOString());
       if (dueDate) formData.set("dueDate", new Date(dueDate).toISOString());
-      for (const file of briefFiles) formData.append("briefFiles", file);
-      for (const file of resultFiles) formData.append("resultFiles", file);
+      const selections = [
+        { kind: "BRIEF", field: "briefFiles", files: briefFiles },
+        { kind: "RESULT", field: "resultFiles", files: resultFiles },
+      ];
+      const useBlob = [...briefFiles, ...resultFiles].reduce((total, file) => total + file.size, 0) > MAX_INLINE_TASK_FILE_BYTES;
 
       let result: ActionState;
       try {
+        for (const { kind, field, files } of selections) {
+          for (const file of files) {
+            if (!useBlob) {
+              formData.append(field, file);
+              continue;
+            }
+            const meta = validateTaskCreationFile(file);
+            const pathname = taskCreationUploadPath(projectId, currentUserId, crypto.randomUUID());
+            const payload = { name: file.name, type: meta.mimeType, size: meta.size };
+            try {
+              const blob = await upload(pathname, file, {
+                access: "private",
+                contentType: meta.mimeType,
+                handleUploadUrl: "/api/tasks/creation-upload",
+                clientPayload: JSON.stringify({ ...payload, projectId }),
+              });
+              formData.append("stagedFiles", JSON.stringify({ ...payload, kind, pathname: blob.pathname }));
+            } catch {
+              throw new Error(`Không tải được tệp “${file.name}”. Vui lòng thử lại.`);
+            }
+          }
+        }
         result = await createTask(prev, formData);
-      } catch {
-        result = { error: "Không thể tạo task. Vui lòng thử lại." };
+      } catch (error) {
+        result = { error: error instanceof Error ? error.message : "Không thể tạo task. Vui lòng thử lại." };
       }
       if (result.error) {
         notify({ message: result.error, tone: "error" });
@@ -90,30 +152,21 @@ export default function NewTaskInline({
     },
     {}
   );
-  const totalFileSize = [...briefFiles, ...resultFiles].reduce((size, file) => size + file.size, 0);
-  function resetDraft() {
-    setTitle("");
-    setAssigneeId("");
-    setPriority("MEDIUM");
-    setDueDate("");
-    setDescription("");
-    setResult("");
-    setBriefFiles([]);
-    setResultFiles([]);
-  }
 
   const closeEditor = useCallback(() => {
     if (pending) return;
     resetDraft();
     setEditing(false);
-  }, [pending]);
+  }, [pending, resetDraft]);
 
   // In the dialog, a stray Escape or backdrop click should not throw away
   // anything already filled in or picked, so those only close an empty draft.
   const hasDraft =
     [title, description, result].some((value) => value.trim()) ||
     Boolean(assigneeId) ||
+    taskStatus !== status ||
     priority !== "MEDIUM" ||
+    Boolean(startDate) ||
     Boolean(dueDate) ||
     briefFiles.length > 0 ||
     resultFiles.length > 0;
@@ -129,10 +182,9 @@ export default function NewTaskInline({
       notify({ message: `Tệp “${empty.name}” không có nội dung.`, tone: "error" });
       return;
     }
-    const otherFiles = kind === "BRIEF" ? resultFiles : briefFiles;
-    const total = [...files, ...otherFiles].reduce((size, file) => size + file.size, 0);
-    if (total > MAX_TASK_CREATION_FILE_SIZE) {
-      notify({ message: "Tổng dung lượng tệp đính kèm khi tạo task tối đa 4 MB.", tone: "error" });
+    const oversized = files.find((file) => file.size > MAX_TASK_CREATION_FILE_SIZE);
+    if (oversized) {
+      notify({ message: `Tệp “${oversized.name}” vượt quá 25 MB.`, tone: "error" });
       return;
     }
     if (kind === "BRIEF") setBriefFiles(files);
@@ -167,7 +219,12 @@ export default function NewTaskInline({
     }
 
     function closeOnEscape(event: KeyboardEvent) {
-      if (event.key === "Escape") requestClose();
+      if (
+        event.key === "Escape" &&
+        !document.querySelector('[data-floating-layer][data-open="true"]')
+      ) {
+        requestClose();
+      }
     }
 
     document.addEventListener("pointerdown", closeOnOutsideClick, true);
@@ -201,7 +258,7 @@ export default function NewTaskInline({
   const hiddenFields = (
     <>
       <input type="hidden" name="projectId" value={projectId} />
-      <input type="hidden" name="status" value={status} />
+      <input type="hidden" name="status" value={taskStatus} />
     </>
   );
 
@@ -239,32 +296,36 @@ export default function NewTaskInline({
   );
 
   const priorityField = (
-    <label className="block">
-      <span className="text-xs font-medium text-zinc-500">Ưu tiên</span>
-      <div className="relative mt-1">
-        <select
-          name="priority"
-          value={priority}
-          onChange={(event) => setPriority(event.target.value)}
-          className="tf-field appearance-none !pr-10"
-        >
-          {PRIORITIES.map((priority) => (
-            <option key={priority.key} value={priority.key}>
-              {priority.label}
-            </option>
-          ))}
-        </select>
-        <ChevronDown
-          size={16}
-          className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-zinc-500"
-          aria-hidden="true"
-        />
-      </div>
-    </label>
+    <TaskAttributeSelect
+      name="priority"
+      label="Ưu tiên"
+      value={priority}
+      onChange={setPriority}
+      options={PRIORITIES}
+      dotClasses={PRIORITY_DOTS}
+    />
+  );
+
+  const statusField = (
+    <TaskAttributeSelect
+      label="Trạng thái"
+      value={taskStatus}
+      onChange={setTaskStatus}
+      options={STATUSES}
+      dotClasses={STATUS_DOTS}
+    />
   );
 
   const deadlineField = (
-    <DeadlineField name="dueDate" defaultValue={dueDate} onChange={setDueDate} compact />
+    <DeadlineField
+      name="dueDate"
+      startName="startDate"
+      defaultValue={dueDate}
+      defaultStartValue={startDate}
+      onChange={setDueDate}
+      onStartChange={setStartDate}
+      compact
+    />
   );
 
   const descriptionField = (
@@ -291,19 +352,22 @@ export default function NewTaskInline({
   );
 
   const resultField = (
-    <label className="block">
-      <span className="text-xs font-medium text-zinc-500">
-        Kết quả công việc
-      </span>
-      <textarea
-        name="result"
-        value={result}
-        onChange={(event) => setResult(event.target.value)}
-        rows={isDesktop ? 5 : 3}
-        placeholder="Nội dung đã hoàn thành hoặc bàn giao..."
-        className="tf-field mt-1 resize-y"
-      />
-    </label>
+    <div>
+      <label className="block">
+        <span className="text-xs font-medium text-zinc-500">
+          Kết quả công việc
+        </span>
+        <textarea
+          name="result"
+          value={result}
+          onChange={(event) => setResult(event.target.value)}
+          rows={isDesktop ? 5 : 3}
+          placeholder="Nội dung đã hoàn thành hoặc bàn giao..."
+          className="tf-field mt-1 resize-y"
+        />
+      </label>
+      <DetectedLinks text={result} />
+    </div>
   );
 
   const resultPicker = (
@@ -315,10 +379,29 @@ export default function NewTaskInline({
     />
   );
 
-  const fileNote =
-    totalFileSize > 0 ? (
-      <p className="text-xs text-zinc-500">Đã chọn {formatProjectFileSize(totalFileSize)} / 4 MB</p>
-    ) : null;
+  const deliverableFields = (
+    <details
+      className="group rounded-[8px] border border-zinc-200 bg-zinc-50/60"
+      open={deliverableOpen}
+      onToggle={(event) => setDeliverableOpen(event.currentTarget.open)}
+    >
+      <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 px-3 text-sm font-medium text-zinc-700 marker:content-none">
+        <span>Kết quả ban đầu</span>
+        <span className="text-xs font-normal text-zinc-400 group-open:hidden">
+          Không bắt buộc
+        </span>
+        <ChevronDown
+          size={15}
+          className="hidden text-zinc-400 transition-transform group-open:block group-open:rotate-180"
+          aria-hidden="true"
+        />
+      </summary>
+      <div className="border-t border-zinc-200 px-3 pb-3 pt-3">
+        {resultField}
+        {resultPicker}
+      </div>
+    </details>
+  );
 
   const errorMessage = state.error && (
     <p role="alert" className="text-xs text-red-600">{state.error}</p>
@@ -385,14 +468,12 @@ export default function NewTaskInline({
                   {descriptionField}
                   {briefPicker}
                 </div>
-                <div>
-                  {resultField}
-                  {resultPicker}
-                </div>
+                {deliverableFields}
               </div>
 
               <aside className="h-fit space-y-4 rounded-[8px] border border-zinc-200 bg-zinc-50/70 p-4">
                 {assigneeField}
+                {statusField}
                 {priorityField}
                 {deadlineField}
               </aside>
@@ -401,7 +482,6 @@ export default function NewTaskInline({
             <div className="sticky bottom-0 z-10 flex items-center justify-between gap-4 border-t border-zinc-200 bg-white px-6 py-3">
               <div className="min-w-0 space-y-1">
                 {errorMessage}
-                {fileNote}
               </div>
               <div className="flex shrink-0 gap-2">
                 {cancelButton}
@@ -425,8 +505,9 @@ export default function NewTaskInline({
         {hiddenFields}
         {titleField}
 
+        {assigneeField}
         <div className="grid grid-cols-1 gap-2 xl:grid-cols-2">
-          {assigneeField}
+          {statusField}
           {priorityField}
         </div>
 
@@ -434,9 +515,7 @@ export default function NewTaskInline({
 
         {descriptionField}
         {briefPicker}
-        {resultField}
-        {resultPicker}
-        {fileNote}
+        {deliverableFields}
 
         {errorMessage}
         <div className="flex gap-2">

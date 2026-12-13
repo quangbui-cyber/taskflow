@@ -1,26 +1,60 @@
-import type { ReactNode } from "react";
+import type { CSSProperties, ReactNode } from "react";
+import Image from "next/image";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import {
+  Bell,
   BriefcaseBusiness,
+  Cake,
   CalendarClock,
   CheckCheck,
-  FileCheck2,
+  CheckCircle2,
+  ChevronRight,
   FolderOpen,
+  Gamepad2,
+  Grid2x2X,
+  Grid3x3,
   Heart,
   Plane,
   Plus,
   Star,
+  Trophy,
+  UserRoundX,
   type LucideIcon,
 } from "lucide-react";
 import { prisma } from "@/lib/prisma";
+import { buildLeaderboard, monthKeyOf, monthRange } from "@/lib/gameLeaderboard";
 import { canCreateProjects, requireUser } from "@/lib/auth";
 import { daysUntil, isOverdue } from "@/lib/dates";
-import { meetingsEnabled } from "@/lib/features";
+import { creativeEnabled, meetingsEnabled } from "@/lib/features";
+import { isTextLine, type ArticleLine } from "@/lib/creative";
+import { ensureInitialCreativeArticles } from "@/lib/creativeSeed";
 import { getDailyInspiration } from "@/lib/daily-inspiration";
+import { daysUntilChristmas } from "@/lib/season";
+import { getActiveSeason } from "@/lib/seasonServer";
+import {
+  ChristmasIcon,
+  ChristmasStatArt,
+  ChristmasTree,
+  LogoHat,
+  SeasonalSnow,
+  type ChristmasIconName,
+  type ChristmasStatIconName,
+} from "@/components/Seasonal";
 import { formatLeaveDays, summarizeLeave, todayInVietnam } from "@/lib/leave";
 import { loadLeaveManagers } from "@/lib/leaveData";
-import { recognitionCategoryLabel, recognitionMonthRange } from "@/lib/recognitions";
+import {
+  BIRTHDAY_RECOGNITION_CATEGORY,
+  recognitionCategoryLabel,
+  recognitionMonthRange,
+} from "@/lib/recognitions";
+import {
+  birthdayCountdownLabel,
+  defaultBirthdayWish,
+  formatBirthdayShort,
+  formatBirthdayWithWeekday,
+  upcomingBirthdays,
+} from "@/lib/birthdays";
 import { minuteToTime, vnMinuteOfDay } from "@/lib/meetingCalendar";
 import {
   ARCHIVED_PROJECT_STATUS_KEYS,
@@ -29,18 +63,22 @@ import {
 import Sidebar from "@/components/Sidebar";
 import Avatar from "@/components/Avatar";
 import TaskListItem from "@/components/TaskListItem";
+import BirthdayWishButton from "@/components/BirthdayWishButton";
+import Confetti from "@/components/Confetti";
+import CreativeTodayCard from "@/components/creative/CreativeTodayCard";
+import { handwriting } from "@/app/fonts";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const VN_OFFSET_MS = 7 * 60 * 60 * 1000;
 
 const PROJECT_STATUS_ORDER: Record<string, number> = { ON_PROCESS: 0, BIDDING: 1 };
 
-const CATEGORY_TONE: Record<string, string> = {
-  SUPPORT: "bg-brand-100 text-brand-800",
-  INSPIRATION: "bg-blue-100 text-blue-800",
-  CARE: "bg-orange-100 text-orange-800",
-  KINDNESS: "bg-violet-100 text-violet-800",
-};
+const UPCOMING_BIRTHDAY_LIMIT = 6;
+
+/** Độ trễ cho hiệu ứng .tf-rise để các khung hiện lần lượt. */
+function riseDelay(ms: number) {
+  return { "--tf-delay": `${ms}ms` } as CSSProperties;
+}
 
 function greetingFor(now: Date) {
   const hour = Number(
@@ -64,21 +102,39 @@ function StatLink({
   href,
   value,
   label,
-  tone = "text-zinc-950",
+  tone = "text-brand-700",
+  pulse = false,
+  christmasIcon,
 }: {
   href: string;
   value: string | number;
   label: string;
   tone?: string;
+  pulse?: boolean;
+  christmasIcon?: ChristmasStatIconName;
 }) {
   return (
     <Link
       href={href}
       prefetch={false}
-      className="min-w-[104px] rounded-[14px] border border-zinc-200 bg-white px-4 py-3 text-center transition-colors hover:border-brand-300"
+      data-christmas-stat={christmasIcon}
+      className={`group relative rounded-[14px] border border-zinc-200 bg-white py-3 text-center transition-transform duration-200 motion-safe:hover:-translate-y-0.5 hover:border-brand-300 hover:shadow-sm ${
+        christmasIcon ? "min-w-0 px-2 sm:min-w-[104px] sm:px-4" : "min-w-[104px] px-4"
+      }`}
     >
-      <span className={`block text-2xl font-bold leading-7 tabular-nums ${tone}`}>{value}</span>
-      <span className="text-xs text-zinc-600">{label}</span>
+      {christmasIcon && <ChristmasStatArt name={christmasIcon} />}
+      <span
+        className={`block text-2xl font-bold leading-7 tabular-nums transition-transform duration-200 motion-safe:group-hover:scale-105 ${tone} ${
+          pulse ? "motion-safe:animate-pulse" : ""
+        }`}
+      >
+        {value}
+      </span>
+      <span
+        className={`text-xs text-zinc-600 transition-colors group-hover:text-zinc-900 ${christmasIcon ? "block leading-4" : ""}`}
+      >
+        {label}
+      </span>
     </Link>
   );
 }
@@ -87,45 +143,95 @@ function QuickAction({
   href,
   label,
   icon: Icon,
-  tone,
+  christmasIcon,
 }: {
   href: string;
   label: string;
   icon: LucideIcon;
-  tone: string;
+  christmasIcon?: ChristmasIconName;
 }) {
   return (
     <Link
       href={href}
       prefetch={false}
-      className="flex items-center gap-3 rounded-[12px] border border-transparent bg-zinc-50 px-3 py-2.5 text-sm font-medium text-zinc-800 transition-colors hover:border-zinc-200 hover:bg-white"
+      className="tf-quick-action flex items-center gap-3 rounded-[12px] border border-transparent bg-brand-50 px-3 py-2.5 text-sm font-semibold text-zinc-800 hover:border-brand-300 hover:bg-white"
     >
-      <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] ${tone}`}>
-        <Icon size={17} strokeWidth={2} aria-hidden="true" />
+      <span className="tf-quick-icon flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] bg-brand-400 text-zinc-950">
+        <Icon className={christmasIcon ? "hidden print:block" : undefined} size={17} strokeWidth={2} aria-hidden="true" />
+        {christmasIcon && <ChristmasIcon name={christmasIcon} className="tf-quick-christmas-icon size-7" />}
       </span>
       {label}
     </Link>
   );
 }
 
+type GameLeader = { wins: number; user: { id: string; name: string; avatarUrl: string | null } };
+
+function GameLink({
+  href,
+  label,
+  icon: Icon,
+  leader,
+}: {
+  href: string;
+  label: string;
+  icon: LucideIcon;
+  leader?: GameLeader | null;
+}) {
+  return (
+    <Link
+      href={href}
+      prefetch={false}
+      className="group flex items-center gap-3 rounded-[12px] bg-zinc-50 px-3 py-2.5 text-sm font-semibold text-zinc-800 transition-all duration-150 hover:-translate-y-0.5 hover:bg-brand-50 motion-reduce:transition-none motion-reduce:hover:translate-y-0"
+    >
+      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[10px] bg-brand-100 text-brand-700">
+        <Icon size={17} aria-hidden="true" />
+      </span>
+      <span className="flex-1">{label}</span>
+      {leader && (
+        <span
+          className="flex min-w-0 items-center gap-1.5 text-xs font-medium text-zinc-500"
+          aria-label={`Dẫn đầu tháng này: ${leader.user.name}, ${leader.wins} trận thắng`}
+        >
+          <Trophy size={13} className="shrink-0 text-brand-600" aria-hidden="true" />
+          <Avatar id={leader.user.id} name={leader.user.name} avatarUrl={leader.user.avatarUrl} className="h-5 w-5 text-[9px]" />
+          <span className="max-w-[84px] truncate">{leader.user.name}</span>
+          <span className="font-semibold tabular-nums text-zinc-700">{leader.wins}</span>
+        </span>
+      )}
+      <ChevronRight size={16} className="shrink-0 text-zinc-400 transition-transform duration-150 group-hover:translate-x-0.5" aria-hidden="true" />
+    </Link>
+  );
+}
+
 function Card({
   title,
+  icon: Icon,
   action,
   children,
   labelledBy,
+  delay = 0,
 }: {
   title: string;
+  icon?: LucideIcon;
   action?: ReactNode;
   children: ReactNode;
   labelledBy: string;
+  /** Độ trễ (ms) để khung hiện sau các khung phía trên. */
+  delay?: number;
 }) {
   return (
     <section
       aria-labelledby={labelledBy}
-      className="rounded-[16px] border border-zinc-200 bg-white p-5"
+      className="tf-rise rounded-[16px] border border-zinc-200 bg-white p-5"
+      style={riseDelay(delay)}
     >
       <div className="mb-3 flex items-center justify-between gap-3">
-        <h2 id={labelledBy} className="text-[15px] font-semibold text-zinc-950">
+        <h2
+          id={labelledBy}
+          className="flex items-center gap-2 text-[15px] font-semibold text-zinc-950"
+        >
+          {Icon && <Icon size={18} className="shrink-0 text-brand-600" aria-hidden="true" />}
           {title}
         </h2>
         {action}
@@ -165,6 +271,7 @@ export default async function HomePage({
   const year = today.getUTCFullYear();
   const showMeetings = meetingsEnabled();
   const month = recognitionMonthRange();
+  const gameMonth = monthRange(monthKeyOf(now));
   const openTaskProject = {
     status: { notIn: [...ARCHIVED_PROJECT_STATUS_KEYS] },
     members: { some: { userId: user.id } },
@@ -185,11 +292,16 @@ export default async function HomePage({
     monthRecognitions,
     latestRecognitions,
     leaveManagers,
+    birthdayPeople,
+    unreadNotifications,
+    sudokuMatches,
+    caroMatches,
   ] = await Promise.all([
     prisma.user.findUniqueOrThrow({
       where: { id: user.id },
       select: {
         annualLeaveDays: true,
+        birthday: true,
         leaveAdjustments: { where: { year }, select: { adjustmentDays: true } },
       },
     }),
@@ -249,7 +361,10 @@ export default async function HomePage({
       select: { type: true, status: true, days: true },
     }),
     prisma.recognition.findMany({
-      where: { createdAt: { gte: month.start, lt: month.end } },
+      where: {
+        createdAt: { gte: month.start, lt: month.end },
+        category: { not: BIRTHDAY_RECOGNITION_CATEGORY },
+      },
       select: { senderId: true, recipientId: true },
     }),
     prisma.recognition.findMany({
@@ -268,7 +383,60 @@ export default async function HomePage({
       take: 3,
     }),
     loadLeaveManagers(),
+    prisma.user.findMany({
+      where: { isActive: true, deletedAt: null, birthday: { not: null } },
+      select: { id: true, name: true, avatarUrl: true, birthday: true },
+    }),
+    prisma.notification.count({ where: { userId: user.id, read: false } }),
+    prisma.sudokuMatch.findMany({
+      where: { finishedAt: { gte: gameMonth.start, lt: gameMonth.end } },
+      select: { hostUserId: true, guestUserId: true, winnerUserId: true },
+    }),
+    prisma.caroMatch.findMany({
+      where: { finishedAt: { gte: gameMonth.start, lt: gameMonth.end } },
+      select: { hostUserId: true, guestUserId: true, winnerUserId: true },
+    }),
   ]);
+
+  // Người dẫn đầu từng game trong tháng này (chỉ hiện khi đã có người thắng).
+  const gameTops = [buildLeaderboard(sudokuMatches)[0], buildLeaderboard(caroMatches)[0]].map((row) =>
+    row && row.wins > 0 ? row : null
+  );
+  const leaderUsers = await prisma.user.findMany({
+    where: { id: { in: gameTops.flatMap((row) => (row ? [row.userId] : [])) } },
+    select: { id: true, name: true, avatarUrl: true },
+  });
+  const leaderOf = (row: (typeof gameTops)[number]): GameLeader | null => {
+    const found = row ? leaderUsers.find((u) => u.id === row.userId) : null;
+    return row && found ? { wins: row.wins, user: found } : null;
+  };
+  const sudokuLeader = leaderOf(gameTops[0]);
+  const caroLeader = leaderOf(gameTops[1]);
+
+  // Sinh nhật: ai có sinh nhật hôm nay và trong 30 ngày tới (chỉ ngày/tháng).
+  const birthdays = upcomingBirthdays(birthdayPeople, now);
+  const birthdaysToday = birthdays.filter((person) => person.daysUntil === 0);
+  const todayWishes =
+    birthdaysToday.length > 0
+      ? await prisma.recognition.findMany({
+          where: {
+            category: BIRTHDAY_RECOGNITION_CATEGORY,
+            recipientId: { in: birthdaysToday.map((person) => person.id) },
+            createdAt: { gte: dayStart },
+          },
+          select: {
+            recipientId: true,
+            sender: { select: { id: true, name: true, avatarUrl: true } },
+          },
+          orderBy: { createdAt: "desc" },
+        })
+      : [];
+  const wishesFor = (recipientId: string) =>
+    todayWishes.filter((wish) => wish.recipientId === recipientId);
+  const hasWished = (recipientId: string) =>
+    todayWishes.some(
+      (wish) => wish.recipientId === recipientId && wish.sender.id === user.id
+    );
 
   // Lịch nghỉ của người khác: chỉ quản lý nghỉ phép/Admin thấy cả công ty,
   // quản lý trực tiếp thấy nhân viên của mình — giống trang Nghỉ phép.
@@ -320,7 +488,10 @@ export default async function HomePage({
       (PROJECT_STATUS_ORDER[a.status] ?? 9) - (PROJECT_STATUS_ORDER[b.status] ?? 9) ||
       a.name.localeCompare(b.name, "vi", { sensitivity: "base" })
   );
-  const quote = getDailyInspiration(user.id, now).quote;
+  const season = await getActiveSeason(now);
+  const christmas = season === "christmas";
+  const quote = getDailyInspiration(user.id, now, season).quote;
+  const christmasIn = christmas ? daysUntilChristmas(now) : null;
   const dateLabel = new Intl.DateTimeFormat("vi-VN", {
     weekday: "long",
     day: "numeric",
@@ -331,60 +502,273 @@ export default async function HomePage({
   const usedPercent =
     leave.quota > 0 ? Math.min(100, Math.round((leave.used / leave.quota) * 100)) : 0;
 
+  const showCreative = creativeEnabled();
+  if (showCreative) {
+    await ensureInitialCreativeArticles();
+  }
+  // Hiển thị lần lượt các bài viết PUBLISHED mà user chưa đọc
+  let todayCreativeArticle = showCreative
+    ? await prisma.creativeArticle.findFirst({
+        where: {
+          status: "PUBLISHED",
+          readers: {
+            none: {
+              userId: user.id,
+              readAt: { not: null },
+            },
+          },
+        },
+        include: {
+          readers: {
+            where: { userId: user.id },
+            select: { likedAt: true, savedAt: true, readAt: true },
+          },
+        },
+        orderBy: [{ publishedDate: "asc" }, { createdAt: "asc" }],
+      })
+    : null;
+
+  // Nếu user đã đọc hết bài viết, hiển thị bài mới nhất
+  if (showCreative && !todayCreativeArticle) {
+    todayCreativeArticle = await prisma.creativeArticle.findFirst({
+      where: {
+        status: "PUBLISHED",
+      },
+      include: {
+        readers: {
+          where: { userId: user.id },
+          select: { likedAt: true, savedAt: true, readAt: true },
+        },
+      },
+      orderBy: [{ publishedDate: "desc" }, { createdAt: "desc" }],
+    });
+  }
+
+  const vnDay = new Intl.DateTimeFormat("en-US", {
+    weekday: "short",
+    timeZone: "Asia/Ho_Chi_Minh",
+  }).format(now);
+  const isWeekend = vnDay === "Sat" || vnDay === "Sun";
+
+
   return (
     <div className="tf-shell">
       <Sidebar user={user} activeSection="home" />
 
       <main className="tf-main bg-zinc-50">
         <div className="mx-auto max-w-[1240px] space-y-5 px-4 py-6 sm:px-8 lg:px-10">
-          <section
-            aria-labelledby="greeting-heading"
-            className="relative flex flex-wrap items-center justify-between gap-x-6 gap-y-4 overflow-hidden rounded-[20px] border border-zinc-200 bg-white px-6 py-6 sm:px-7"
-          >
-            <span className="pointer-events-none absolute -right-12 -top-24 h-56 w-56 rounded-full bg-brand-50" aria-hidden="true" />
-            <span className="pointer-events-none absolute -bottom-20 right-56 h-32 w-32 rounded-full bg-amber-50" aria-hidden="true" />
-            <div className="relative min-w-0 flex-[1_1_360px]">
-              <p className="text-[13px] text-zinc-600 first-letter:uppercase">{dateLabel}</p>
-              <h1 id="greeting-heading" className="mt-1 text-[26px] font-bold leading-8 text-zinc-950">
-                {greetingFor(now)}, {givenName(user.name)}!
-              </h1>
-              <p className="mt-1.5 text-sm italic leading-6 text-zinc-700">&ldquo;{quote}&rdquo;</p>
-            </div>
-            <div className="relative flex flex-wrap gap-2.5">
-              <StatLink
-                href="/tasks"
-                value={urgentTasks.length}
-                label="Việc gấp"
-                tone={urgentTasks.length === 0 ? "text-emerald-700" : "text-zinc-950"}
+          <div className={`tf-rise rounded-[20px] ${christmas ? "tf-christmas-greeting" : "tf-glow-border"}`}>
+            <section
+              aria-labelledby="greeting-heading"
+              className="relative flex flex-wrap items-center justify-between gap-x-6 gap-y-4 overflow-hidden rounded-[18px] bg-white px-6 py-6 sm:px-7"
+            >
+              {christmas && <SeasonalSnow />}
+              <span
+                className={`pointer-events-none absolute -right-12 -top-24 h-56 w-56 rounded-full bg-brand-50 ${christmas ? "" : "tf-float-a"}`}
+                aria-hidden="true"
               />
-              {showMeetings && (
-                <StatLink href="/meetings?view=mine" value={meetingsToday.length} label="Họp hôm nay" />
-              )}
-              <StatLink href="/leave" value={formatLeaveDays(leave.remaining)} label="Ngày phép còn" />
-            </div>
-          </section>
+              <span
+                className={`pointer-events-none absolute -bottom-20 right-56 h-32 w-32 rounded-full bg-brand-100 ${christmas ? "" : "tf-float-b"}`}
+                aria-hidden="true"
+              />
+              {/* Chuông thông báo ở góc phải khung chào. Màn hình nhỏ đã có chuông
+                  ở thanh trên cùng nên ẩn đi để không lặp. */}
+              <Link
+                href="/notifications"
+                prefetch={false}
+                aria-label={
+                  unreadNotifications > 0
+                    ? `Thông báo (${unreadNotifications} chưa đọc)`
+                    : "Thông báo"
+                }
+                title="Thông báo"
+                className={`group absolute right-5 top-5 z-10 hidden h-10 w-10 items-center justify-center rounded-full border border-brand-200 bg-white text-brand-700 shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:border-brand-300 hover:bg-brand-50 md:flex ${
+                  unreadNotifications > 0 ? "tf-bell-shake" : ""
+                }`}
+              >
+                <Bell size={19} strokeWidth={1.9} className="transition-transform duration-200 group-hover:rotate-12" aria-hidden="true" />
+                {unreadNotifications > 0 && (
+                  <span className="absolute -right-1 -top-1 min-w-[18px] rounded-full border-2 border-white bg-red-500 px-1 text-center text-[10px] font-bold leading-[14px] text-white animate-pulse">
+                    {unreadNotifications > 99 ? "99+" : unreadNotifications}
+                  </span>
+                )}
+              </Link>
+              <div className="relative flex min-w-0 flex-[1_1_360px] items-center gap-3 sm:gap-5">
+                <div className="min-w-0 flex-1">
+                  {/* Màn hình nhỏ đã có logo ở thanh trên cùng. */}
+                  <span className="tf-brand relative hidden w-fit md:block">
+                    <LogoHat />
+                    <Image
+                      src="/creative-station-logo.png"
+                      width={155}
+                      height={30}
+                      alt="Creative Station"
+                      className="h-[30px] w-auto"
+                      loading="eager"
+                    />
+                  </span>
+                  <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] md:mt-3 text-zinc-600">
+                    <span className="first-letter:uppercase">{dateLabel}</span>
+                    {christmasIn !== null && (
+                      <span className="tf-xmas-badge">
+                        {christmasIn === 0 ? "Giáng sinh an lành!" : `Còn ${christmasIn} ngày đến Giáng sinh`}
+                      </span>
+                    )}
+                  </p>
+                  <h1
+                    id="greeting-heading"
+                    className={`${handwriting.className} tf-handwrite text-[38px] leading-[48px] text-brand-800 sm:text-[46px] sm:leading-[56px]`}
+                  >
+                    {greetingFor(now)}, {givenName(user.name)}!
+                  </h1>
+                  <p className="mt-1.5 text-sm italic leading-6 text-zinc-700">&ldquo;{quote}&rdquo;</p>
+                </div>
+                {christmas && <ChristmasTree />}
+              </div>
+              <div className="tf-home-stats relative flex flex-wrap gap-2.5 md:mr-14">
+                <StatLink
+                  href="/tasks"
+                  value={urgentTasks.length}
+                  label="Việc gấp"
+                  tone={urgentTasks.length === 0 ? "text-brand-700" : "text-red-600"}
+                  pulse={urgentTasks.length > 0}
+                  christmasIcon={christmas ? "bell" : undefined}
+                />
+                {showMeetings && (
+                  <StatLink
+                    href="/meetings?view=mine"
+                    value={meetingsToday.length}
+                    label="Họp hôm nay"
+                    christmasIcon={christmas ? "calendar" : undefined}
+                  />
+                )}
+                <StatLink
+                  href="/leave"
+                  value={formatLeaveDays(leave.remaining)}
+                  label="Ngày phép còn"
+                  christmasIcon={christmas ? "gift" : undefined}
+                />
+              </div>
+            </section>
+          </div>
 
-          <nav aria-label="Truy cập nhanh" className="rounded-[16px] border border-zinc-200 bg-white p-4">
+          {birthdaysToday.slice(0, 3).map((person) => {
+            const wishes = wishesFor(person.id);
+            const isMe = person.id === user.id;
+            return (
+              <section
+                key={person.id}
+                aria-label={`Sinh nhật ${person.name}`}
+                className="tf-rise relative flex flex-wrap items-center gap-x-5 gap-y-3.5 overflow-hidden rounded-[18px] border-[1.5px] border-brand-300 bg-brand-50 px-5 py-4"
+                style={riseDelay(80)}
+              >
+                <Confetti />
+                <span className="tf-wiggle relative flex h-[52px] w-[52px] shrink-0 items-center justify-center rounded-[14px] bg-brand-400 text-zinc-950">
+                  <Cake size={26} strokeWidth={1.8} aria-hidden="true" />
+                </span>
+                <div className="relative min-w-0 flex-[1_1_300px]">
+                  <h2 className="text-[17px] font-bold text-zinc-950">
+                    {isMe ? (
+                      <>Chúc mừng sinh nhật bạn, <span className="text-brand-800">{givenName(person.name)}</span>!</>
+                    ) : (
+                      <>Hôm nay là sinh nhật của <span className="text-brand-800">{person.name}</span>!</>
+                    )}
+                  </h2>
+                  <p className="mt-0.5 text-[13px] text-zinc-700">
+                    {isMe
+                      ? wishes.length > 0
+                        ? `${wishes.length} người đã gửi lời chúc đến bạn. Chúc bạn một ngày thật vui!`
+                        : "Cả nhà Creative Station chúc bạn một ngày thật vui!"
+                      : wishes.length > 0
+                        ? `Cả nhà cùng gửi một lời chúc nhé · ${wishes.length} người đã chúc mừng`
+                        : "Cả nhà cùng gửi một lời chúc nhé"}
+                  </p>
+                </div>
+                <div className="relative flex items-center gap-3">
+                  {wishes.length > 0 && (
+                    <span className="flex" aria-hidden="true">
+                      {wishes.slice(0, 3).map((wish, index) => (
+                        <Avatar
+                          key={wish.sender.id}
+                          id={wish.sender.id}
+                          name={wish.sender.name}
+                          avatarUrl={wish.sender.avatarUrl}
+                          className={`h-[30px] w-[30px] border-2 border-brand-50 text-[10px] ${index > 0 ? "-ml-2" : ""}`}
+                        />
+                      ))}
+                      {wishes.length > 3 && (
+                        <span className="-ml-2 flex h-[30px] w-[30px] items-center justify-center rounded-full border-2 border-brand-50 bg-brand-500 text-[10px] font-bold text-zinc-950">
+                          +{wishes.length - 3}
+                        </span>
+                      )}
+                    </span>
+                  )}
+                  {!isMe && (
+                    <BirthdayWishButton
+                      recipientId={person.id}
+                      recipientName={person.name}
+                      defaultMessage={defaultBirthdayWish(givenName(person.name))}
+                      alreadyWished={hasWished(person.id)}
+                    />
+                  )}
+                </div>
+              </section>
+            );
+          })}
+
+          <nav
+            aria-label="Truy cập nhanh"
+            className="tf-rise rounded-[16px] border border-zinc-200 bg-white p-4"
+            style={riseDelay(140)}
+          >
             <h2 className="mb-2.5 text-xs font-semibold uppercase tracking-wide text-zinc-600">Truy cập nhanh</h2>
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-6">
+              <QuickAction href="/tasks" label="Việc của tôi" icon={CheckCircle2} christmasIcon={christmas ? "tasks" : undefined} />
               {canCreateProjects(user.role) && (
-                <QuickAction href="/projects/new" label="Tạo dự án" icon={Plus} tone="bg-brand-400 text-zinc-950" />
+                <QuickAction href="/projects/new" label="Tạo dự án" icon={Plus} christmasIcon={christmas ? "gift" : undefined} />
               )}
               {showMeetings && (
-                <QuickAction href="/meetings" label="Đặt phòng họp" icon={CalendarClock} tone="bg-blue-500 text-white" />
+                <QuickAction href="/meetings" label="Đặt phòng họp" icon={CalendarClock} christmasIcon={christmas ? "calendar" : undefined} />
               )}
-              <QuickAction href="/leave" label="Xin nghỉ phép" icon={Plane} tone="bg-amber-400 text-zinc-950" />
-              <QuickAction href="/recognition" label="Gửi cảm ơn" icon={Heart} tone="bg-pink-500 text-white" />
-              <QuickAction href="/workflow" label="Hồ sơ trình duyệt" icon={FileCheck2} tone="bg-violet-500 text-white" />
-              <QuickAction href="/documents" label="Tài liệu" icon={FolderOpen} tone="bg-zinc-600 text-white" />
+              <QuickAction href="/leave" label="Xin nghỉ phép" icon={Plane} christmasIcon={christmas ? "travel" : undefined} />
+              <QuickAction href="/recognition" label="Gửi cảm ơn" icon={Heart} christmasIcon={christmas ? "thanks" : undefined} />
+              <QuickAction href="/documents" label="Tài liệu" icon={FolderOpen} christmasIcon={christmas ? "documents" : undefined} />
             </div>
           </nav>
 
           <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_340px]">
             <div className="min-w-0 space-y-5">
+              {todayCreativeArticle && (
+                <CreativeTodayCard
+                  article={{
+                    id: todayCreativeArticle.id,
+                    slug: todayCreativeArticle.slug,
+                    originalTitle: todayCreativeArticle.originalTitle,
+                    titleVi: todayCreativeArticle.titleVi,
+                    wordCount: todayCreativeArticle.wordCount,
+                    publishedDate: todayCreativeArticle.publishedDate?.toISOString() ?? null,
+                    excerpt: (() => {
+                      const linesVi = (todayCreativeArticle.linesVi as unknown as ArticleLine[]) || [];
+                      const origLines = (todayCreativeArticle.originalLines as unknown as ArticleLine[]) || [];
+                      const lines = linesVi.length > 0 ? linesVi : origLines;
+                      return lines
+                        .filter(isTextLine)
+                        .map((l) => l.t.replace(/[*_]/g, ""))
+                        .slice(0, 3)
+                        .join(" ");
+                    })(),
+                    isSaved: Boolean(todayCreativeArticle.readers[0]?.savedAt),
+                    isRead: Boolean(todayCreativeArticle.readers[0]?.readAt),
+                  }}
+                  isWeekend={isWeekend}
+                />
+              )}
+
               <Card
                 title="Việc cần chú ý"
+                icon={CheckCircle2}
                 labelledBy="attention-heading"
+                delay={200}
                 action={<CardLink href="/tasks">Mở Công việc →</CardLink>}
               >
                 {urgentTasks.length > 0 ? (
@@ -397,8 +781,10 @@ export default async function HomePage({
                     ))}
                   </div>
                 ) : (
-                  <p className="flex items-center gap-2.5 rounded-[10px] bg-emerald-50 px-3.5 py-3 text-sm text-emerald-800">
-                    <CheckCheck size={17} aria-hidden="true" />
+                  <p className="flex items-center gap-2.5 rounded-[10px] bg-brand-50 px-3.5 py-3 text-sm text-brand-800">
+                    <span className="tf-pop-in flex shrink-0 items-center justify-center">
+                      <CheckCheck size={17} aria-hidden="true" />
+                    </span>
                     Bạn không có việc gấp hôm nay, cứ thong thả nhé.
                   </p>
                 )}
@@ -421,14 +807,16 @@ export default async function HomePage({
               </Card>
 
               <Card
-                title="Góc cảm ơn"
+                title="Kudos Wall"
+                icon={Heart}
                 labelledBy="thanks-heading"
+                delay={280}
                 action={<CardLink href="/recognition">Xem tất cả →</CardLink>}
               >
                 <div className="flex flex-wrap gap-4">
-                  <div className="flex flex-[1_1_200px] flex-col items-center gap-1.5 rounded-[14px] border border-amber-200 bg-amber-50 p-4 text-center">
-                    <span className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-amber-900">
-                      <Star size={12} fill="currentColor" aria-hidden="true" />
+                  <div className="flex flex-[1_1_200px] flex-col items-center gap-1.5 rounded-[14px] border border-brand-200 bg-brand-50 p-4 text-center">
+                    <span className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-brand-800">
+                      <Star size={12} fill="currentColor" className="tf-star-twinkle text-brand-600" aria-hidden="true" />
                       Ngôi sao tháng {monthLabel}
                     </span>
                     {star ? (
@@ -437,15 +825,15 @@ export default async function HomePage({
                           id={star.id}
                           name={star.name}
                           avatarUrl={star.avatarUrl}
-                          className="mt-1 h-14 w-14 text-base ring-2 ring-amber-400 ring-offset-2"
+                          className="mt-1 h-14 w-14 text-base ring-[3px] ring-brand-400 ring-offset-2 transition-transform duration-200 hover:scale-105"
                         />
                         <b className="text-[15px] text-zinc-950">{star.name}</b>
-                        <span className="text-xs text-amber-900">
+                        <span className="text-xs text-brand-800">
                           Được {starSenders?.size ?? 0} đồng nghiệp cảm ơn
                         </span>
                       </>
                     ) : (
-                      <span className="mt-2 text-sm text-amber-900">
+                      <span className="mt-2 text-sm text-brand-800">
                         Chưa có ai trong tháng này. Hãy là người gửi lời cảm ơn đầu tiên!
                       </span>
                     )}
@@ -457,20 +845,22 @@ export default async function HomePage({
                           key={recognition.id}
                           href={`/recognition?focus=${recognition.id}`}
                           prefetch={false}
-                          className="flex gap-3 border-b border-zinc-100 py-2.5 last:border-b-0"
+                          className="group flex gap-3 -mx-2 rounded-[10px] px-2 py-2 border-b border-zinc-100 last:border-b-0 transition-colors hover:bg-zinc-50"
                         >
-                          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-pink-50 text-pink-600">
-                            <Heart size={14} aria-hidden="true" />
+                          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-brand-100 text-brand-700 transition-transform duration-200 group-hover:scale-110">
+                            {recognition.category === BIRTHDAY_RECOGNITION_CATEGORY ? (
+                              <Cake size={14} aria-hidden="true" />
+                            ) : (
+                              <Heart size={14} aria-hidden="true" />
+                            )}
                           </span>
                           <span className="min-w-0 text-[13px]">
                             <span className="text-zinc-800">
-                              <b>{recognition.sender.name}</b> cảm ơn <b>{recognition.recipient.name}</b>
+                              <b>{recognition.sender.name}</b>{" "}
+                              {recognition.category === BIRTHDAY_RECOGNITION_CATEGORY ? "chúc mừng" : "cảm ơn"}{" "}
+                              <b>{recognition.recipient.name}</b>
                             </span>{" "}
-                            <span
-                              className={`whitespace-nowrap rounded-[5px] px-1.5 py-0.5 text-[11px] font-semibold ${
-                                CATEGORY_TONE[recognition.category] ?? CATEGORY_TONE.KINDNESS
-                              }`}
-                            >
+                            <span className="whitespace-nowrap rounded-[5px] bg-brand-100 px-1.5 py-0.5 text-[11px] font-semibold text-brand-800">
                               {recognitionCategoryLabel(recognition.category)}
                             </span>
                             <span className="mt-0.5 line-clamp-2 block text-zinc-700">
@@ -496,8 +886,88 @@ export default async function HomePage({
             </div>
 
             <aside aria-label="Thông tin của tôi" className="min-w-0 space-y-4">
+              <Card title="Sinh nhật sắp tới" icon={Cake} labelledBy="birthdays-heading" delay={220}>
+                {birthdays.length > 0 ? (
+                  <ul>
+                    {birthdays.slice(0, UPCOMING_BIRTHDAY_LIMIT).map((person) => {
+                      const isToday = person.daysUntil === 0;
+                      return (
+                        <li
+                          key={person.id}
+                          className={
+                            isToday
+                              ? "-mx-2.5 flex items-center gap-2.5 rounded-[10px] bg-brand-50 px-2.5 py-2"
+                              : "flex items-center gap-2.5 border-b border-zinc-100 py-2 last:border-b-0"
+                          }
+                        >
+                          <Avatar
+                            id={person.id}
+                            name={person.name}
+                            avatarUrl={person.avatarUrl}
+                            className={`h-[34px] w-[34px] text-[11px] ${isToday ? "ring-2 ring-brand-400" : ""}`}
+                          />
+                          <span className="min-w-0 flex-1">
+                            <b className="block truncate text-[13px] text-zinc-950">
+                              {person.name}
+                              {person.id === user.id && " (bạn)"}
+                            </b>
+                            <span
+                              className={
+                                isToday
+                                  ? "text-xs font-semibold text-brand-800"
+                                  : "text-xs text-zinc-600"
+                              }
+                            >
+                              {isToday
+                                ? `Hôm nay · ${formatBirthdayShort(person.nextDate)}`
+                                : formatBirthdayWithWeekday(person.nextDate)}
+                            </span>
+                          </span>
+                          {isToday && person.id !== user.id ? (
+                            <BirthdayWishButton
+                              size="sm"
+                              recipientId={person.id}
+                              recipientName={person.name}
+                              defaultMessage={defaultBirthdayWish(givenName(person.name))}
+                              alreadyWished={hasWished(person.id)}
+                            />
+                          ) : (
+                            !isToday && (
+                              <span className="shrink-0 text-xs font-semibold text-brand-700">
+                                {birthdayCountdownLabel(person.daysUntil)}
+                              </span>
+                            )
+                          )}
+                        </li>
+                      );
+                    })}
+                  </ul>
+                ) : (
+                  <p className="text-[13px] text-zinc-600">
+                    Chưa có sinh nhật nào trong 30 ngày tới.
+                  </p>
+                )}
+                {!me.birthday && (
+                  <Link
+                    href="/profile"
+                    prefetch={false}
+                    className="mt-3 flex items-center gap-2 rounded-[10px] border border-dashed border-brand-300 px-3 py-2 text-xs font-medium text-brand-800 hover:bg-brand-50"
+                  >
+                    <Cake size={14} aria-hidden="true" />
+                    Thêm ngày sinh của bạn để cả nhà cùng chúc mừng
+                  </Link>
+                )}
+              </Card>
+
+              <Card title="Góc giải trí" icon={Gamepad2} labelledBy="games-heading" delay={250}>
+                <div className="space-y-1.5">
+                  <GameLink href="/caro" label="Cờ Caro" icon={Grid2x2X} leader={caroLeader} />
+                  <GameLink href="/sudoku" label="Sudoku" icon={Grid3x3} leader={sudokuLeader} />
+                </div>
+              </Card>
+
               {showMeetings && (
-                <Card title="Lịch họp hôm nay" labelledBy="meetings-heading">
+                <Card title="Lịch họp hôm nay" icon={CalendarClock} labelledBy="meetings-heading" delay={280}>
                   {meetingsToday.length > 0 ? (
                     <ul className="mb-3 space-y-1">
                       {meetingsToday.slice(0, 4).map((meeting) => (
@@ -505,13 +975,13 @@ export default async function HomePage({
                           <Link
                             href={`/meetings?view=mine&focus=${meeting.id}`}
                             prefetch={false}
-                            className="flex gap-3 rounded-[8px] py-1.5 hover:bg-zinc-50"
+                            className="group flex gap-3 rounded-[8px] px-1.5 py-1.5 transition-all duration-150 hover:bg-zinc-50 hover:translate-x-1"
                           >
-                            <span className="w-12 shrink-0 text-[13px] font-semibold tabular-nums text-blue-700">
+                            <span className="w-12 shrink-0 text-[13px] font-semibold tabular-nums text-brand-700">
                               {minuteToTime(vnMinuteOfDay(meeting.startAt))}
                             </span>
                             <span className="min-w-0">
-                              <span className="block truncate text-[13px] font-medium text-zinc-900">{meeting.title}</span>
+                              <span className="block truncate text-[13px] font-medium text-zinc-900 transition-colors group-hover:text-brand-800">{meeting.title}</span>
                               {meeting.room && (
                                 <span className="block truncate text-xs text-zinc-600">{meeting.room.name}</span>
                               )}
@@ -526,14 +996,14 @@ export default async function HomePage({
                   <Link
                     href="/meetings"
                     prefetch={false}
-                    className="flex h-9 items-center justify-center rounded-[10px] bg-brand-700 text-[13px] font-semibold text-white hover:bg-brand-800"
+                    className="flex h-9 items-center justify-center rounded-[10px] bg-brand-700 text-[13px] font-semibold text-white transition-all duration-150 hover:bg-brand-800 hover:shadow-sm"
                   >
                     Đặt phòng họp
                   </Link>
                 </Card>
               )}
 
-              <Card title="Nghỉ phép của bạn" labelledBy="leave-heading">
+              <Card title="Nghỉ phép của bạn" icon={Plane} labelledBy="leave-heading" delay={340}>
                 <div className="flex justify-between text-[13px]">
                   <b>Phép năm {year}</b>
                   <span className="text-zinc-600">
@@ -545,19 +1015,22 @@ export default async function HomePage({
                   role="img"
                   aria-label={`Đã dùng ${formatLeaveDays(leave.used)} trên ${formatLeaveDays(leave.quota)} ngày phép`}
                 >
-                  <div className="h-full rounded-full bg-brand-500" style={{ width: `${usedPercent}%` }} />
+                  <div
+                    className="tf-progress-fill h-full rounded-full bg-brand-500"
+                    style={{ "--tf-progress-width": `${usedPercent}%` } as CSSProperties}
+                  />
                 </div>
                 <Link
                   href="/leave"
                   prefetch={false}
-                  className="flex h-9 items-center justify-center rounded-[10px] border-[1.5px] border-brand-500 text-[13px] font-semibold text-brand-800 hover:bg-brand-50"
+                  className="flex h-9 items-center justify-center rounded-[10px] border-[1.5px] border-brand-500 text-[13px] font-semibold text-brand-800 transition-all duration-150 hover:bg-brand-50 hover:shadow-sm"
                 >
                   Xin nghỉ phép
                 </Link>
               </Card>
 
               {absentToday.length > 0 && (
-                <Card title="Hôm nay vắng mặt" labelledBy="absent-heading">
+                <Card title="Hôm nay vắng mặt" icon={UserRoundX} labelledBy="absent-heading" delay={400}>
                   <ul className="space-y-1.5">
                     {absentToday.map((request) => (
                       <li key={request.id} className="flex items-center gap-2.5">
@@ -583,7 +1056,9 @@ export default async function HomePage({
 
               <Card
                 title={`Dự án đang chạy · ${runningProjects.length}`}
+                icon={BriefcaseBusiness}
                 labelledBy="projects-heading"
+                delay={400}
                 action={<CardLink href="/projects">Tất cả</CardLink>}
               >
                 {runningProjects.length > 0 ? (
@@ -593,15 +1068,15 @@ export default async function HomePage({
                         <Link
                           href={`/projects/${project.id}`}
                           prefetch={false}
-                          className="flex items-center gap-2.5 border-b border-zinc-100 py-2 text-[13px] last:border-b-0 hover:text-brand-700"
+                          className="group flex items-center gap-2.5 border-b border-zinc-100 px-1 py-2 text-[13px] last:border-b-0 hover:text-brand-700 transition-all duration-150 hover:translate-x-1"
                         >
                           <span
-                            className="h-2 w-2 shrink-0 rounded-full"
+                            className="h-2 w-2 shrink-0 rounded-full transition-transform duration-150 group-hover:scale-125"
                             style={{ backgroundColor: projectStatusColor(project.status) }}
                             aria-hidden="true"
                           />
                           <span className="min-w-0 flex-1 truncate font-medium">{project.name}</span>
-                          <span className="text-xs tabular-nums text-zinc-600">
+                          <span className="text-xs tabular-nums text-zinc-600 group-hover:text-brand-700">
                             {project.tasks.length}/{project._count.tasks}
                           </span>
                         </Link>

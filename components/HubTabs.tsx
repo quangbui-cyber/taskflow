@@ -1,21 +1,28 @@
 import Link from "next/link";
 import { canViewRevenue } from "@/lib/auth";
-import { meetingsEnabled } from "@/lib/features";
+import { creativeEnabled, financeEnabled, meetingsEnabled } from "@/lib/features";
+import { canManageHr } from "@/lib/employeeRecords";
 import { hubForSection, visibleSections, type ActiveSection } from "@/lib/navigation";
 
 /** Tab các mục con của khu vực đang mở, đặt ở đầu vùng nội dung của trang. */
 export default function HubTabs({
   section,
   role,
+  isHrManager = false,
 }: {
   section: ActiveSection;
   role?: string;
+  isHrManager?: boolean;
 }) {
   const hub = hubForSection(section);
   if (!hub) return null;
   const sections = visibleSections(hub, {
     showMeetings: meetingsEnabled(),
     showRevenue: canViewRevenue(role ?? ""),
+    showSuppliers: financeEnabled(),
+    showHr: canManageHr({ role, isHrManager }),
+    showCreative: creativeEnabled(),
+    showMail: role === "ADMIN",
   });
   if (sections.length < 2) return null;
 
