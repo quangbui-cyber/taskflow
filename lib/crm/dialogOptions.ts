@@ -18,8 +18,13 @@ function editableWhere(actor: CrmActor): Prisma.ClientWhereInput {
 export async function loadTouchpointDialogOptions(db: Db, actor: CrmActor, filter: Filter = {}) {
   const assigned = await db.task.findMany({ where: { assigneeId: actor.id, status: OPEN_TASK_STATUS_FILTER, projectId: null, OR: [{ clientId: { not: null } }, { opportunity: { outcome: null } }] }, select: { id: true, clientId: true, opportunityId: true, opportunity: { select: { clientId: true } } }, orderBy: [{ dueDate: "asc" }, { id: "asc" }] });
   const ids = [...new Set(assigned.map(task => task.clientId ?? task.opportunity?.clientId).filter((id): id is string => !!id))];
+  const visibleClients: Prisma.ClientWhereInput = actor.role === "ADMIN" ? {} : { OR: [
+    editableWhere(actor),
+    { id: { in: ids } },
+    { clientOpportunities: { some: { outcome: null, OR: [{ picAccount: { userId: actor.id } }, { responsibleTeamId: { in: actor.managedTeamIds } }, { responsibleTeamId: null, picAccount: { teamId: { in: actor.managedTeamIds } } }] } } },
+  ] };
   const [clients, users, programs] = await Promise.all([
-    db.client.findMany({ where: { AND: [filter.clientId ? { id: filter.clientId } : {}, { OR: [editableWhere(actor), { id: { in: ids } }, { clientOpportunities: { some: { outcome: null, OR: [{ picAccount: { userId: actor.id } }, { responsibleTeamId: { in: actor.managedTeamIds } }, { responsibleTeamId: null, picAccount: { teamId: { in: actor.managedTeamIds } } }] } } }] }] }, select: { id: true, name: true, responsibleTeamId: true, picAccount: { select: picSelect }, clientOpportunities: { where: { outcome: null }, select: { id: true, name: true, responsibleTeamId: true, picAccount: { select: picSelect } }, orderBy: { name: "asc" } } }, orderBy: [{ name: "asc" }, { id: "asc" }], take: 500 }),
+    db.client.findMany({ where: { AND: [filter.clientId ? { id: filter.clientId } : {}, visibleClients] }, select: { id: true, name: true, responsibleTeamId: true, picAccount: { select: picSelect }, clientOpportunities: { where: { outcome: null }, select: { id: true, name: true, responsibleTeamId: true, picAccount: { select: picSelect } }, orderBy: { name: "asc" } } }, orderBy: [{ name: "asc" }, { id: "asc" }], take: 500 }),
     db.user.findMany({ where: { isActive: true, deletedAt: null }, select: { id: true, name: true, avatarUrl: true }, orderBy: { name: "asc" } }),
     loadProgramTypes(db, { activeOnly: true }),
   ]);

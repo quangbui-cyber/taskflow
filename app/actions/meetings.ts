@@ -20,6 +20,7 @@ import {
 } from "@/lib/meetings";
 import { expandRecurrence, parseRecurrenceForm, recurrenceLabel } from "@/lib/meetingRecurrence";
 import { notify } from "@/lib/notify";
+import { wakeAt } from "@/lib/cronWake";
 import { prisma } from "@/lib/prisma";
 import { parseMeetCode } from "@/lib/meetLink";
 
@@ -379,6 +380,7 @@ export async function createMeeting(
   // Chuỗi lặp lại chỉ gửi một email mời (buổi đầu) để không làm ngập hộp thư.
   queueMeetingEmail(meetingId, "INVITED");
   if (owner) for (const path of ownerRevalidatePaths(owner)) revalidatePath(path);
+  await wakeAt("meeting-starts", firstStart.startAt);
 
   const busy = await busyPeopleNames(
     attendees.map((attendee) => attendee.id),
@@ -495,6 +497,7 @@ export async function updateMeeting(
     throw error;
   }
 
+  await wakeAt("meeting-starts", input.startAt);
   const when = formatMeetingWhen(input.startAt, input.endAt);
   const newRecorderId =
     input.recorderId && input.recorderId !== existing.recorderId && input.recorderId !== user.id

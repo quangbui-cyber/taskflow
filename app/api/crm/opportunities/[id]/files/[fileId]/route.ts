@@ -40,7 +40,8 @@ export async function DELETE(_request: Request, { params }: Context) {
     const file = await tx.projectFile.findFirst({ where: { id: fileId, opportunityId: id } });
     const resource = await loadOpportunityResource(tx, id);
     if (!file || !resource || !crmCan(actor, "VIEW", resource)) return { missing: true } as const;
-    if (file.uploaderId !== user.id && !crmCan(actor, "EDIT", resource)) return { denied: true } as const;
+    // Cơ hội đã đóng thì không ai xoá được tài liệu, kể cả người tải lên.
+    if ((resource.kind === "OPPORTUNITY" && resource.closed) || (file.uploaderId !== user.id && !crmCan(actor, "EDIT", resource))) return { denied: true } as const;
     await tx.projectFile.delete({ where: { id: fileId } });
     return { driveFileId: file.driveFileId };
   });

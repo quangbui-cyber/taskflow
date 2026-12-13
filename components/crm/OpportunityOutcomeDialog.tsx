@@ -62,7 +62,7 @@ function OutcomeFormBody(props: OpportunityOutcomeDialogProps) {
     });
   }
   return <CrmDialogFrame
-    open title={mode === "RESULT" ? "Ghi kết quả" : "Kết thúc Cơ hội"}
+    open title={mode === "RESULT" ? "Ghi kết quả thầu" : "Kết thúc Cơ hội"}
     dirty={snapshot !== JSON.stringify(state)} pending={pending}
     onClose={() => onOpenChange(false)} onSubmit={submit}
     submitLabel={won ? "Xác nhận thắng và tạo Project" : "Lưu kết quả"}

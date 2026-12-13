@@ -11,6 +11,18 @@ test("CRM dialog options reflect persisted owners and carry no private content",
     await db.client.update({ where: { id: f.client.id }, data: { picAccountId: f.picAccount.id, responsibleTeamId: f.team.id } });
     const actor = (u: typeof f.pic) => ({ id: u.id, role: u.role, accountId: u.id === f.pic.id ? f.picAccount.id : null, managedTeamIds: [] as string[], isDataSteward: false });
     const closed = await db.opportunity.create({ data: { name: `${prefix} Closed`, clientId: f.client.id, programTypeCode: "MICE", expectedYear: 2027, source: "OTHER", demandSignal: "private signal", outcome: "CUSTOMER_CANCELLED" } });
+    await t.test("Admin can log clients without owning their PIC, team or tasks, while retaining the client filter", async () => {
+      const admin = actor(f.admin);
+      const opts = await loadTouchpointDialogOptions(db, admin, { clientId: f.client.id });
+      assert.equal(opts.clients.length, 1);
+      assert.equal(opts.clients[0].id, f.client.id);
+      assert.equal(opts.clients[0].canLogClient, true);
+      assert.equal(opts.clients[0].openOpportunities.find(o => o.id === f.opportunity.id)?.canLog, true);
+      assert.equal(opts.clients[0].assignedTasks.length, 0);
+      const unowned = await db.client.create({ data: { name: `${prefix} Unowned` } });
+      assert.equal((await loadTouchpointDialogOptions(db, admin, { clientId: unowned.id })).clients[0]?.canLogClient, true);
+      assert.equal((await loadTouchpointDialogOptions(db, admin, { clientId: "missing" })).clients.length, 0);
+    });
     await t.test("PIC sees owned client and open Opportunity only; outsider and denied filter see no client", async () => {
       const opts = await loadTouchpointDialogOptions(db, actor(f.pic), {});
       const client = opts.clients.find(c => c.id === f.client.id); assert.ok(client);

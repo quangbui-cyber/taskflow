@@ -13,6 +13,7 @@ import { taskCommentChatMessage, taskGoogleChatMessage, type TaskChatInput } fro
 import type { GoogleChatMessage } from "@/lib/googleChat";
 import { isTaskReviewStatus, PRIORITIES, STATUSES, TASK_CANCELLED, taskStatusLabel as statusLabel } from "@/lib/types";
 import { readTaskCreationFiles } from "@/lib/taskCreationFiles";
+import { discardStagedTaskFiles, readStagedTaskFiles } from "@/lib/taskCreationUploads";
 import { driveFolderKeys, queueOwnerDrivePush, renameDriveFolderSafe, trashTaskFolderSafe } from "@/lib/driveStorage";
 import { after } from "next/server";
 import { validTaskTimeRange } from "@/lib/taskTimeRange";
@@ -149,8 +150,12 @@ export async function createTask(
   }
 
   let attachments: Awaited<ReturnType<typeof readTaskCreationFiles>>;
+  let stagedPaths: string[];
   try {
     attachments = await readTaskCreationFiles(formData);
+    const staged = await readStagedTaskFiles(formData, owner.kind === "PROJECT" ? owner.id : "", user.id); // tệp tải trước chỉ dành cho task thuộc project
+    attachments.push(...staged.uploads);
+    stagedPaths = staged.paths;
   } catch (error) {
     return {
       error: error instanceof Error ? error.message : "Tệp đính kèm không hợp lệ.",
@@ -191,6 +196,7 @@ export async function createTask(
     if (workloadEnabled()) await recordNewTaskRevisionsTx(tx, [created]);
     return created;
   });
+  if (stagedPaths.length > 0) after(() => discardStagedTaskFiles(stagedPaths));
 
   if (assigneeId && assigneeId !== user.id) {
     await notify([assigneeId], {

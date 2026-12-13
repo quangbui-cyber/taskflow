@@ -50,8 +50,9 @@ test("view-only rows offer no actions", () => {
   for (const group of ["OVERDUE", "DUE_THIS_WEEK", "NO_NEXT_STEP"] as const) assert.deepEqual(rowActionsFor(group, row({ can })), { primary: null, secondary: [], menu: [] });
 });
 test("primary labels follow the situation", () => {
-  assert.equal(reviewPrimaryLabel("LOG_RESULT"), "Ghi kết quả");
-  assert.equal(reviewPrimaryLabel("SET_NEXT_STEP"), "Đặt việc tiếp theo");
+  assert.equal(reviewPrimaryLabel("LOG_RESULT"), "Ghi kết quả việc");
+  assert.equal(reviewPrimaryLabel("SET_NEXT_STEP"), "Ghi điểm chạm");
+  assert.equal(reviewPrimaryLabel("SET_NEXT_STEP", "wait-task"), "Ghi kết quả việc");
   assert.equal(reviewPrimaryLabel("ASSIGN_PIC"), "Giao PIC");
   assert.equal(reviewPrimaryLabel(null), null);
 });

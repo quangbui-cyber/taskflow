@@ -68,7 +68,9 @@ export async function listDuplicateClientPairs(db: Db): Promise<DuplicateClientP
 
 export async function clientHasCrmData(db: Db, clientId: string): Promise<boolean> {
   const client = await db.client.findUnique({ where: { id: clientId }, select: {
-    picAccountId: true, _count: { select: { clientOpportunities: true, clientExpectedEvents: true, clientTouchpoints: true, clientBuyingUnits: true, taskClient: true, projectFileClient: true, meetingClient: true, clientPotentialScores: true, clientCadences: true, trackerMatchedClient: true } },
+    picAccountId: true, _count: { select: { clientOpportunities: true, clientExpectedEvents: true, clientTouchpoints: true, clientBuyingUnits: true, taskClient: true, projectFileClient: true, meetingClient: true, clientPotentialScores: true, clientCadences: true, trackerMatchedClient: true,
+      // crm50-53: alias, nhãn, đối thủ, lịch sử hồ sơ và sổ tay bị xoá theo khách (CASCADE), nên cũng chặn xoá.
+      clientAliases: true, clientTagLinks: true, clientCompetitors: true, clientFieldChanges: true, clientPlaybookUpdates: true, careCampaignTargets: true, childClients: true } },
   } });
   return !!client && (client.picAccountId !== null || Object.values(client._count).some((count) => count > 0));
 }

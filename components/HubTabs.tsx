@@ -27,6 +27,7 @@ export default async function HubTabs({
     showHr: canManageHr({ role, isHrManager }),
     showCreative: creativeEnabled(),
     showWorkload: workloadEnabled(),
+    showMail: role === "ADMIN",
   });
   if (sections.length < 2) return null;
 

@@ -193,12 +193,12 @@ export default async function ClientProfilePage({ params, searchParams }: {
     <p className="break-words text-[15px] font-semibold text-zinc-900">{next.title}</p>
     <p className="flex flex-wrap gap-x-1 text-xs text-zinc-500">{[next.dueLabel && <span key="d" className={tone(next.dueTone)}>{next.dueLabel}</span>, next.assigneeName && <span key="a">{next.assigneeName}</span>, next.opportunity && <Link key="o" href={`/crm/opportunities/${next.opportunity.id}`} className="hover:underline">Cơ hội: {next.opportunity.name}</Link>].filter(Boolean).flatMap((item, i) => i ? [<span key={`s${i}`} aria-hidden="true">·</span>, item] : [item])}</p>
     <div className="flex flex-wrap gap-2">
-      {canLog ? <TouchpointDialog options={touchpointOptions} triggerVariant="primary" triggerLabel="Ghi kết quả" prefill={{ clientId: id, opportunityId: next.opportunity?.id ?? null, completeTaskId: next.id }} lockClient /> : <button type="button" className="tf-button-primary" disabled title={lockedLog}>Ghi kết quả</button>}
+      {canLog ? <TouchpointDialog options={touchpointOptions} triggerVariant="secondary" prefill={{ clientId: id, opportunityId: next.opportunity?.id ?? null, completeTaskId: next.id }} lockClient /> : <button type="button" className="tf-button-secondary" disabled title={lockedLog}>Ghi kết quả việc</button>}
       <Link href={next.opportunity ? `/crm/opportunities/${next.opportunity.id}?task=${next.id}` : crmTabHref(base, { ...rawQuery, task: next.id }, tab, "overview")} scroll={false} className="tf-button-secondary">Đổi việc</Link>
     </div>
   </div> : <div className="space-y-2">
     <p className="text-[15px] font-semibold text-zinc-500">Chưa có việc tiếp theo</p>
-    {canLog ? <TouchpointDialog options={touchpointOptions} triggerVariant="primary" triggerLabel="Đặt việc tiếp theo" prefill={{ clientId: id }} lockClient /> : <button type="button" className="tf-button-primary" disabled title={lockedLog}>Đặt việc tiếp theo</button>}
+    {canLog ? <TouchpointDialog options={touchpointOptions} triggerVariant="secondary" prefill={{ clientId: id }} lockClient /> : <button type="button" className="tf-button-secondary" disabled title={lockedLog}>Ghi điểm chạm</button>}
   </div>;
   const upcoming = hub.upcoming;
   const upcomingTile = !upcoming ? <p className="text-zinc-500">Chưa có</p> : upcoming.kind === "OPPORTUNITY"
@@ -237,6 +237,7 @@ export default async function ClientProfilePage({ params, searchParams }: {
             </div>
             <div className="flex flex-wrap items-center gap-2">
               {canConfirm && <PendingPicConfirmButton clientId={id} />}
+              {canLog ? <TouchpointDialog options={touchpointOptions} triggerVariant="primary" prefill={{ clientId: id }} lockClient /> : <button type="button" className="tf-button-primary" disabled title={lockedLog}>Ghi điểm chạm</button>}
               {canEdit && !archived ? <OpenOpportunityDialog options={opportunityOptions} triggerVariant="secondary" prefill={{ clientId: id }} lockClient /> : <button type="button" className="tf-button-secondary" disabled title={lockedEdit}>Mở Cơ hội</button>}
               <ClientProfileEditors key={`header-${client.id}`} client={clientFields} variant="header" canEdit={canEdit} firstHeaderMenuItem={headerFirstItems} lastHeaderMenuItem={headerLastItems} />
               {!canEdit && changePic}

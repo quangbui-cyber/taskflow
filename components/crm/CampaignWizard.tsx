@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { deleteCampaignDraftAction, launchCampaignAction, previewCampaignAction, saveCampaignDraftAction } from "@/app/actions/crmCampaign";
 import { useInteraction } from "@/components/InteractionProvider";
 import type { CampaignWizardOptions } from "@/lib/crm/campaignData";
-import { CAMPAIGN_MAX_OFFSET, CAMPAIGN_MAX_STEPS, DEFAULT_CAMPAIGN_OPTIONS, EMPTY_CAMPAIGN_FILTER, EXCLUDE_REASON_LABELS, type CampaignDraft, type CampaignFilter, type CampaignOptions, type CampaignStep } from "@/lib/crm/campaignPlan";
+import { campaignEndKey, CAMPAIGN_MAX_OFFSET, CAMPAIGN_MAX_STEPS, DEFAULT_CAMPAIGN_OPTIONS, EMPTY_CAMPAIGN_FILTER, EXCLUDE_REASON_LABELS, type CampaignDraft, type CampaignFilter, type CampaignOptions, type CampaignStep } from "@/lib/crm/campaignPlan";
 import { CLIENT_LIFECYCLE_LABELS } from "@/lib/crm/clientLifecycle";
 import { TIER_LABELS, TOUCHPOINT_KINDS } from "@/lib/crm/labels";
 import type { TierValue } from "@/lib/crm/settingsSchema";
@@ -31,7 +31,7 @@ function Group({ label, children }: { label: string; children: React.ReactNode }
 export default function CampaignWizard({ options, todayKey, initial, initialStep = 0 }: { options: CampaignWizardOptions; todayKey: string; initial: { id: string; version: number; draft: CampaignDraft } | null; initialStep?: number }) {
   const [draft, setDraft] = useState<CampaignDraft>(() => initial?.draft ?? { name: "", goal: null, targetOpportunities: null, startKey: todayKey, endKey: null, steps: [], options: DEFAULT_CAMPAIGN_OPTIONS, filter: EMPTY_CAMPAIGN_FILTER, assignments: {}, teamId: options.isAdmin ? null : options.ownerTeams[0]?.id ?? null });
   const [saved, setSaved] = useState<{ id: string | null; version: number }>({ id: initial?.id ?? null, version: initial?.version ?? 0 });
-  const [step] = useState(initialStep);
+  const [step, setStep] = useState(initialStep);
   const [preview, setPreview] = useState<Preview | null>(null);
   const [previewError, setPreviewError] = useState<string | null>(null);
   const [savedAt, setSavedAt] = useState<string | null>(null);
@@ -59,10 +59,14 @@ export default function CampaignWizard({ options, todayKey, initial, initialStep
     return () => { live = false; clearTimeout(timer); };
   }, [draft, step]);
 
-  function persist(next: (id: string) => void) {
+  function persist(next: (id: string) => void, onRejected?: (message: string) => void) {
     startTransition(async () => {
       const result = await saveCampaignDraftAction({ id: saved.id, expectedVersion: saved.id ? saved.version : undefined, draft });
-      if ("error" in result) { notify({ message: result.error ?? "Không lưu được bản nháp.", tone: "error" }); return; }
+      if ("error" in result) {
+        const message = result.error ?? "Không lưu được bản nháp.";
+        if (onRejected) { onRejected(message); return; }
+        notify({ message, tone: "error" }); return;
+      }
       setSaved({ id: result.id ?? saved.id, version: result.version ?? saved.version });
       setSavedAt(new Date().toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" }));
       if (result.id) next(result.id);
@@ -71,7 +75,17 @@ export default function CampaignWizard({ options, todayKey, initial, initialStep
   function goto(target: number) {
     if (target > 0 && !draft.name.trim()) { notify({ message: "Nhập tên chiến dịch.", tone: "error" }); return; }
     // A save revalidates this route. Keep the destination in the URL so a refreshed wizard resumes the right step.
-    persist((id) => { router.replace(`/crm/campaigns/${id}?step=${target + 1}`, { scroll: false }); requestAnimationFrame(() => top.current?.scrollIntoView({ block: "start", behavior: "smooth" })); });
+    const scrollTop = () => requestAnimationFrame(() => top.current?.scrollIntoView({ block: "start", behavior: "smooth" }));
+    // Never trap the user: if the draft cannot be saved yet, say why but still move (keeping the unsaved edits) so the problem can be fixed on its own step. Launch saves and validates again.
+    const moveLocally = saved.id ? (message: string) => { notify({ message: `Chưa lưu: ${message}`, tone: "error" }); setStep(target); window.history.replaceState(null, "", `/crm/campaigns/${saved.id}?step=${target + 1}`); scrollTop(); } : undefined;
+    persist((id) => { router.replace(`/crm/campaigns/${id}?step=${target + 1}`, { scroll: false }); scrollTop(); }, moveLocally);
+  }
+  function stretchStep(index: number, addDays: number) {
+    setDraft((d) => {
+      const steps = d.steps.map((row, i) => i === index ? { ...row, offsetDays: Math.min(CAMPAIGN_MAX_OFFSET, row.offsetDays + addDays) } : row);
+      const end = campaignEndKey(d.startKey, steps);
+      return { ...d, steps, endKey: d.endKey && d.endKey < end ? end : d.endKey };
+    });
   }
   function launch() {
     if (!saved.id) return;
@@ -195,7 +209,7 @@ export default function CampaignWizard({ options, todayKey, initial, initialStep
               </tr>)}
             </tbody>
           </table></div>
-          {draft.steps.length < CAMPAIGN_MAX_STEPS && <button type="button" className="tf-button-secondary justify-self-start" onClick={() => set("steps", [...draft.steps, { offsetDays: draft.steps.length ? draft.steps[draft.steps.length - 1].offsetDays + 3 : 0, title: "", kind: "CALL" }])}>+ Thêm bước</button>}
+          {draft.steps.length < CAMPAIGN_MAX_STEPS && <button type="button" className="tf-button-secondary justify-self-start" onClick={() => set("steps", [...draft.steps, { offsetDays: draft.steps.length ? Math.min(CAMPAIGN_MAX_OFFSET, draft.steps[draft.steps.length - 1].offsetDays + 3) : 0, title: "", kind: "CALL" }])}>+ Thêm bước</button>}
           <fieldset className="flex flex-wrap gap-x-6 gap-y-2 text-sm"><legend className="sr-only">Tùy chọn</legend>
             {(Object.keys(OPTION_LABELS) as (keyof CampaignOptions)[]).map((key) => <label key={key} className="inline-flex items-center gap-2"><input type="checkbox" checked={draft.options[key]} onChange={(e) => set("options", { ...draft.options, [key]: e.target.checked })} />{OPTION_LABELS[key]}</label>)}
           </fieldset>
@@ -216,7 +230,7 @@ export default function CampaignWizard({ options, todayKey, initial, initialStep
             {preview.load.warnings.map((w) => <span key={`${w.userId}${w.week}`} className="text-[#b86a08]">{picName(w.userId)} tuần {weekLabel(w.week).slice(1)} có {w.total} việc.</span>)}
             {preview.suggestions.map((s, i) => s.kind === "MOVE"
               ? <button key={i} type="button" className="tf-button-secondary" onClick={() => set("assignments", { ...draft.assignments, ...Object.fromEntries(s.clientIds.map((id) => [id, s.toAccountId])) })}>Chuyển {s.clientIds.length} khách cho {s.toName}</button>
-              : <button key={i} type="button" className="tf-button-secondary" onClick={() => setStepRow(s.stepIndex, { offsetDays: draft.steps[s.stepIndex].offsetDays + s.addDays })}>Giãn bước {s.stepIndex + 1} thêm {s.addDays} ngày</button>)}
+              : <button key={i} type="button" className="tf-button-secondary" onClick={() => stretchStep(s.stepIndex, s.addDays)}>Giãn bước {s.stepIndex + 1} thêm {s.addDays} ngày</button>)}
           </div>}
           <div className="grid gap-2">
             <h2 className="text-[13px] font-semibold text-zinc-900">Phân công</h2>

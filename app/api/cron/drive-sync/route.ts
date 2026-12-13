@@ -2,6 +2,7 @@ import { nightlyDriveSync } from "@/lib/driveStorage";
 import { pushPendingMeetingRecaps } from "@/lib/recapDrive";
 import { crmEnabled } from "@/lib/features";
 import { retryOpportunityDriveHandovers } from "@/lib/crm/opportunityDrive";
+import { cleanExpiredTaskUploads } from "@/lib/taskCreationUploads";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -20,7 +21,10 @@ export async function GET(request: Request) {
       try { opportunityHandovers = await retryOpportunityDriveHandovers(deadline - 120_000); }
       catch { console.warn("CRM Drive handover retry failed."); }
     }
-    const result = await nightlyDriveSync(deadline - 60_000);
+    const [result] = await Promise.all([
+      nightlyDriveSync(deadline - 60_000),
+      cleanExpiredTaskUploads().catch((error) => console.error("Expired task attachment cleanup failed", error)),
+    ]);
     const recaps = result.skipped ? null : await pushPendingMeetingRecaps(deadline);
     return Response.json({ ...result, recaps, opportunityHandovers });
   } catch (error) {

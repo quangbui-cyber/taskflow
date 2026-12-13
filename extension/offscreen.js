@@ -153,10 +153,10 @@ async function startRecording({ streamId, meetingId, fileName, token, baseUrl })
     micSource.connect(mixerDestination);
   }
 
-  // 4. Khởi chạy MediaRecorder định dạng Opus 48 kbps
+  // 4. Khởi chạy MediaRecorder định dạng Opus 24 kbps
   mediaRecorder = new MediaRecorder(mixerDestination.stream, {
     mimeType: "audio/webm;codecs=opus",
-    audioBitsPerSecond: 48000,
+    audioBitsPerSecond: 24000,
   });
 
   mediaRecorder.ondataavailable = (event) => {

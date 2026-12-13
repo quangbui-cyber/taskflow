@@ -24,6 +24,8 @@ export function findRecapMeeting(meetingId: string) {
           status: true,
           processingStartedAt: true,
           audioPathname: true,
+          audioName: true,
+          audioSeconds: true,
           transcript: true,
           content: true,
           glossarySuggestions: true,

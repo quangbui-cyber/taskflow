@@ -59,3 +59,14 @@ export async function sendMeetingStartPrompts(now = new Date()) {
   }
   return { prompted: created.length };
 }
+
+/** Giờ bắt đầu của cuộc họp kế tiếp cần nhắc, để cron ngủ đến lúc đó. */
+export async function nextMeetingStartPromptAt(now = new Date()): Promise<Date | null> {
+  if (!meetingRecapsEnabled()) return null;
+  const next = await prisma.meeting.findFirst({
+    where: { status: "SCHEDULED", startAt: { gt: now }, recap: null },
+    orderBy: { startAt: "asc" },
+    select: { startAt: true },
+  });
+  return next?.startAt ?? null;
+}
