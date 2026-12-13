@@ -117,8 +117,8 @@ ALTER TABLE "SellLine" ADD CONSTRAINT "SellLine_sectionId_fkey" FOREIGN KEY ("se
 ALTER TABLE "CostLine" ADD CONSTRAINT "CostLine_sellLineId_fkey" FOREIGN KEY ("sellLineId") REFERENCES "SellLine"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "CostLine" ADD CONSTRAINT "CostLine_icSupplierId_fkey" FOREIGN KEY ("icSupplierId") REFERENCES "FinanceSupplier"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE "CostLine" ADD CONSTRAINT "CostLine_icSupplierId_fkey" FOREIGN KEY ("icSupplierId") REFERENCES "Supplier"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "CostLine" ADD CONSTRAINT "CostLine_acSupplierId_fkey" FOREIGN KEY ("acSupplierId") REFERENCES "FinanceSupplier"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE "CostLine" ADD CONSTRAINT "CostLine_acSupplierId_fkey" FOREIGN KEY ("acSupplierId") REFERENCES "Supplier"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 

@@ -1,0 +1,1034 @@
+"use client";
+
+import {
+  Fragment,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useTransition,
+  type ReactNode,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type PointerEvent as ReactPointerEvent,
+} from "react";
+import { useRouter } from "next/navigation";
+import {
+  AlertTriangle,
+  Plus,
+  Settings2,
+} from "lucide-react";
+import Avatar from "@/components/Avatar";
+import { useInteraction } from "@/components/InteractionProvider";
+import { previewTaskPlanAction, saveTaskPlanAction } from "@/app/actions/workloadTimeline";
+import { createTask } from "@/app/actions/tasks";
+import { isClosedTaskStatus, STATUSES, TASK_CANCELLED, type MemberDTO, type TaskDTO } from "@/lib/types";
+import type {
+  ISODate,
+  ProjectTimelineDTO,
+  TaskPlanDTO,
+  TimelineConflictDTO,
+  TimelineGroupDTO,
+} from "@/lib/workload/stageAContract";
+import {
+  addDays,
+  diffDays,
+  eachDay,
+  formatDayMonth,
+  formatRange,
+  isoToDateVN,
+  isoWeekday,
+  isWorkingDay,
+  weekdayShort,
+} from "@/lib/workload/timelineDates";
+import TimelineStructureEditor, { type StructureTab } from "@/components/workload/TimelineStructureEditor";
+import TemplateDialog, { type TemplateMode } from "@/components/workload/TemplateDialog";
+import EventCountdown from "@/components/workload/EventCountdown";
+
+type Scale = "week" | "month" | "quarter";
+const DAY_WIDTH: Record<Scale, number> = { week: 48, month: 28, quarter: 12 };
+const SCALE_LABEL: Record<Scale, string> = { week: "Tuần", month: "Tháng", quarter: "Quý" };
+const ROW_H = 40;
+const HEADER_H = 48;
+const SUB_H = 28;
+const ADD_H = 32;
+
+type Draft = { taskId: string; start: ISODate; end: ISODate };
+type Pending = Draft & { conflicts: TimelineConflictDTO[] | null; error: string | null };
+
+type Row =
+  | { kind: "milestones"; key: string }
+  | { kind: "group"; key: string; group: TimelineGroupDTO; depth: number; stt: string; span: [ISODate, ISODate] | null; taskCount: number }
+  | { kind: "section"; key: string; label: string; count: number }
+  | { kind: "task"; key: string; task: TaskDTO; plan: TaskPlanDTO; depth: number; sub?: boolean }
+  | { kind: "add"; key: string; groupId: string | null; depth: number };
+
+/** Chữ trạng thái. Cần làm để xám vì đỏ dành cho ô Kết thúc trễ hạn. */
+const STATUS_TEXT: Record<string, string> = {
+  TODO: "text-zinc-600",
+  IN_PROGRESS: "text-blue-700",
+  DONE: "text-emerald-700",
+};
+
+/** Cột bảng bên trái, theo file Master Plan: STT, Công việc, PIC, Trạng thái, Bắt đầu, Kết thúc, Ngày. */
+const COL = {
+  stt: "hidden w-10 shrink-0 lg:block",
+  pic: "w-6 shrink-0 truncate sm:w-[96px]",
+  status: "hidden w-[84px] shrink-0 truncate lg:block",
+  date: "hidden w-[52px] shrink-0 lg:block",
+  days: "hidden w-9 shrink-0 lg:block",
+};
+
+const indent = (depth: number) => 12 + depth * 12;
+
+/** Tên gọi: chữ cuối của họ tên tiếng Việt. */
+function shortName(name: string): string {
+  return name.trim().split(/\s+/).pop() ?? name;
+}
+
+export default function ProjectTimeline({
+  projectId,
+  tasks,
+  members,
+  timeline,
+  window,
+  plans,
+  conflicts,
+  onPlansChange,
+  onOpenTask,
+  toolbarStart,
+  toolbarEnd,
+}: {
+  projectId: string;
+  tasks: TaskDTO[];
+  members: MemberDTO[];
+  timeline: ProjectTimelineDTO;
+  window: { from: ISODate; to: ISODate };
+  plans: Map<string, TaskPlanDTO>;
+  conflicts: TimelineConflictDTO[];
+  onPlansChange: (plan: TaskPlanDTO, conflicts: TimelineConflictDTO[]) => void;
+  onOpenTask: (taskId: string) => void;
+  /** Phần tử thêm vào đầu và cuối thanh công cụ Gantt. */
+  toolbarStart?: ReactNode;
+  toolbarEnd?: ReactNode;
+}) {
+  const router = useRouter();
+  const { notify } = useInteraction();
+  const [scale, setScale] = useState<Scale>("month");
+  const [pending, setPending] = useState<Pending | null>(null);
+  const [drag, setDrag] = useState<Draft | null>(null);
+  const [showIssues, setShowIssues] = useState(false);
+  const [structureOpen, setStructureOpen] = useState<StructureTab | boolean>(false);
+  const [templateMode, setTemplateMode] = useState<TemplateMode | null>(null);
+  const [addMenuOpen, setAddMenuOpen] = useState(false);
+  const [adding, setAdding] = useState<string | null>(null);
+  const [draftTitle, setDraftTitle] = useState("");
+  const [justCreated, setJustCreated] = useState<string | null>(null);
+  const [activeTaskId, setActiveTaskId] = useState<string | null>(null);
+  const [hover, setHover] = useState<{ taskId: string; day: ISODate } | null>(null);
+  const [creating, startCreating] = useTransition();
+  const sketchRef = useRef<{ taskId: string; anchor: ISODate; start: ISODate; end: ISODate } | null>(null);
+  const [saving, startSaving] = useTransition();
+  const scrollerRef = useRef<HTMLDivElement>(null);
+  const dragRef = useRef<{ taskId: string; mode: "move" | "start" | "end"; x: number; start: ISODate; end: ISODate; moved: boolean } | null>(null);
+  const previewSeq = useRef(0);
+
+  const dw = DAY_WIDTH[scale];
+  const days = useMemo(() => eachDay(window.from, window.to), [window.from, window.to]);
+  const trackWidth = days.length * dw;
+  const today = timeline.asOf;
+  const x = (date: ISODate) => diffDays(window.from, date) * dw;
+
+  const visibleTasks = useMemo(() => tasks.filter((task) => task.status !== TASK_CANCELLED), [tasks]);
+  const memberById = new Map(members.map((member) => [member.userId, member]));
+
+  const rows = useMemo<Row[]>(() => {
+    const result: Row[] = [{ kind: "milestones", key: "milestones" }];
+    const planOf = (task: TaskDTO) => plans.get(task.id);
+    // W-63: việc con đi ngay dưới việc cha, không xếp theo nhóm riêng.
+    const visibleIds = new Set(visibleTasks.map((task) => task.id));
+    const childrenOf = new Map<string, TaskDTO[]>();
+    for (const item of timeline.taskSteps) {
+      const child = visibleTasks.find((task) => task.id === item.taskId);
+      if (!child || !item.parentTaskId || !visibleIds.has(item.parentTaskId)) continue;
+      childrenOf.set(item.parentTaskId, [...(childrenOf.get(item.parentTaskId) ?? []), child]);
+    }
+    const childIds = new Set([...childrenOf.values()].flat().map((task) => task.id));
+    const roots = visibleTasks.filter((task) => !childIds.has(task.id));
+    const planned = roots.filter((task) => planOf(task)?.plannedStartOn);
+    const unplanned = roots.filter((task) => !planOf(task)?.plannedStartOn);
+    const pushTask = (task: TaskDTO, plan: TaskPlanDTO, depth: number) => {
+      result.push({ kind: "task", key: task.id, task, plan, depth });
+      (childrenOf.get(task.id) ?? [])
+        .map((child) => ({ child, plan: plans.get(child.id) ?? emptyPlan(child) }))
+        .sort((a, b) => (a.plan.plannedEndOn ?? "9999").localeCompare(b.plan.plannedEndOn ?? "9999") || a.child.order - b.child.order)
+        .forEach(({ child, plan: childPlan }) => result.push({ kind: "task", key: child.id, task: child, plan: childPlan, depth: depth + 1, sub: true }));
+    };
+    const groupIds = new Set(timeline.groups.map((group) => group.id));
+    const byStart = (a: TaskDTO, b: TaskDTO) =>
+      (planOf(a)!.plannedStartOn! + a.order).localeCompare(planOf(b)!.plannedStartOn! + b.order);
+
+    const descendants = (groupId: string): string[] => {
+      const children = timeline.groups.filter((group) => group.parentId === groupId).map((group) => group.id);
+      return [groupId, ...children.flatMap(descendants)];
+    };
+
+    const addGroup = (group: TimelineGroupDTO, depth: number, stt: string) => {
+      const ids = new Set(descendants(group.id));
+      const inGroup = planned.filter((task) => ids.has(planOf(task)!.groupId ?? ""));
+      const starts = inGroup.map((task) => planOf(task)!.plannedStartOn!).sort();
+      const ends = inGroup.map((task) => planOf(task)!.plannedEndOn!).sort();
+      result.push({
+        kind: "group",
+        key: `g-${group.id}`,
+        group,
+        depth,
+        stt,
+        span: starts.length ? [starts[0], ends[ends.length - 1]] : null,
+        taskCount: inGroup.length,
+      });
+      planned
+        .filter((task) => planOf(task)!.groupId === group.id)
+        .sort(byStart)
+        .forEach((task) => pushTask(task, planOf(task)!, depth + 1));
+      // Việc đã thuộc nhóm nhưng chưa có lịch nằm ngay trong nhóm, kéo trên dòng để đặt lịch.
+      unplanned
+        .filter((task) => planOf(task)?.groupId === group.id)
+        .sort((a, b) => a.order - b.order)
+        .forEach((task) => pushTask(task, planOf(task)!, depth + 1));
+      timeline.groups
+        .filter((child) => child.parentId === group.id)
+        .sort((a, b) => a.sortOrder - b.sortOrder)
+        .forEach((child, index) => addGroup(child, depth + 1, `${stt}.${index + 1}`));
+      if (depth === 0 && adding === `add-${group.id}`) result.push({ kind: "add", key: `add-${group.id}`, groupId: group.id, depth: 1 });
+    };
+
+    timeline.groups
+      .filter((group) => !group.parentId || !groupIds.has(group.parentId))
+      .sort((a, b) => a.sortOrder - b.sortOrder)
+      .forEach((group, index) => addGroup(group, 0, String(index + 1)));
+
+    const ungrouped = planned.filter((task) => !groupIds.has(planOf(task)!.groupId ?? "")).sort(byStart);
+    if (ungrouped.length) {
+      result.push({ kind: "section", key: "s-ungrouped", label: "Chưa xếp nhóm", count: ungrouped.length });
+      ungrouped.forEach((task) => pushTask(task, planOf(task)!, 1));
+    }
+    const looseUnplanned = unplanned.filter((task) => !groupIds.has(planOf(task)?.groupId ?? ""));
+    result.push({ kind: "section", key: "s-unplanned", label: "Chưa lên kế hoạch", count: looseUnplanned.length });
+    looseUnplanned
+      .sort((a, b) => a.order - b.order)
+      .forEach((task) => pushTask(task, plans.get(task.id) ?? emptyPlan(task), 1));
+    if (adding === "add-none") result.push({ kind: "add", key: "add-none", groupId: null, depth: 1 });
+    return result;
+  }, [visibleTasks, plans, timeline.groups, timeline.taskSteps, adding]);
+
+  const stepProgress = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const item of timeline.taskSteps) {
+      const total = item.checklistTotal + item.subtaskTotal;
+      if (total) map.set(item.taskId, `${item.checklistDone + item.subtaskDone}/${total}`);
+    }
+    return map;
+  }, [timeline.taskSteps]);
+
+  const firstGroupId = timeline.groups
+    .filter((group) => !group.parentId)
+    .sort((a, b) => a.sortOrder - b.sortOrder)[0]?.id;
+
+  const rowIndexOf = useMemo(() => {
+    const map = new Map<string, number>();
+    let offset = 0;
+    rows.forEach((row) => {
+      if (row.kind === "task") map.set(row.task.id, offset);
+      offset += rowHeight(row);
+    });
+    return map;
+  }, [rows]);
+
+
+  useLayoutEffect(() => {
+    const scroller = scrollerRef.current;
+    if (!scroller) return;
+    const left = Math.max(0, x(addDays(today, -3)));
+    scroller.scrollLeft = left;
+    // Trình duyệt có thể khôi phục vị trí cuộn sau khi hydrate; đặt lại ở frame kế tiếp.
+    const frame = requestAnimationFrame(() => {
+      scroller.scrollLeft = left;
+    });
+    return () => cancelAnimationFrame(frame);
+    // Cuộn tới hôm nay khi đổi tỉ lệ.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [scale]);
+
+  function scrollToToday() {
+    scrollerRef.current?.scrollTo({ left: Math.max(0, x(addDays(today, -3))), behavior: "smooth" });
+  }
+
+  function displayed(plan: TaskPlanDTO): { start: ISODate; end: ISODate } | null {
+    if (drag?.taskId === plan.taskId) return drag;
+    if (pending?.taskId === plan.taskId) return pending;
+    if (!plan.plannedStartOn || !plan.plannedEndOn) return null;
+    return { start: plan.plannedStartOn, end: plan.plannedEndOn };
+  }
+
+  function stage(draft: Draft) {
+    const plan = plans.get(draft.taskId);
+    if (!plan) return;
+    if (plan.plannedStartOn === draft.start && plan.plannedEndOn === draft.end) {
+      setPending(null);
+      return;
+    }
+    const seq = ++previewSeq.current;
+    setPending({ ...draft, conflicts: null, error: null });
+    previewTaskPlanAction({
+      taskId: draft.taskId,
+      expectedPlanningVersion: plan.planningVersion,
+      plannedStartOn: draft.start,
+      plannedEndOn: draft.end,
+    }).then((result) => {
+      if (seq !== previewSeq.current) return;
+      setPending((current) =>
+        current && current.taskId === draft.taskId
+          ? result.ok
+            ? { ...current, conflicts: result.data.conflicts }
+            : { ...current, conflicts: [], error: result.message }
+          : current,
+      );
+    });
+  }
+
+  function confirmPending() {
+    if (!pending) return;
+    const plan = plans.get(pending.taskId);
+    if (!plan) return;
+    startSaving(async () => {
+      const result = await saveTaskPlanAction(projectId, {
+        taskId: pending.taskId,
+        expectedPlanningVersion: plan.planningVersion,
+        plannedStartOn: pending.start,
+        plannedEndOn: pending.end,
+      });
+      if (!result.ok) {
+        setPending((current) => (current ? { ...current, error: result.message } : current));
+        if (result.code === "STALE") router.refresh();
+        return;
+      }
+      onPlansChange(result.data.plan, result.data.conflicts);
+      setPending(null);
+      notify("Đã lưu lịch mới");
+    });
+  }
+
+  function dayAt(event: ReactPointerEvent<HTMLElement>): ISODate {
+    const rect = event.currentTarget.getBoundingClientRect();
+    return addDays(window.from, Math.max(0, Math.floor((event.clientX - rect.left) / dw)));
+  }
+
+  /** Kéo trên dòng việc chưa có lịch để vẽ lịch, rồi xác nhận như khi dời thanh. */
+  function onTrackPointerDown(event: ReactPointerEvent<HTMLDivElement>, plan: TaskPlanDTO, hasRange: boolean) {
+    if (hasRange || !plan.canEditPlan || event.button !== 0 || pending) return;
+    const day = dayAt(event);
+    sketchRef.current = { taskId: plan.taskId, anchor: day, start: day, end: day };
+    event.currentTarget.setPointerCapture(event.pointerId);
+    setHover(null);
+    setJustCreated(null);
+    setDrag({ taskId: plan.taskId, start: day, end: day });
+  }
+
+  function onTrackPointerMove(event: ReactPointerEvent<HTMLDivElement>, plan: TaskPlanDTO, hasRange: boolean) {
+    const sketch = sketchRef.current;
+    if (sketch) {
+      const day = dayAt(event);
+      sketch.start = day < sketch.anchor ? day : sketch.anchor;
+      sketch.end = day > sketch.anchor ? day : sketch.anchor;
+      setDrag({ taskId: sketch.taskId, start: sketch.start, end: sketch.end });
+      return;
+    }
+    if (hasRange || !plan.canEditPlan || pending) return;
+    const day = dayAt(event);
+    if (hover?.taskId !== plan.taskId || hover.day !== day) setHover({ taskId: plan.taskId, day });
+  }
+
+  function onTrackPointerUp(event: ReactPointerEvent<HTMLDivElement>) {
+    const sketch = sketchRef.current;
+    if (!sketch) return;
+    const day = dayAt(event);
+    const start = day < sketch.anchor ? day : sketch.anchor;
+    const end = day > sketch.anchor ? day : sketch.anchor;
+    sketchRef.current = null;
+    setDrag(null);
+    stage({ taskId: sketch.taskId, start, end });
+  }
+
+  function createInRow(groupId: string | null) {
+    const title = draftTitle.trim();
+    if (!title) return;
+    startCreating(async () => {
+      const form = new FormData();
+      form.set("projectId", projectId);
+      form.set("title", title);
+      form.set("status", "TODO");
+      const result = await createTask({}, form);
+      if (result.error || !result.taskId) {
+        notify({ message: result.error ?? "Chưa tạo được việc", tone: "error" });
+        return;
+      }
+      if (groupId) {
+        const placed = await saveTaskPlanAction(projectId, { taskId: result.taskId, expectedPlanningVersion: 0, plannedStartOn: null, plannedEndOn: null, groupId });
+        if (!placed.ok) notify({ message: `Đã tạo việc, chưa xếp được vào nhóm: ${placed.message}`, tone: "error" });
+      }
+      setDraftTitle("");
+      setJustCreated(result.taskId);
+      router.refresh();
+    });
+  }
+
+  function startAdding(key: string) {
+    setAddMenuOpen(false);
+    setAdding(key);
+    setDraftTitle("");
+  }
+
+  function onBarPointerDown(event: ReactPointerEvent<HTMLButtonElement>, plan: TaskPlanDTO, current: { start: ISODate; end: ISODate }) {
+    if (!plan.canEditPlan || event.button !== 0) return;
+    const rect = event.currentTarget.getBoundingClientRect();
+    const offset = event.clientX - rect.left;
+    const edge = Math.min(10, rect.width / 3);
+    const mode = offset <= edge ? "start" : offset >= rect.width - edge ? "end" : "move";
+    dragRef.current = { taskId: plan.taskId, mode, x: event.clientX, start: current.start, end: current.end, moved: false };
+    event.currentTarget.setPointerCapture(event.pointerId);
+  }
+
+  function onBarPointerMove(event: ReactPointerEvent<HTMLButtonElement>) {
+    const state = dragRef.current;
+    if (!state) return;
+    const delta = Math.round((event.clientX - state.x) / dw);
+    if (delta === 0 && !state.moved) return;
+    state.moved = true;
+    let start = state.start;
+    let end = state.end;
+    if (state.mode === "move") {
+      start = addDays(state.start, delta);
+      end = addDays(state.end, delta);
+    } else if (state.mode === "start") {
+      start = addDays(state.start, delta);
+      if (start > end) start = end;
+    } else {
+      end = addDays(state.end, delta);
+      if (end < start) end = start;
+    }
+    setDrag({ taskId: state.taskId, start, end });
+  }
+
+  function onBarPointerUp(plan: TaskPlanDTO) {
+    const state = dragRef.current;
+    dragRef.current = null;
+    if (!state) return;
+    if (!state.moved) {
+      onOpenTask(plan.taskId);
+      return;
+    }
+    const final = drag;
+    setDrag(null);
+    if (final) stage(final);
+  }
+
+  function onBarKeyDown(event: ReactKeyboardEvent<HTMLButtonElement>, plan: TaskPlanDTO, current: { start: ISODate; end: ISODate }) {
+    if (event.key === "Escape" && pending) {
+      event.preventDefault();
+      setPending(null);
+      return;
+    }
+    if (!plan.canEditPlan || (event.key !== "ArrowLeft" && event.key !== "ArrowRight")) return;
+    event.preventDefault();
+    const step = event.key === "ArrowLeft" ? -1 : 1;
+    let { start, end } = current;
+    if (event.shiftKey) {
+      end = addDays(end, step);
+      if (end < start) end = start;
+    } else if (event.altKey) {
+      start = addDays(start, step);
+      if (start > end) start = end;
+    } else {
+      start = addDays(start, step);
+      end = addDays(end, step);
+    }
+    stage({ taskId: plan.taskId, start, end });
+  }
+
+  function focusTask(taskId: string) {
+    const top = rowIndexOf.get(taskId);
+    const plan = plans.get(taskId);
+    const scroller = scrollerRef.current;
+    if (scroller && top !== undefined) {
+      scroller.scrollTo({
+        top: Math.max(0, top - ROW_H * 2),
+        left: plan?.plannedStartOn ? Math.max(0, x(plan.plannedStartOn) - dw * 3) : scroller.scrollLeft,
+        behavior: "smooth",
+      });
+    }
+    requestAnimationFrame(() => document.getElementById(`bar-${taskId}`)?.focus({ preventScroll: true }));
+  }
+
+  const pendingTask = pending ? tasks.find((task) => task.id === pending.taskId) : null;
+  // Chỉ hiện cảnh báo liên quan task đang dời: chính nó hoặc liên kết phụ thuộc chạm tới nó.
+  const pendingConflicts = pending?.conflicts?.filter((conflict) => {
+    if (conflict.taskId === pending.taskId) return true;
+    const dep = conflict.dependencyId ? timeline.dependencies.find((item) => item.id === conflict.dependencyId) : null;
+    return Boolean(dep && (dep.predecessorId === pending.taskId || dep.successorId === pending.taskId));
+  }) ?? null;
+  const leftW = "w-[168px] sm:w-[260px] lg:w-[600px]";
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col bg-white">
+      <div className="flex flex-wrap items-center gap-2 border-b border-zinc-200 px-4 py-2 sm:px-6">
+        {toolbarStart}
+        <button type="button" onClick={scrollToToday} className="rounded-[8px] px-2.5 py-1.5 text-sm font-medium text-zinc-700 hover:bg-zinc-100">
+          Hôm nay
+        </button>
+        <div className="flex rounded-[8px] bg-zinc-100 p-0.5" role="group" aria-label="Tỉ lệ thời gian">
+          {(Object.keys(SCALE_LABEL) as Scale[]).map((key) => (
+            <button
+              key={key}
+              type="button"
+              aria-pressed={scale === key}
+              onClick={() => setScale(key)}
+              className={`rounded-[7px] px-2.5 py-1 text-xs font-medium transition-colors ${
+                scale === key ? "bg-white text-zinc-950 shadow-sm" : "text-zinc-500 hover:text-zinc-800"
+              }`}
+            >
+              {SCALE_LABEL[key]}
+            </button>
+          ))}
+        </div>
+        <div className="ml-auto flex items-center gap-3">
+          {toolbarEnd}
+          {conflicts.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setShowIssues((value) => !value)}
+              aria-expanded={showIssues}
+              className="inline-flex items-center gap-1.5 rounded-[8px] bg-amber-50 px-2.5 py-1.5 text-xs font-semibold text-amber-800 hover:bg-amber-100"
+            >
+              <AlertTriangle size={14} aria-hidden="true" />
+              {conflicts.length} cảnh báo
+            </button>
+          )}
+          <div
+            className="relative"
+            onBlur={(event) => {
+              if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setAddMenuOpen(false);
+            }}
+          >
+            <button
+              type="button"
+              aria-haspopup="menu"
+              aria-expanded={addMenuOpen}
+              onClick={() => setAddMenuOpen((value) => !value)}
+              className="tf-button-primary !min-h-8 !px-3 !py-1 text-xs"
+            >
+              <Plus size={14} aria-hidden="true" />
+              Thêm
+            </button>
+            {addMenuOpen && (
+              <div role="menu" className="tf-popover-enter absolute right-0 top-full z-50 mt-1.5 w-44 rounded-[12px] border border-zinc-200 bg-white p-1 shadow-sm">
+                {[
+                  { label: "Việc", onSelect: () => startAdding(firstGroupId ? `add-${firstGroupId}` : "add-none"), show: true },
+                  { label: "Giai đoạn", onSelect: () => { setAddMenuOpen(false); setStructureOpen("groups"); }, show: timeline.canEditStructure },
+                  { label: "Mốc", onSelect: () => { setAddMenuOpen(false); setStructureOpen("milestones"); }, show: timeline.canEditStructure },
+                  { label: "Từ template", onSelect: () => { setAddMenuOpen(false); setTemplateMode("apply"); }, show: timeline.canEditStructure, divider: true },
+                  { label: "Lưu thành template", onSelect: () => { setAddMenuOpen(false); setTemplateMode("save"); }, show: true },
+                ]
+                  .filter((item) => item.show)
+                  .map((item) => (
+                    <Fragment key={item.label}>
+                      {"divider" in item && item.divider && <div role="separator" className="my-1 h-px bg-zinc-100" />}
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={item.onSelect}
+                        className="flex w-full items-center rounded-[8px] px-2.5 py-1.5 text-left text-sm text-zinc-700 transition-colors duration-150 hover:bg-zinc-50 hover:text-zinc-950"
+                      >
+                        {item.label}
+                      </button>
+                    </Fragment>
+                  ))}
+              </div>
+            )}
+          </div>
+          {(timeline.canEditStructure || timeline.canEditCalendar) && (
+            <button type="button" onClick={() => setStructureOpen(true)} className="tf-icon-button" aria-label="Cấu trúc kế hoạch" title="Cấu trúc kế hoạch">
+              <Settings2 size={16} aria-hidden="true" />
+            </button>
+          )}
+        </div>
+      </div>
+
+      {showIssues && conflicts.length > 0 && (
+        <ul className="max-h-40 space-y-1 overflow-y-auto border-b border-zinc-200 bg-amber-50/40 px-4 py-2 sm:px-6">
+          {conflicts.map((conflict, index) => (
+            <li key={index}>
+              <button
+                type="button"
+                disabled={!conflict.taskId}
+                onClick={() => conflict.taskId && focusTask(conflict.taskId)}
+                className="flex w-full items-start gap-2 rounded-[6px] px-2 py-1 text-left text-xs text-zinc-700 enabled:hover:bg-white"
+              >
+                <span className={`mt-1 h-1.5 w-1.5 shrink-0 rounded-full ${conflict.kind === "DEADLINE" || conflict.kind === "FIXED_MILESTONE" ? "bg-red-500" : "bg-amber-500"}`} aria-hidden="true" />
+                {conflict.message}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+
+      <div ref={scrollerRef} className="tf-timeline relative min-h-0 flex-1 overflow-auto overscroll-contain" data-testid="project-timeline">
+        <div className="relative" style={{ width: `calc(${trackWidth}px + var(--tl-left))` }}>
+          {/* Đầu bảng: cột bên trái và lịch theo tuần */}
+          <div className="sticky top-0 z-40 flex border-b border-zinc-200 bg-white" style={{ height: HEADER_H }}>
+            <div className={`${leftW} sticky left-0 z-10 flex shrink-0 items-end border-r border-zinc-200 bg-white pb-2 pr-2 text-[11px] font-semibold text-zinc-500`}>
+              <span className={`${COL.stt} pl-3`}>STT</span>
+              <span className="min-w-0 flex-1 pl-3">Công việc</span>
+              <span className={COL.pic}>PIC</span>
+              <span className={COL.status}>Trạng thái</span>
+              <span className={COL.date}>Bắt đầu</span>
+              <span className={COL.date}>Kết thúc</span>
+              <span className={`${COL.days} text-right`}>Ngày</span>
+            </div>
+            <div className="relative shrink-0" style={{ width: trackWidth }}>
+              {scale === "quarter" ? <MonthLabels days={days} dw={dw} /> : <WeekLabels days={days} dw={dw} />}
+              <div className="absolute inset-x-0 bottom-0 flex h-7">
+                {days.map((day) => {
+                  const working = isWorkingDay(timeline.calendar, day);
+                  const isToday = day === today;
+                  const monday = isoWeekday(day) === 1;
+                  return (
+                    <div
+                      key={day}
+                      className={`flex shrink-0 flex-col items-center justify-center text-[10px] leading-[1.15] tabular-nums ${monday ? "border-l border-zinc-200" : ""} ${
+                        isToday ? "font-bold text-brand-700" : working === false ? "text-zinc-300" : "text-zinc-500"
+                      }`}
+                      style={{ width: dw }}
+                      title={formatDayMonth(day)}
+                    >
+                      {dw >= 24 && <span>{weekdayShort(day)}</span>}
+                      {(dw >= 20 || Number(day.slice(8)) % 5 === 1) && <span>{Number(day.slice(8))}</span>}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+
+          {/* Nền: ngày nghỉ, đầu tuần, hôm nay */}
+          <div className="pointer-events-none absolute bottom-0 z-0" style={{ top: HEADER_H, left: "var(--tl-left)", width: trackWidth }}>
+            {days.map((day) =>
+              isWorkingDay(timeline.calendar, day) === false ? (
+                <div key={day} className="absolute inset-y-0 bg-zinc-50/70" style={{ left: x(day), width: dw }} />
+              ) : isoWeekday(day) === 1 && scale !== "quarter" ? (
+                <div key={day} className="absolute inset-y-0 border-l border-zinc-100" style={{ left: x(day) }} />
+              ) : null,
+            )}
+            {today >= window.from && today <= window.to && (
+              <div className="absolute inset-y-0 w-0.5 bg-brand-400/70" style={{ left: x(today) + dw / 2 - 1 }} />
+            )}
+          </div>
+
+          {/* Phụ thuộc: chỉ vẽ cho việc đang chọn */}
+          <svg className="pointer-events-none absolute z-10 overflow-visible" style={{ top: HEADER_H, left: "var(--tl-left)", width: trackWidth, height: rows.reduce((sum, row) => sum + rowHeight(row), 0) }} aria-hidden="true">
+            <defs>
+              <marker id="tl-arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M0,0 L8,4 L0,8 z" className="fill-zinc-500" />
+              </marker>
+            </defs>
+            {activeTaskId &&
+              timeline.dependencies
+                .filter((dep) => dep.predecessorId === activeTaskId || dep.successorId === activeTaskId)
+                .map((dep) => {
+                  const a = plans.get(dep.predecessorId);
+                  const b = plans.get(dep.successorId);
+                  const aRange = a && displayed(a);
+                  const bRange = b && displayed(b);
+                  const ay = rowIndexOf.get(dep.predecessorId);
+                  const by = rowIndexOf.get(dep.successorId);
+                  if (!aRange || !bRange || ay === undefined || by === undefined) return null;
+                  const fromEnd = dep.type === "FS" || dep.type === "FF";
+                  const toEnd = dep.type === "FF" || dep.type === "SF";
+                  const x1 = fromEnd ? x(aRange.end) + dw : x(aRange.start);
+                  const x2 = toEnd ? x(bRange.end) + dw : x(bRange.start);
+                  const y1 = ay + ROW_H / 2;
+                  const y2 = by + ROW_H / 2;
+                  const bend = fromEnd ? x1 + 8 : x1 - 8;
+                  return (
+                    <path
+                      key={dep.id}
+                      d={`M${x1},${y1} H${bend} V${y2} H${toEnd ? x2 + 6 : x2 - 2}`}
+                      fill="none"
+                      className="stroke-zinc-500"
+                      strokeWidth={1.2}
+                      strokeDasharray={dep.type === "FS" ? undefined : "4 3"}
+                      markerEnd="url(#tl-arrow)"
+                    />
+                  );
+                })}
+          </svg>
+
+          {rows.map((row) => {
+            if (row.kind === "add") {
+              return (
+                <div key={row.key} className="relative flex border-b border-zinc-100" style={{ height: ADD_H }}>
+                  <div className={`${leftW} sticky left-0 z-30 flex shrink-0 items-center border-r border-zinc-200 bg-white pr-2`}>
+                    <span className={COL.stt} />
+                    <form
+                      className="flex min-w-0 flex-1 items-center gap-1.5"
+                      style={{ paddingLeft: indent(row.depth) }}
+                      onSubmit={(event) => {
+                        event.preventDefault();
+                        createInRow(row.groupId);
+                      }}
+                    >
+                      {creating ? (
+                        <span className="tf-spinner h-3.5 w-3.5 shrink-0 text-zinc-400" aria-hidden="true" />
+                      ) : (
+                        <Plus size={14} className="shrink-0 text-zinc-400" aria-hidden="true" />
+                      )}
+                      <input
+                        autoFocus
+                        value={draftTitle}
+                        disabled={creating}
+                        onChange={(event) => setDraftTitle(event.target.value)}
+                        onKeyDown={(event) => {
+                          if (event.key === "Escape") setAdding(null);
+                        }}
+                        onBlur={() => {
+                          if (!draftTitle.trim() && !creating) setAdding(null);
+                        }}
+                        placeholder="Tên việc"
+                        aria-label="Tên việc mới"
+                        aria-busy={creating}
+                        className="min-w-0 flex-1 bg-transparent text-sm text-zinc-800 outline-none placeholder:text-zinc-400 disabled:text-zinc-400"
+                      />
+                    </form>
+                  </div>
+                  <div className="shrink-0" style={{ width: trackWidth }} />
+                </div>
+              );
+            }
+            if (row.kind === "milestones") {
+              return (
+                <div key={row.key} className="relative flex border-b border-zinc-100" style={{ height: ROW_H }}>
+                  <div className={`${leftW} sticky left-0 z-30 flex shrink-0 items-center border-r border-zinc-200 bg-white pr-2 text-xs font-semibold text-zinc-500`}>
+                    <span className={COL.stt} />
+                    <span className="pl-3">Mốc</span>
+                  </div>
+                  <div className="relative shrink-0" style={{ width: trackWidth }}>
+                    {timeline.milestones
+                      .filter((milestone) => milestone.onDate >= window.from && milestone.onDate <= window.to)
+                      .map((milestone) => (
+                        <div
+                          key={milestone.id}
+                          className={`absolute inset-y-2.5 z-10 flex items-center gap-1 whitespace-nowrap border-l-2 pl-1.5 text-[11px] font-medium text-zinc-700 ${
+                            milestone.isEventDay ? "border-brand-500" : "border-zinc-400"
+                          }`}
+                          style={{ left: x(milestone.onDate) + dw / 2 - 1 }}
+                          title={`${milestone.title} · ${formatDayMonth(milestone.onDate)}${milestone.isFixed ? " · cố định" : ""}`}
+                        >
+                          {milestone.title}
+                          {milestone.isEventDay && (
+                            <>
+                              <span aria-hidden="true" className="text-zinc-400">·</span>
+                              <EventCountdown asOf={today} date={milestone.onDate} />
+                            </>
+                          )}
+                        </div>
+                      ))}
+                  </div>
+                </div>
+              );
+            }
+            if (row.kind === "group") {
+              const top = row.depth === 0;
+              return (
+                <div key={row.key} className={`group/head relative flex border-b border-zinc-100 ${top ? "bg-zinc-50/60" : "bg-white"}`} style={{ height: top ? ROW_H : SUB_H }}>
+                  <div
+                    className={`${leftW} sticky left-0 z-30 flex shrink-0 items-center border-r border-zinc-200 pr-2 ${
+                      top ? "bg-zinc-50 text-sm font-semibold text-zinc-800" : "bg-white text-xs font-medium text-zinc-600"
+                    }`}
+                  >
+                    <span className={`${COL.stt} pl-3 text-xs tabular-nums`}>{row.stt}</span>
+                    <span className="flex min-w-0 flex-1 items-center gap-1" style={{ paddingLeft: indent(row.depth) }}>
+                      <span className="truncate">{row.group.name}</span>
+                      {top && <AddHere label={row.group.name} onClick={() => startAdding(`add-${row.group.id}`)} />}
+                    </span>
+                    <span className={COL.pic} />
+                    <span className={COL.status} />
+                    <span className={`${COL.date} text-xs font-normal text-zinc-500`}>{row.span ? formatDayMonth(row.span[0]) : ""}</span>
+                    <span className={`${COL.date} text-xs font-normal text-zinc-500`}>{row.span ? formatDayMonth(row.span[1]) : ""}</span>
+                    <span className={`${COL.days} text-right text-xs font-normal text-zinc-500`}>{row.span ? diffDays(row.span[0], row.span[1]) + 1 : ""}</span>
+                  </div>
+                  <div className="shrink-0" style={{ width: trackWidth }} />
+                </div>
+              );
+            }
+            if (row.kind === "section") {
+              return (
+                <div key={row.key} className="group/head relative flex border-b border-zinc-100 bg-white" style={{ height: ROW_H }}>
+                  <div className={`${leftW} sticky left-0 z-30 flex shrink-0 items-center border-r border-zinc-200 bg-white pr-2 text-sm font-semibold text-zinc-600`}>
+                    <span className={COL.stt} />
+                    <span className="flex min-w-0 flex-1 items-center gap-2" style={{ paddingLeft: indent(0) }}>
+                      <span className="truncate">{row.label}</span>
+                      <span className="text-xs font-normal text-zinc-400">{row.count}</span>
+                      {row.key === "s-unplanned" && <AddHere label={row.label} onClick={() => startAdding("add-none")} />}
+                    </span>
+                  </div>
+                  <div className="shrink-0" style={{ width: trackWidth }} />
+                </div>
+              );
+            }
+            const { task, plan } = row;
+            const range = displayed(plan);
+            const progress = stepProgress.get(task.id);
+            const assignee = task.assigneeId ? memberById.get(task.assigneeId) : undefined;
+            const due = task.dueDate ? isoToDateVN(task.dueDate) : null;
+            const isPending = pending?.taskId === task.id || drag?.taskId === task.id;
+            const done = isClosedTaskStatus(task.status);
+            const pastDue = Boolean(range && due && range.end > due);
+            const late = !done && Boolean(range && (pastDue || range.end < today));
+            const lateTitle = pastDue && due ? `Vượt hạn cam kết ${formatDayMonth(due)}` : "Đã qua ngày kết thúc";
+            const status = STATUSES.find((item) => item.key === task.status);
+            return (
+              <div
+                key={row.key}
+                className={`group/row relative flex border-b border-zinc-100 ${justCreated === task.id ? "bg-brand-50/70" : "hover:bg-zinc-50/50"}`}
+                style={{ height: ROW_H }}
+                onPointerEnter={() => setActiveTaskId(task.id)}
+                onPointerLeave={() => setActiveTaskId((current) => (current === task.id && !dragRef.current ? null : current))}
+              >
+                <div className={`${leftW} sticky left-0 z-30 flex shrink-0 items-center border-r border-zinc-200 pr-2 text-xs ${justCreated === task.id ? "bg-brand-50" : "bg-white group-hover/row:bg-zinc-50"}`}>
+                  <span className={COL.stt} />
+                  <span className="min-w-0 flex-1" style={{ paddingLeft: indent(row.depth) }}>
+                    <span className="flex min-w-0 items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => onOpenTask(task.id)}
+                        className={`min-w-0 truncate text-left hover:underline ${row.sub ? "text-[13px]" : "text-sm"} ${done ? "text-zinc-400 line-through" : row.sub ? "text-zinc-600" : "text-zinc-800"}`}
+                      >
+                        {task.title}
+                      </button>
+                      {progress && (
+                        <span className="shrink-0 text-[11px] tabular-nums text-zinc-400" title="Bước đã xong">
+                          {progress}
+                        </span>
+                      )}
+                    </span>
+                  </span>
+                  <span className="flex w-6 shrink-0 items-center gap-1.5 sm:w-[96px]" title={assignee?.user.name}>
+                    {assignee && (
+                      <>
+                        <Avatar id={assignee.userId} name={assignee.user.name} avatarUrl={assignee.user.avatarUrl} className="h-5 w-5 shrink-0 text-[9px]" />
+                        <span className="hidden truncate text-zinc-700 sm:block">{shortName(assignee.user.name)}</span>
+                      </>
+                    )}
+                  </span>
+                  <span className={`${COL.status} ${STATUS_TEXT[task.status] ?? "text-zinc-500"}`}>{status?.label ?? ""}</span>
+                  <span className={`${COL.date} tabular-nums text-zinc-600`}>{range ? formatDayMonth(range.start) : ""}</span>
+                  <span className={`${COL.date} tabular-nums text-zinc-600`}>
+                    {range && (
+                      <span className={late ? "-mx-1 rounded-[5px] bg-red-50 px-1 py-0.5 font-semibold text-red-700" : undefined} title={late ? lateTitle : undefined}>
+                        {formatDayMonth(range.end)}
+                      </span>
+                    )}
+                  </span>
+                  <span className={`${COL.days} text-right tabular-nums text-zinc-500`}>{range ? diffDays(range.start, range.end) + 1 : ""}</span>
+                </div>
+                <div
+                  className={`relative shrink-0 ${!range && plan.canEditPlan ? "cursor-cell" : ""}`}
+                  style={{ width: trackWidth }}
+                  onPointerDown={(event) => onTrackPointerDown(event, plan, Boolean(range))}
+                  onPointerMove={(event) => onTrackPointerMove(event, plan, Boolean(range))}
+                  onPointerUp={onTrackPointerUp}
+                  onPointerLeave={() => {
+                    if (!sketchRef.current && hover?.taskId === task.id) setHover(null);
+                  }}
+                >
+                  {!range && hover?.taskId === task.id && (
+                    <span
+                      className="pointer-events-none absolute top-2 bottom-2 z-10 rounded-[5px] border border-dashed border-brand-500 bg-brand-50/70"
+                      style={{ left: x(hover.day) + 1, width: dw - 2 }}
+                      aria-hidden="true"
+                    />
+                  )}
+                  {range ? (
+                    <button
+                      id={`bar-${task.id}`}
+                      type="button"
+                      onPointerDown={(event) => onBarPointerDown(event, plan, range)}
+                      onPointerMove={onBarPointerMove}
+                      onPointerUp={() => onBarPointerUp(plan)}
+                      onPointerCancel={() => {
+                        dragRef.current = null;
+                        setDrag(null);
+                      }}
+                      onFocus={() => setActiveTaskId(task.id)}
+                      onBlur={() => setActiveTaskId((current) => (current === task.id ? null : current))}
+                      onKeyDown={(event) => onBarKeyDown(event, plan, range)}
+                      onClick={(event) => {
+                        if (event.detail === 0) onOpenTask(task.id);
+                      }}
+                      title={`${task.title} · ${formatRange(range.start, range.end)}`}
+                      aria-label={`${task.title}, ${formatRange(range.start, range.end)}${due ? `, hạn ${formatDayMonth(due)}` : ""}`}
+                      aria-keyshortcuts={plan.canEditPlan ? "ArrowLeft ArrowRight Shift+ArrowLeft Shift+ArrowRight Alt+ArrowLeft Alt+ArrowRight" : undefined}
+                      className={`absolute top-2.5 bottom-2.5 z-20 touch-none rounded-[5px] outline-none transition-[box-shadow] duration-150 focus-visible:ring-2 focus-visible:ring-brand-700 focus-visible:ring-offset-1 ${
+                        done ? "bg-zinc-300" : "bg-brand-400"
+                      } ${plan.canEditPlan ? "cursor-grab active:cursor-grabbing" : "cursor-pointer"} ${isPending ? "opacity-80 ring-2 ring-brand-700" : ""}`}
+                      style={{ left: x(range.start) + 1, width: Math.max(dw - 2, (diffDays(range.start, range.end) + 1) * dw - 2) }}
+                    >
+                      {plan.canEditPlan && <span className="absolute inset-y-0 left-0 w-1.5 cursor-ew-resize" aria-hidden="true" />}
+                      {plan.canEditPlan && <span className="absolute inset-y-0 right-0 w-1.5 cursor-ew-resize" aria-hidden="true" />}
+                    </button>
+                  ) : null}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      {pending && pendingTask && (
+        <div className="border-t border-zinc-200 bg-white px-4 py-3 shadow-[0_-4px_12px_rgba(0,0,0,0.04)] sm:px-6" role="region" aria-label="Xác nhận đổi lịch">
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+            <p className="min-w-0 flex-1 text-sm text-zinc-800">
+              <span className="font-semibold">{pendingTask.title}</span>
+              <span className="text-zinc-500"> → </span>
+              {formatRange(pending.start, pending.end)}
+            </p>
+            <div className="flex shrink-0 gap-2">
+              <button type="button" onClick={() => setPending(null)} className="tf-button-secondary !min-h-9 !px-3 !py-1.5 text-sm">
+                Huỷ
+              </button>
+              <button
+                type="button"
+                disabled={saving || pending.conflicts === null}
+                onClick={confirmPending}
+                className="tf-button-primary !min-h-9 !px-3 !py-1.5 text-sm"
+              >
+                Lưu lịch mới
+              </button>
+            </div>
+          </div>
+          {pending.error && <p className="mt-1.5 text-xs font-medium text-red-600" role="alert">{pending.error}</p>}
+          {pendingConflicts && pendingConflicts.length > 0 && (
+            <ul className="mt-2 space-y-1">
+              {pendingConflicts.slice(0, 4).map((conflict, index) => (
+                <li key={index} className="flex items-start gap-1.5 text-xs text-amber-800">
+                  <AlertTriangle size={13} className="mt-0.5 shrink-0" aria-hidden="true" />
+                  {conflict.message}
+                </li>
+              ))}
+              {pendingConflicts.length > 4 && <li className="text-xs text-zinc-500">và {pendingConflicts.length - 4} cảnh báo khác</li>}
+            </ul>
+          )}
+        </div>
+      )}
+
+      {templateMode && (
+        <TemplateDialog
+          projectId={projectId}
+          timeline={timeline}
+          mode={templateMode}
+          onClose={() => setTemplateMode(null)}
+          onApplied={(ids) => setJustCreated(ids[0] ?? null)}
+        />
+      )}
+
+      {structureOpen && (
+        <TimelineStructureEditor
+          projectId={projectId}
+          tasks={visibleTasks}
+          timeline={timeline}
+          initialTab={typeof structureOpen === "string" ? structureOpen : undefined}
+          onClose={() => setStructureOpen(false)}
+        />
+      )}
+    </div>
+  );
+}
+
+function AddHere({ label, onClick }: { label: string; onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-label={`Thêm việc vào ${label}`}
+      title="Thêm việc"
+      className="ml-auto shrink-0 rounded-[6px] p-1 text-zinc-400 opacity-0 transition-opacity duration-150 hover:bg-white hover:text-zinc-800 focus-visible:opacity-100 group-hover/head:opacity-100 motion-reduce:transition-none"
+    >
+      <Plus size={14} aria-hidden="true" />
+    </button>
+  );
+}
+
+function rowHeight(row: Row): number {
+  if (row.kind === "add") return ADD_H;
+  if (row.kind === "group" && row.depth > 0) return SUB_H;
+  return ROW_H;
+}
+
+function emptyPlan(task: TaskDTO): TaskPlanDTO {
+  return {
+    taskId: task.id,
+    plannedStartOn: null,
+    plannedEndOn: null,
+    dueDate: task.dueDate,
+    planningVersion: 0,
+    groupId: null,
+    canEditPlan: false,
+  };
+}
+
+function WeekLabels({ days, dw }: { days: ISODate[]; dw: number }) {
+  const weeks: { key: string; start: number; count: number }[] = [];
+  days.forEach((day, index) => {
+    const last = weeks[weeks.length - 1];
+    if (last && isoWeekday(day) !== 1) last.count++;
+    else weeks.push({ key: day, start: index, count: 1 });
+  });
+  return (
+    <div className="absolute inset-x-0 top-0 h-5">
+      {weeks.map((week) => (
+        <div
+          key={week.key}
+          className="absolute top-0 flex h-5 items-center border-l border-zinc-200 pl-1.5 text-[11px] font-semibold tabular-nums text-zinc-600"
+          style={{ left: week.start * dw, width: week.count * dw }}
+        >
+          <span className="truncate">{formatDayMonth(week.key)}/{week.key.slice(0, 4)}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function MonthLabels({ days, dw }: { days: ISODate[]; dw: number }) {
+  const months: { key: string; start: number; count: number }[] = [];
+  days.forEach((day, index) => {
+    const key = day.slice(0, 7);
+    const last = months[months.length - 1];
+    if (last?.key === key) last.count++;
+    else months.push({ key, start: index, count: 1 });
+  });
+  return (
+    <div className="absolute inset-x-0 top-0 h-5">
+      {months.map((month) => (
+        <Fragment key={month.key}>
+          <div
+            className="absolute top-0 flex h-5 items-center border-l border-zinc-200 pl-1.5 text-[11px] font-semibold text-zinc-600"
+            style={{ left: month.start * dw, width: month.count * dw }}
+          >
+            <span className="sticky left-[calc(var(--tl-left)+6px)] truncate">
+              Tháng {Number(month.key.slice(5))}/{month.key.slice(0, 4)}
+            </span>
+          </div>
+        </Fragment>
+      ))}
+    </div>
+  );
+}

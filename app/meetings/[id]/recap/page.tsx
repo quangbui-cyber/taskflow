@@ -5,8 +5,16 @@ import MeetingRecapPanel from "@/components/MeetingRecapPanel";
 import MeetingProjectLink from "@/components/MeetingProjectLink";
 import RecapActionItems, { type RecapActionItemView } from "@/components/RecapActionItems";
 import Sidebar from "@/components/Sidebar";
+import MeetingDraftTouchpoint from "@/components/crm/MeetingDraftTouchpoint";
 import { requireUser } from "@/lib/auth";
 import { meetingRecapsEnabled, meetingsEnabled } from "@/lib/features";
+import { crmAllowed } from "@/lib/crm/access";
+import { loadCrmOwnerTargets } from "@/lib/crm/ownerTargets";
+import { loadClientResource, loadCrmActor } from "@/lib/crm/actor";
+import { loadTouchpointDialogOptions } from "@/lib/crm/dialogOptions";
+import { loadMeetingDraftForViewer } from "@/lib/crm/meetingDrafts";
+import { crmCan } from "@/lib/crm/policy";
+import { ownerOrNull, ownerHref } from "@/lib/workOwner";
 import {
   canManageMeetingRecap,
   meetingRecorderId,
@@ -43,6 +51,8 @@ export default async function MeetingRecapPage({
     include: {
       room: { select: { name: true } },
       project: { select: { id: true, name: true } },
+      opportunity: { select: { id: true, name: true } },
+      client: { select: { id: true, name: true } },
       organizer: { select: { id: true, name: true, avatarUrl: true } },
       attendees: {
         select: { userId: true, user: { select: { id: true, name: true, avatarUrl: true } } },
@@ -55,7 +65,7 @@ export default async function MeetingRecapPage({
             orderBy: recapActionOrder,
             include: {
               owner: { select: { id: true, name: true, avatarUrl: true } },
-              task: { select: { id: true, status: true, projectId: true, project: { select: { name: true } } } },
+              task: { select: { id: true, status: true, projectId: true, opportunityId: true, clientId: true, project: { select: { name: true } }, opportunity: { select: { name: true } }, client: { select: { name: true } } } },
             },
           },
         },
@@ -81,8 +91,27 @@ export default async function MeetingRecapPage({
 
   const now = new Date();
   const canManage = canManageMeetingRecap(meeting, user);
+  const owner = ownerOrNull(meeting);
+  const ownerName = meeting.project?.name ?? meeting.opportunity?.name ?? meeting.client?.name;
+  const ownerLabel = owner?.kind === "CLIENT" ? "Khách hàng" : owner?.kind === "OPPORTUNITY" ? "Cơ hội" : "Dự án";
+  const crmOn = await crmAllowed(user);
   const recap = meeting.recap;
   const readable = canReadMeetingRecap(meeting, recap, user);
+  const canSeeDraft = Boolean(recap?.sentAt) && (canManage || readable) && (owner?.kind === "CLIENT" || owner?.kind === "OPPORTUNITY");
+  const crmActor = crmOn && (canManage || canSeeDraft) ? await loadCrmActor(user) : null;
+  const crmTargets = canManage && crmActor ? await loadCrmOwnerTargets(prisma, crmActor) : { opportunities: [], clients: [] };
+  const canCreateOwnerTask = !owner || (owner.kind === "PROJECT" ? user.role === "ADMIN" || sidebarProjects.some((project) => project.id === owner.id) : owner.kind === "CLIENT" ? crmTargets.clients.some((client) => client.id === owner.id) : crmTargets.opportunities.some((opportunity) => opportunity.id === owner.id));
+  const draft = canSeeDraft && crmActor ? await loadMeetingDraftForViewer(prisma, {
+    meetingId: meeting.id, meetingTitle: meeting.title, canSee: canSeeDraft, actor: crmActor,
+  }) : null;
+  const draftOptions = draft?.canConfirm && crmActor
+    ? await loadTouchpointDialogOptions(prisma, crmActor, { clientId: draft.clientId })
+    : null;
+  // The existing dismiss action always checks Client rights, independent of Opportunity assignment.
+  const draftClient = draft?.opportunityId ? await loadClientResource(prisma, draft.clientId) : null;
+  const canDismissDraft = draft?.opportunityId
+    ? Boolean(crmActor && draftClient && crmCan(crmActor, "LOG_TOUCHPOINT", draftClient))
+    : draft?.canConfirm ?? false;
   const startBlock = recapStartBlockReason(meeting, user, now);
 
   const recorderId = meetingRecorderId(meeting);
@@ -116,7 +145,7 @@ export default async function MeetingRecapPage({
       ]
     : [];
   const showContent = Boolean(readable && visibleContent?.trim());
-  const linkableProjects = canManage && !meeting.projectId
+  const linkableProjects = canManage && !owner
     ? user.role === "ADMIN"
       ? await prisma.project.findMany({ select: { id: true, name: true, status: true }, orderBy: { name: "asc" } })
       : sidebarProjects.map(({ id, name, status }) => ({ id, name, status }))
@@ -157,16 +186,15 @@ export default async function MeetingRecapPage({
                   {recorderName ? ` · ${recorderName} ghi biên bản` : ""}
                 </dd>
               </div>
-              {meeting.project && (
+              {owner && ownerName && (
                 <div className="flex items-center gap-2">
                   <FolderKanban size={15} className="shrink-0 text-zinc-400" aria-hidden="true" />
-                  <dt className="sr-only">Dự án</dt>
+                  <dt className="sr-only">{ownerLabel}</dt>
                   <dd>
-                    Dự án{" "}
-                    <Link href={`/projects/${meeting.project.id}`} className="font-medium text-brand-700 hover:underline">
-                      {meeting.project.name}
+                    {ownerLabel}{" "}
+                    <Link href={ownerHref(owner)} className="font-semibold text-brand-700 hover:underline">
+                      {ownerName}
                     </Link>{" "}
-                    · biên bản được lưu vào tài liệu dự án khi gửi
                   </dd>
                 </div>
               )}
@@ -178,8 +206,10 @@ export default async function MeetingRecapPage({
             </dl>
           </header>
 
-          {canManage && !meeting.projectId && (
-            <MeetingProjectLink meetingId={meeting.id} projects={linkableProjects} />
+          {draft && <MeetingDraftTouchpoint key={draft.draftId} view={draft} options={draftOptions} canDismiss={canDismissDraft} />}
+
+          {canManage && !owner && (
+            <MeetingProjectLink meetingId={meeting.id} projects={linkableProjects} crmTargets={crmTargets} crmOn={crmOn} />
           )}
 
           <MeetingRecapPanel
@@ -212,6 +242,8 @@ export default async function MeetingRecapPage({
                   people={people}
                   projects={taskProjects}
                   defaultProjectId={meeting.project?.id ?? null}
+                  defaultOwner={owner ?? undefined}
+                  canCreateTasks={canCreateOwnerTask}
                   viewerId={user.id}
                   canManage={canManage}
                   editable={canManage && recap?.status === "READY"}

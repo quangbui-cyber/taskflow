@@ -27,9 +27,9 @@ const nextConfig: NextConfig = {
   // Keep the non-synced directory only for local macOS development/builds.
   distDir: process.env.TASKFLOW_DIST_DIR || (process.env.VERCEL === "1" ? ".next" : ".next.nosync"),
   serverExternalPackages: ["pdf-parse", "nodemailer", "exceljs", "@resvg/resvg-js"],
-  // Cron gửi thư sinh nhật đọc phông và logo từ đĩa; phải kèm vào bản build của route.
   outputFileTracingIncludes: {
     "/api/projects/*/costflow/customer-acceptance/pdf": ["./node_modules/next/dist/compiled/@vercel/og/Geist-Regular.ttf"],
+    // Cron gửi thư sinh nhật đọc phông và logo từ đĩa; phải kèm vào bản build của route.
     "/api/cron/birthday-email": [
       "./assets/fonts/DancingScript.ttf",
       "./public/brand/creative-station-logo-email.png",

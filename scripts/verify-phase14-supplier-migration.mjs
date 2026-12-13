@@ -16,7 +16,7 @@ if (!mode) throw new Error("Use --before or --after.");
 if (process.env.DATABASE_URL !== PINNED_URL) throw new Error(`Refusing Phase 14 migration verification outside ${PINNED_URL}`);
 
 const supplierTables = [
-  "Supplier",
+  "SupplierMaster",
   "SupplierVersion",
   "SupplierBankAccount",
   "SupplierBankAccountVersion",

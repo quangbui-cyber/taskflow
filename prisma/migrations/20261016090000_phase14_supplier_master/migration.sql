@@ -1,4 +1,4 @@
-CREATE TABLE "Supplier" (
+CREATE TABLE "SupplierMaster" (
   "id" TEXT NOT NULL,
   "status" TEXT NOT NULL DEFAULT 'ACTIVE',
   "currentVersion" INTEGER NOT NULL DEFAULT 1,
@@ -7,8 +7,8 @@ CREATE TABLE "Supplier" (
   "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   "updatedAt" TIMESTAMP(3) NOT NULL,
   "archivedAt" TIMESTAMP(3),
-  CONSTRAINT "Supplier_pkey" PRIMARY KEY ("id"),
-  CONSTRAINT "Supplier_current_version_check" CHECK ("currentVersion" >= 1)
+  CONSTRAINT "SupplierMaster_pkey" PRIMARY KEY ("id"),
+  CONSTRAINT "SupplierMaster_current_version_check" CHECK ("currentVersion" >= 1)
 );
 
 CREATE TABLE "SupplierVersion" (
@@ -106,8 +106,8 @@ CREATE TABLE "LegacySupplierAlias" (
   CONSTRAINT "LegacySupplierAlias_pkey" PRIMARY KEY ("id")
 );
 
-CREATE UNIQUE INDEX "Supplier_taxCodeKey_key" ON "Supplier"("taxCodeKey");
-CREATE INDEX "Supplier_status_dedupeKey_idx" ON "Supplier"("status", "dedupeKey");
+CREATE UNIQUE INDEX "SupplierMaster_taxCodeKey_key" ON "SupplierMaster"("taxCodeKey");
+CREATE INDEX "SupplierMaster_status_dedupeKey_idx" ON "SupplierMaster"("status", "dedupeKey");
 CREATE UNIQUE INDEX "SupplierVersion_supplierId_version_key" ON "SupplierVersion"("supplierId", "version");
 CREATE UNIQUE INDEX "SupplierVersion_id_supplierId_key" ON "SupplierVersion"("id", "supplierId");
 CREATE INDEX "SupplierVersion_normalizedName_idx" ON "SupplierVersion"("normalizedName");
@@ -130,21 +130,21 @@ CREATE UNIQUE INDEX "LegacySupplierAlias_projectId_legacyRecipientKey_key" ON "L
 CREATE INDEX "LegacySupplierAlias_supplierId_projectId_idx" ON "LegacySupplierAlias"("supplierId", "projectId");
 CREATE INDEX "LegacySupplierAlias_bankAccountId_idx" ON "LegacySupplierAlias"("bankAccountId");
 
-ALTER TABLE "SupplierVersion" ADD CONSTRAINT "SupplierVersion_supplierId_fkey" FOREIGN KEY ("supplierId") REFERENCES "Supplier"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE "SupplierVersion" ADD CONSTRAINT "SupplierVersion_supplierId_fkey" FOREIGN KEY ("supplierId") REFERENCES "SupplierMaster"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 ALTER TABLE "SupplierVersion" ADD CONSTRAINT "SupplierVersion_createdById_fkey" FOREIGN KEY ("createdById") REFERENCES "User"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
-ALTER TABLE "SupplierBankAccount" ADD CONSTRAINT "SupplierBankAccount_supplierId_fkey" FOREIGN KEY ("supplierId") REFERENCES "Supplier"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE "SupplierBankAccount" ADD CONSTRAINT "SupplierBankAccount_supplierId_fkey" FOREIGN KEY ("supplierId") REFERENCES "SupplierMaster"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 ALTER TABLE "SupplierBankAccountVersion" ADD CONSTRAINT "SupplierBankAccountVersion_bankAccountId_supplierId_fkey" FOREIGN KEY ("bankAccountId", "supplierId") REFERENCES "SupplierBankAccount"("id", "supplierId") ON DELETE RESTRICT ON UPDATE CASCADE;
 ALTER TABLE "SupplierBankAccountVersion" ADD CONSTRAINT "SupplierBankAccountVersion_createdById_fkey" FOREIGN KEY ("createdById") REFERENCES "User"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
-ALTER TABLE "SupplierEvidence" ADD CONSTRAINT "SupplierEvidence_supplierId_fkey" FOREIGN KEY ("supplierId") REFERENCES "Supplier"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE "SupplierEvidence" ADD CONSTRAINT "SupplierEvidence_supplierId_fkey" FOREIGN KEY ("supplierId") REFERENCES "SupplierMaster"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 ALTER TABLE "SupplierEvidence" ADD CONSTRAINT "SupplierEvidence_createdById_fkey" FOREIGN KEY ("createdById") REFERENCES "User"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
-ALTER TABLE "SupplierVerification" ADD CONSTRAINT "SupplierVerification_supplierId_fkey" FOREIGN KEY ("supplierId") REFERENCES "Supplier"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE "SupplierVerification" ADD CONSTRAINT "SupplierVerification_supplierId_fkey" FOREIGN KEY ("supplierId") REFERENCES "SupplierMaster"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 ALTER TABLE "SupplierVerification" ADD CONSTRAINT "SupplierVerification_supplierVersionId_supplierId_fkey" FOREIGN KEY ("supplierVersionId", "supplierId") REFERENCES "SupplierVersion"("id", "supplierId") ON DELETE RESTRICT ON UPDATE CASCADE;
 ALTER TABLE "SupplierVerification" ADD CONSTRAINT "SupplierVerification_bankAccountId_supplierId_fkey" FOREIGN KEY ("bankAccountId", "supplierId") REFERENCES "SupplierBankAccount"("id", "supplierId") ON DELETE RESTRICT ON UPDATE CASCADE;
 ALTER TABLE "SupplierVerification" ADD CONSTRAINT "SupplierVerification_bankAccountVersionId_bankAccountId_supplierId_fkey" FOREIGN KEY ("bankAccountVersionId", "bankAccountId", "supplierId") REFERENCES "SupplierBankAccountVersion"("id", "bankAccountId", "supplierId") ON DELETE RESTRICT ON UPDATE CASCADE;
 ALTER TABLE "SupplierVerification" ADD CONSTRAINT "SupplierVerification_evidenceId_fkey" FOREIGN KEY ("evidenceId") REFERENCES "SupplierEvidence"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 ALTER TABLE "SupplierVerification" ADD CONSTRAINT "SupplierVerification_actorId_fkey" FOREIGN KEY ("actorId") REFERENCES "User"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 ALTER TABLE "LegacySupplierAlias" ADD CONSTRAINT "LegacySupplierAlias_projectId_fkey" FOREIGN KEY ("projectId") REFERENCES "Project"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
-ALTER TABLE "LegacySupplierAlias" ADD CONSTRAINT "LegacySupplierAlias_supplierId_fkey" FOREIGN KEY ("supplierId") REFERENCES "Supplier"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE "LegacySupplierAlias" ADD CONSTRAINT "LegacySupplierAlias_supplierId_fkey" FOREIGN KEY ("supplierId") REFERENCES "SupplierMaster"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 ALTER TABLE "LegacySupplierAlias" ADD CONSTRAINT "LegacySupplierAlias_supplierVersionId_supplierId_fkey" FOREIGN KEY ("supplierVersionId", "supplierId") REFERENCES "SupplierVersion"("id", "supplierId") ON DELETE RESTRICT ON UPDATE CASCADE;
 ALTER TABLE "LegacySupplierAlias" ADD CONSTRAINT "LegacySupplierAlias_bankAccountId_supplierId_fkey" FOREIGN KEY ("bankAccountId", "supplierId") REFERENCES "SupplierBankAccount"("id", "supplierId") ON DELETE RESTRICT ON UPDATE CASCADE;
 ALTER TABLE "LegacySupplierAlias" ADD CONSTRAINT "LegacySupplierAlias_bankAccountVersionId_bankAccountId_supplierId_fkey" FOREIGN KEY ("bankAccountVersionId", "bankAccountId", "supplierId") REFERENCES "SupplierBankAccountVersion"("id", "bankAccountId", "supplierId") ON DELETE RESTRICT ON UPDATE CASCADE;

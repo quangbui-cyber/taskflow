@@ -14,6 +14,7 @@ import {
   Gamepad2,
   Grid2x2X,
   Grid3x3,
+  Handshake,
   Heart,
   Plane,
   Plus,
@@ -23,10 +24,13 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { prisma } from "@/lib/prisma";
+import { myOpenTasksWhere, assignedByMeOpenWhere, taskOwnerSelect, toTaskOwnerDisplay } from "@/lib/taskQueries";
 import { buildLeaderboard, monthKeyOf, monthRange } from "@/lib/gameLeaderboard";
 import { canCreateProjects, requireUser } from "@/lib/auth";
 import { daysUntil, isOverdue } from "@/lib/dates";
 import { creativeEnabled, meetingsEnabled } from "@/lib/features";
+import { crmAllowed } from "@/lib/crm/access";
+import { loadMyCrmFocus } from "@/lib/crm/homeFocus";
 import { isTextLine, type ArticleLine } from "@/lib/creative";
 import { ensureInitialCreativeArticles } from "@/lib/creativeSeed";
 import { getDailyInspiration } from "@/lib/daily-inspiration";
@@ -255,6 +259,7 @@ export default async function HomePage({
   searchParams: Promise<{ sort?: string; view?: string }>;
 }) {
   const [user, params] = await Promise.all([requireUser(), searchParams]);
+  const crmOn = await crmAllowed(user);
 
   // Trang Công việc cũ nằm ở "/": giữ link cũ (?view=, ?sort=) chạy được.
   if (params.view || params.sort) {
@@ -277,7 +282,9 @@ export default async function HomePage({
     members: { some: { userId: user.id } },
   };
   const taskInclude = {
-    project: { select: { id: true, name: true, status: true } },
+    project: taskOwnerSelect.project,
+    opportunity: taskOwnerSelect.opportunity,
+    client: taskOwnerSelect.client,
     assignee: { select: { name: true } },
     creator: { select: { name: true } },
   } as const;
@@ -296,6 +303,7 @@ export default async function HomePage({
     unreadNotifications,
     sudokuMatches,
     caroMatches,
+    crmFocus,
   ] = await Promise.all([
     prisma.user.findUniqueOrThrow({
       where: { id: user.id },
@@ -319,18 +327,14 @@ export default async function HomePage({
       },
     }),
     prisma.task.findMany({
-      where: { assigneeId: user.id, status: { not: "DONE" }, project: openTaskProject },
+      where: myOpenTasksWhere(user.id, crmOn),
       include: taskInclude,
       orderBy: [{ dueDate: { sort: "asc", nulls: "last" } }],
     }),
     prisma.task.findMany({
       where: {
-        creatorId: user.id,
-        status: { not: "DONE" },
-        assigneeId: { not: null },
-        NOT: { assigneeId: user.id },
+        ...assignedByMeOpenWhere(user.id, crmOn),
         dueDate: { not: null, lt: new Date(dayStart.getTime() + 4 * DAY_MS) },
-        project: openTaskProject,
       },
       include: taskInclude,
       orderBy: [{ dueDate: "asc" }],
@@ -396,6 +400,7 @@ export default async function HomePage({
       where: { finishedAt: { gte: gameMonth.start, lt: gameMonth.end } },
       select: { hostUserId: true, guestUserId: true, winnerUserId: true },
     }),
+    crmOn ? loadMyCrmFocus(prisma, user, now) : null,
   ]);
 
   // Người dẫn đầu từng game trong tháng này (chỉ hiện khi đã có người thắng).
@@ -557,6 +562,7 @@ export default async function HomePage({
 
       <main className="tf-main bg-zinc-50">
         <div className="mx-auto max-w-[1240px] space-y-5 px-4 py-6 sm:px-8 lg:px-10">
+          {/* Khung ngoài vẽ viền có ánh sáng chạy vòng (.tf-glow-border). */}
           <div className={`tf-rise rounded-[20px] ${christmas ? "tf-christmas-greeting" : "tf-glow-border"}`}>
             <section
               aria-labelledby="greeting-heading"
@@ -776,7 +782,7 @@ export default async function HomePage({
                     {urgentTasks.slice(0, 5).map((task) => (
                       <TaskListItem
                         key={task.id}
-                        task={{ ...task, personLabel: `${task.creator.name} giao` }}
+                        task={{ ...task, owner: toTaskOwnerDisplay(task), personLabel: `${task.creator.name} giao` }}
                       />
                     ))}
                   </div>
@@ -798,6 +804,7 @@ export default async function HomePage({
                         key={task.id}
                         task={{
                           ...task,
+                          owner: toTaskOwnerDisplay(task),
                           personLabel: task.assignee ? `${task.assignee.name} làm` : undefined,
                         }}
                       />
@@ -805,6 +812,34 @@ export default async function HomePage({
                   </>
                 )}
               </Card>
+
+              {crmFocus?.isPic && (
+                <Card
+                  title="Khách cần tiếp cận của tôi"
+                  icon={Handshake}
+                  labelledBy="crm-focus-heading"
+                  delay={240}
+                  action={<CardLink href="/crm?pic=me">Xem tất cả</CardLink>}
+                >
+                  {crmFocus.rows.length > 0 ? (
+                    <ul className="space-y-3 text-sm leading-6">
+                      {crmFocus.rows.map((row) => (
+                        <li key={row.clientId} className="break-words">
+                          <Link href={`/crm/clients/${encodeURIComponent(row.clientId)}`} prefetch={false} className="font-semibold text-zinc-900 hover:underline">
+                            {row.clientName}
+                          </Link>
+                          <span className="text-zinc-600"> · {row.reason}</span>
+                          {row.dueLabel && <span className="text-zinc-500"> · {row.dueLabel}</span>}
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p className="rounded-[10px] bg-zinc-50 px-3.5 py-3 text-sm text-zinc-600">
+                      Khách của bạn đều đã có việc tiếp theo.
+                    </p>
+                  )}
+                </Card>
+              )}
 
               <Card
                 title="Kudos Wall"

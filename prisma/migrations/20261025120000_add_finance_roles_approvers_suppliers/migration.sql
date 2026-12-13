@@ -3,7 +3,7 @@ ALTER TABLE "Project" ADD COLUMN     "acApproverId" TEXT,
 ADD COLUMN     "icApproverId" TEXT;
 
 -- CreateTable
-CREATE TABLE "FinanceSupplier" (
+CREATE TABLE "Supplier" (
     "id" TEXT NOT NULL,
     "name" TEXT NOT NULL,
     "shortName" TEXT,
@@ -20,20 +20,20 @@ CREATE TABLE "FinanceSupplier" (
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updatedAt" TIMESTAMP(3) NOT NULL,
 
-    CONSTRAINT "FinanceSupplier_pkey" PRIMARY KEY ("id")
+    CONSTRAINT "Supplier_pkey" PRIMARY KEY ("id")
 );
 
 -- CreateIndex
-CREATE UNIQUE INDEX "FinanceSupplier_name_key" ON "FinanceSupplier"("name");
+CREATE UNIQUE INDEX "Supplier_name_key" ON "Supplier"("name");
 
 -- CreateIndex
-CREATE UNIQUE INDEX "FinanceSupplier_shortName_key" ON "FinanceSupplier"("shortName");
+CREATE UNIQUE INDEX "Supplier_shortName_key" ON "Supplier"("shortName");
 
 -- CreateIndex
-CREATE INDEX "FinanceSupplier_createdById_idx" ON "FinanceSupplier"("createdById");
+CREATE INDEX "Supplier_createdById_idx" ON "Supplier"("createdById");
 
 -- CreateIndex
-CREATE INDEX "FinanceSupplier_updatedById_idx" ON "FinanceSupplier"("updatedById");
+CREATE INDEX "Supplier_updatedById_idx" ON "Supplier"("updatedById");
 
 -- CreateIndex
 CREATE INDEX "Project_icApproverId_idx" ON "Project"("icApproverId");
@@ -48,8 +48,8 @@ ALTER TABLE "Project" ADD CONSTRAINT "Project_icApproverId_fkey" FOREIGN KEY ("i
 ALTER TABLE "Project" ADD CONSTRAINT "Project_acApproverId_fkey" FOREIGN KEY ("acApproverId") REFERENCES "User"("id") ON DELETE SET NULL ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "FinanceSupplier" ADD CONSTRAINT "FinanceSupplier_createdById_fkey" FOREIGN KEY ("createdById") REFERENCES "User"("id") ON DELETE SET NULL ON UPDATE CASCADE;
+ALTER TABLE "Supplier" ADD CONSTRAINT "Supplier_createdById_fkey" FOREIGN KEY ("createdById") REFERENCES "User"("id") ON DELETE SET NULL ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "FinanceSupplier" ADD CONSTRAINT "FinanceSupplier_updatedById_fkey" FOREIGN KEY ("updatedById") REFERENCES "User"("id") ON DELETE SET NULL ON UPDATE CASCADE;
+ALTER TABLE "Supplier" ADD CONSTRAINT "Supplier_updatedById_fkey" FOREIGN KEY ("updatedById") REFERENCES "User"("id") ON DELETE SET NULL ON UPDATE CASCADE;
 
