@@ -77,13 +77,17 @@ async function activeActor(actor: Actor) {
 }
 
 export async function loadQuotationReuseCatalog(projectId: string, actor: Actor): Promise<QuotationReuseCatalogItem[]> {
-  const current = await activeActor(actor);
+  const [current, memberCheck] = await Promise.all([
+    activeActor(actor),
+    prisma.project.findFirst({
+      where: { id: projectId },
+      select: { id: true, members: { where: { userId: actor.id }, select: { userId: true } } },
+    }),
+  ]);
   if (!["ACCOUNT", "ADMIN"].includes(current.role)) throw new Error("Chỉ Account/Admin được tạo báo giá.");
-  const destination = await prisma.project.findFirst({
-    where: { id: projectId, ...(current.role === "ADMIN" ? {} : { members: { some: { userId: actor.id } } }) },
-    select: { id: true },
-  });
-  if (!destination) throw new Error("Bạn không có quyền trên project này.");
+  if (!memberCheck || (current.role !== "ADMIN" && memberCheck.members.length === 0)) {
+    throw new Error("Bạn không có quyền trên project này.");
+  }
   const [templates, projects] = await Promise.all([
     prisma.quotationTemplate.findMany({ where: { status: "ACTIVE" }, orderBy: { createdAt: "desc" } }),
     prisma.project.findMany({

@@ -9,7 +9,8 @@ import {
   GripVertical,
   Settings2,
   Copy,
-  Trash2
+  Trash2,
+  MoreHorizontal
 } from "lucide-react";
 import { displayMoney } from "@/lib/costflow/money";
 import { childrenOf, groupAmount } from "@/lib/costflow/pairedPricing";
@@ -93,8 +94,27 @@ export default function WorksheetGrid({
   focusNextPrice,
   focusNextCell
 }: WorksheetGridProps) {
-  const [insertMenuId, setInsertMenuId] = useState<string | null>(null);
+  const [rowMenuId, setRowMenuId] = useState<string | null>(null);
   const tbodyRef = useRef<HTMLTableSectionElement>(null);
+
+  useEffect(() => {
+    if (!rowMenuId) return;
+    const onPointerDown = (event: MouseEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (!target?.closest("[data-paired-menu]")) {
+        setRowMenuId(null);
+      }
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setRowMenuId(null);
+    };
+    document.addEventListener("mousedown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [rowMenuId]);
 
   const handleGridKeyDown = (event: ReactKeyboardEvent<HTMLTableSectionElement>) => {
     if (event.nativeEvent.isComposing) return;
@@ -217,25 +237,6 @@ export default function WorksheetGrid({
     }
   };
 
-  useEffect(() => {
-    if (!insertMenuId) return;
-    const onPointerDown = (event: MouseEvent) => {
-      const target = event.target as HTMLElement | null;
-      if (!target?.closest("[data-paired-menu]")) {
-        setInsertMenuId(null);
-      }
-    };
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setInsertMenuId(null);
-    };
-    document.addEventListener("mousedown", onPointerDown);
-    document.addEventListener("keydown", onKeyDown);
-    return () => {
-      document.removeEventListener("mousedown", onPointerDown);
-      document.removeEventListener("keydown", onKeyDown);
-    };
-  }, [insertMenuId]);
-
   const showMarginCol = (mode === "paired" && viewFilter === "ALL") || mode === "ic";
   const totalColSpan =
     4 +
@@ -252,7 +253,7 @@ export default function WorksheetGrid({
         <caption className="sr-only">Bảng tính Báo giá và IC song song</caption>
         <thead>
           <tr className="text-xs font-semibold text-[var(--color-brand-900)] bg-[var(--primary)] border-b border-[var(--border-strong)]">
-            <th scope="col" className="p-2 text-center w-16">
+            <th scope="col" className="p-2 text-center w-11">
               <label className="inline-flex items-center cursor-pointer" title="Chọn tất cả">
                 <input
                   type="checkbox"
@@ -263,8 +264,8 @@ export default function WorksheetGrid({
                 />
               </label>
             </th>
-            <th scope="col" className="p-2 text-center w-12">STT</th>
-            <th scope="col" className="p-2 text-left">Hạng mục & Mô tả chi tiết</th>
+            <th scope="col" className="p-2 text-center w-11">STT</th>
+            <th scope="col" className="p-2 text-left min-w-[260px]">Hạng mục & Mô tả chi tiết</th>
 
             {/* Sell Columns */}
             {viewFilter !== "BUY" && (
@@ -312,8 +313,8 @@ export default function WorksheetGrid({
               </th>
             )}
 
-            <th scope="col" className="p-2 text-center w-24 border-l border-[var(--border)] whitespace-nowrap">
-              Thao tác
+            <th scope="col" className="p-2 text-center w-14 border-l border-[var(--border)] whitespace-nowrap">
+              Chi tiết
             </th>
           </tr>
         </thead>
@@ -344,6 +345,7 @@ export default function WorksheetGrid({
             // CASE 1: GROUP LEVEL 1 (A, B, C...)
             // ==========================================
             if (structuralGroup) {
+              const isChecked = selected.includes(row.itemId);
               return (
                 <tr
                   key={row.itemId}
@@ -354,67 +356,28 @@ export default function WorksheetGrid({
                   onDragOver={event => onDragOver(event, row.itemId)}
                   onDrop={event => onPerformDrop(event, row)}
                 >
-                  <td className="p-1 text-center w-16">
-                    <div className="flex items-center justify-center gap-1">
-                      {mode !== "ic" && (
-                        <div className="relative inline-block" data-paired-menu>
-                          <button
-                            type="button"
-                            className={`p-1 rounded text-[var(--muted)] hover:text-[var(--foreground)] hover:bg-[var(--surface-muted)] transition-opacity ${
-                              insertMenuId === row.itemId ? "opacity-100 bg-[var(--surface-muted)]" : "opacity-50 group-hover:opacity-100"
-                            }`}
-                            title={`Thêm dòng trong nhóm ${row.name || numberLabel}`}
-                            aria-label={`Thêm dòng trong nhóm ${row.name || numberLabel}`}
-                            aria-haspopup="menu"
-                            aria-expanded={insertMenuId === row.itemId}
-                            onClick={() => setInsertMenuId(insertMenuId === row.itemId ? null : row.itemId)}
-                          >
-                            <Plus size={14} aria-hidden="true" />
-                          </button>
-                          {insertMenuId === row.itemId && (
-                            <div className="absolute left-0 top-full mt-1 z-50 bg-[var(--surface)] border border-[var(--border)] rounded-md shadow-lg py-1 min-w-[210px] text-left text-xs whitespace-nowrap">
-                              <button
-                                type="button"
-                                className="w-full text-left px-3 py-1.5 text-[var(--foreground)] hover:bg-[var(--surface-soft)] hover:text-[var(--primary)] flex items-center gap-2"
-                                onClick={() => {
-                                  onAdd("GROUP", null, row.itemId);
-                                  setInsertMenuId(null);
-                                }}
-                              >
-                                <Plus size={13} className="text-[var(--muted)]" aria-hidden="true" /> Thêm nhóm bên dưới
-                              </button>
-                              <button
-                                type="button"
-                                className="w-full text-left px-3 py-1.5 text-[var(--foreground)] hover:bg-[var(--surface-soft)] hover:text-[var(--primary)] flex items-center gap-2"
-                                onClick={() => {
-                                  onAdd("ITEM", row.itemId);
-                                  setInsertMenuId(null);
-                                }}
-                              >
-                                <Plus size={13} className="text-[var(--muted)]" aria-hidden="true" /> Thêm hạng mục trong nhóm
-                              </button>
-                            </div>
-                          )}
-                        </div>
-                      )}
+                  <td className="p-1 text-center w-11">
+                    <div className="flex items-center justify-center gap-0.5">
                       <button
                         type="button"
-                        className="p-1 rounded text-[var(--muted)] hover:text-[var(--foreground)] hover:bg-[var(--surface-muted)] cursor-grab active:cursor-grabbing transition-opacity opacity-40 group-hover:opacity-100"
+                        className="p-0.5 rounded text-[var(--muted)] hover:text-[var(--foreground)] hover:bg-[var(--surface-muted)] cursor-grab active:cursor-grabbing transition-opacity opacity-0 group-hover:opacity-100 focus:opacity-100"
                         draggable={!locked && mode !== "ic"}
                         onDragStart={event => onDragStart(row.itemId, event)}
                         onDragEnd={onDragEnd}
                         title="Kéo để sắp xếp nhóm"
                         aria-label={`Kéo để sắp xếp nhóm ${row.name || numberLabel}`}
                       >
-                        <GripVertical size={14} aria-hidden="true" />
+                        <GripVertical size={13} aria-hidden="true" />
                       </button>
                       <label className="inline-flex items-center cursor-pointer p-0.5">
                         <input
                           type="checkbox"
                           disabled={locked}
-                          checked={selected.includes(row.itemId)}
+                          checked={isChecked}
                           onChange={e => onSelectRow(row.itemId, e.target.checked)}
-                          className="rounded border-[var(--border)] text-[var(--primary)] focus:ring-[var(--focus-ring)] h-3.5 w-3.5 transition-opacity opacity-40 group-hover:opacity-100"
+                          className={`rounded border-[var(--border)] text-[var(--primary)] focus:ring-[var(--focus-ring)] h-3.5 w-3.5 transition-opacity ${
+                            isChecked ? "opacity-100" : "opacity-0 group-hover:opacity-100 focus:opacity-100"
+                          }`}
                         />
                       </label>
                     </div>
@@ -423,42 +386,44 @@ export default function WorksheetGrid({
                     <span className="tf-worksheet-outline-badge tf-worksheet-outline-level-1">{numberLabel}</span>
                   </td>
                   <td className="p-1.5">
-                    <div className="flex items-center gap-1.5">
-                      <button
-                        type="button"
-                        className="p-1 hover:bg-[var(--surface-muted)] rounded text-[var(--foreground)] shrink-0"
-                        aria-label={(collapsedRow ? "Mở rộng nhóm " : "Thu gọn nhóm ") + row.name}
-                        onClick={() => onToggleCollapse(row.itemId)}
-                      >
-                        {collapsedRow ? <ChevronRight size={14} aria-hidden="true" /> : <ChevronDown size={14} aria-hidden="true" />}
-                      </button>
-                      {mode === "ic" ? (
+                    <div className="w-full min-w-0">
+                      <div className="flex items-center gap-1.5">
                         <button
                           type="button"
-                          className="font-bold text-[var(--foreground)] text-sm hover:underline text-left uppercase"
-                          onClick={() => onOpenDetail(row.itemId)}
+                          className="p-1 hover:bg-[var(--surface-muted)] rounded text-[var(--foreground)] shrink-0"
+                          aria-label={(collapsedRow ? "Mở rộng nhóm " : "Thu gọn nhóm ") + row.name}
+                          onClick={() => onToggleCollapse(row.itemId)}
                         >
-                          {row.name || "Tên nhóm…"}
+                          {collapsedRow ? <ChevronRight size={14} aria-hidden="true" /> : <ChevronDown size={14} aria-hidden="true" />}
                         </button>
-                      ) : (
-                        <input
-                          type="text"
-                          data-item-id={row.itemId}
-                          data-grid-row={row.itemId}
-                          data-grid-col="name"
-                          data-cell-row={row.itemId}
-                          data-cell-col="name"
-                          aria-label={`Tên nhóm ${numberLabel || i + 1}`}
-                          value={row.name}
-                          placeholder="Nhập tên nhóm…"
-                          className="tf-worksheet-inline-name font-bold uppercase text-sm text-[var(--foreground)] w-full min-w-0 py-1 px-1.5 rounded border border-transparent hover:border-[var(--border)] focus:border-[var(--focus-ring)] focus:bg-[var(--surface)] bg-transparent transition-colors"
-                          onChange={e => onUpdate(row.itemId, { name: e.target.value })}
-                        />
-                      )}
+                        {mode === "ic" ? (
+                          <button
+                            type="button"
+                            className="font-bold text-[var(--foreground)] text-sm hover:underline text-left uppercase"
+                            onClick={() => onOpenDetail(row.itemId)}
+                          >
+                            {row.name || "Tên nhóm…"}
+                          </button>
+                        ) : (
+                          <input
+                            type="text"
+                            data-item-id={row.itemId}
+                            data-grid-row={row.itemId}
+                            data-grid-col="name"
+                            data-cell-row={row.itemId}
+                            data-cell-col="name"
+                            aria-label={`Tên nhóm ${numberLabel || i + 1}`}
+                            value={row.name}
+                            placeholder="Nhập tên nhóm…"
+                            className="tf-worksheet-inline-name font-bold uppercase text-sm text-[var(--foreground)] w-full min-w-0 py-1 px-1.5 rounded border border-transparent hover:border-[var(--border)] focus:border-[var(--focus-ring)] focus:bg-[var(--surface)] bg-transparent transition-colors"
+                            onChange={e => onUpdate(row.itemId, { name: e.target.value })}
+                          />
+                        )}
+                      </div>
                       {row.description && (
-                        <span className="text-xs text-[var(--text-secondary)] italic shrink-0 max-w-xs truncate" title={row.description}>
-                          ({row.description})
-                        </span>
+                        <div className="text-xs text-[var(--text-secondary)] italic font-normal pl-7 pr-1.5 w-full whitespace-normal break-words leading-snug">
+                          {row.description}
+                        </div>
                       )}
                     </div>
                   </td>
@@ -469,7 +434,7 @@ export default function WorksheetGrid({
                       <td className="p-2 text-center text-xs text-[var(--muted)] border-l border-[var(--border)]">—</td>
                       <td className="p-2 text-center text-xs text-[var(--muted)]">—</td>
                       <td className="p-2 text-right text-xs text-[var(--muted)]">—</td>
-                      <td className="p-2 text-right font-bold text-[var(--foreground)]">
+                      <td className="p-2 text-right font-bold text-[var(--foreground)] whitespace-nowrap tabular-nums">
                         {sellAmount === undefined ? "—" : displayMoney(sellAmount)}
                       </td>
                     </>
@@ -488,7 +453,7 @@ export default function WorksheetGrid({
                   {viewFilter !== "SELL" && (
                     <>
                       <td className={`p-2 text-right text-xs text-[var(--muted)] ${viewFilter !== "BUY" ? "border-l border-[var(--border)]" : ""}`}>—</td>
-                      <td className="p-2 text-right font-bold text-[var(--foreground)]">
+                      <td className="p-2 text-right font-bold text-[var(--foreground)] whitespace-nowrap tabular-nums">
                         {buyAmount === undefined ? "—" : displayMoney(buyAmount)}
                       </td>
                       {mode === "ic" && <td className="p-2 text-center text-xs text-[var(--muted)]">—</td>}
@@ -497,7 +462,7 @@ export default function WorksheetGrid({
 
                   {/* Margin Group Indicator */}
                   {showMarginCol && (
-                    <td className="p-2 text-right font-mono text-xs border-l border-[var(--border)]">
+                    <td className="p-2 text-right font-mono text-xs border-l border-[var(--border)] whitespace-nowrap">
                       {rowMargin && rowMargin.hasData ? (
                         <span
                           className={`tf-worksheet-margin-badge ${
@@ -516,27 +481,71 @@ export default function WorksheetGrid({
                     </td>
                   )}
 
-                  <td className="p-1.5 text-center border-l border-[var(--border)]">
-                    <div className="inline-flex items-center justify-center gap-0.5">
+                  <td className="p-1 text-center border-l border-[var(--border)]">
+                    <div className="inline-flex items-center justify-center gap-0.5 relative" data-paired-menu>
                       <button
                         type="button"
                         onClick={() => onOpenDetail(row.itemId)}
-                        className="p-1 text-[var(--muted)] hover:text-[var(--foreground)] hover:bg-[var(--surface-muted)] rounded transition-colors"
+                        className="p-1 text-[var(--muted)] hover:text-[var(--foreground)] hover:bg-[var(--surface-muted)] rounded transition-colors opacity-60 group-hover:opacity-100 focus:opacity-100"
                         title="Thiết lập nhóm"
                         aria-label="Thiết lập nhóm"
                       >
-                        <Settings2 size={15} aria-hidden="true" />
+                        <Settings2 size={14} aria-hidden="true" />
                       </button>
                       {mode !== "ic" && (
-                        <button
-                          type="button"
-                          onClick={() => onRequestDelete(row.itemId)}
-                          className="p-1 text-[var(--muted)] hover:text-[#dc2626] hover:bg-rose-50 rounded transition-colors opacity-40 group-hover:opacity-100 focus:opacity-100"
-                          title="Xóa nhóm"
-                          aria-label={`Xóa nhóm ${row.name || numberLabel}`}
-                        >
-                          <Trash2 size={14} aria-hidden="true" />
-                        </button>
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => setRowMenuId(rowMenuId === row.itemId ? null : row.itemId)}
+                            className={`p-1 rounded text-[var(--muted)] hover:text-[var(--foreground)] hover:bg-[var(--surface-muted)] transition-opacity ${
+                              rowMenuId === row.itemId ? "opacity-100 bg-[var(--surface-muted)]" : "opacity-0 group-hover:opacity-100 focus:opacity-100"
+                            }`}
+                            title="Thao tác nhóm"
+                            aria-label={`Thao tác nhóm ${row.name || numberLabel}`}
+                            aria-haspopup="menu"
+                            aria-expanded={rowMenuId === row.itemId}
+                          >
+                            <MoreHorizontal size={14} aria-hidden="true" />
+                          </button>
+                          {rowMenuId === row.itemId && (
+                            <div className="absolute right-0 top-full mt-1 z-50 bg-[var(--surface)] border border-[var(--border)] rounded-md shadow-lg py-1 min-w-[195px] text-left text-xs whitespace-nowrap" role="menu">
+                              <button
+                                type="button"
+                                role="menuitem"
+                                className="w-full text-left px-3 py-1.5 text-[var(--foreground)] hover:bg-[var(--surface-soft)] flex items-center gap-2"
+                                onClick={() => {
+                                  onAdd("ITEM", row.itemId);
+                                  setRowMenuId(null);
+                                }}
+                              >
+                                <Plus size={13} className="text-[var(--muted)]" aria-hidden="true" /> Thêm hạng mục trong nhóm
+                              </button>
+                              <button
+                                type="button"
+                                role="menuitem"
+                                className="w-full text-left px-3 py-1.5 text-[var(--foreground)] hover:bg-[var(--surface-soft)] flex items-center gap-2"
+                                onClick={() => {
+                                  onAdd("GROUP", null, row.itemId);
+                                  setRowMenuId(null);
+                                }}
+                              >
+                                <Plus size={13} className="text-[var(--muted)]" aria-hidden="true" /> Thêm nhóm bên dưới
+                              </button>
+                              <div className="my-1 border-t border-[var(--border)]" />
+                              <button
+                                type="button"
+                                role="menuitem"
+                                className="w-full text-left px-3 py-1.5 text-[#dc2626] hover:bg-rose-50 flex items-center gap-2"
+                                onClick={() => {
+                                  onRequestDelete(row.itemId);
+                                  setRowMenuId(null);
+                                }}
+                              >
+                                <Trash2 size={13} aria-hidden="true" /> Xóa nhóm
+                              </button>
+                            </div>
+                          )}
+                        </>
                       )}
                     </div>
                   </td>
@@ -549,6 +558,7 @@ export default function WorksheetGrid({
             // ==========================================
             if (group) {
               const isPackagePriced = row.pricingMode === "PACKAGE" && !row.saleRemoved;
+              const isChecked = selected.includes(row.itemId);
               return (
                 <tr
                   key={row.itemId}
@@ -559,77 +569,28 @@ export default function WorksheetGrid({
                   onDragOver={event => onDragOver(event, row.itemId)}
                   onDrop={event => onPerformDrop(event, row)}
                 >
-                  <td className="p-1 text-center w-16">
-                    <div className="flex items-center justify-center gap-1">
-                      {mode !== "ic" && (
-                        <div className="relative inline-block" data-paired-menu>
-                          <button
-                            type="button"
-                            className={`p-1 rounded text-[var(--muted)] hover:text-[var(--foreground)] hover:bg-[var(--surface-muted)] transition-opacity ${
-                              insertMenuId === row.itemId ? "opacity-100 bg-[var(--surface-muted)]" : "opacity-50 group-hover:opacity-100"
-                            }`}
-                            title={`Thêm dòng tại ${row.name || numberLabel}`}
-                            aria-label={`Thêm dòng tại ${row.name || numberLabel}`}
-                            aria-haspopup="menu"
-                            aria-expanded={insertMenuId === row.itemId}
-                            onClick={() => setInsertMenuId(insertMenuId === row.itemId ? null : row.itemId)}
-                          >
-                            <Plus size={14} aria-hidden="true" />
-                          </button>
-                          {insertMenuId === row.itemId && (
-                            <div className="absolute left-0 top-full mt-1 z-50 bg-[var(--surface)] border border-[var(--border)] rounded-md shadow-lg py-1 min-w-[210px] text-left text-xs whitespace-nowrap">
-                              <button
-                                type="button"
-                                className="w-full text-left px-3 py-1.5 text-[var(--foreground)] hover:bg-[var(--surface-soft)] hover:text-[var(--primary)] flex items-center gap-2"
-                                onClick={() => {
-                                  onAdd("GROUP", null, row.itemId);
-                                  setInsertMenuId(null);
-                                }}
-                              >
-                                <Plus size={13} className="text-[var(--muted)]" aria-hidden="true" /> Thêm nhóm bên dưới
-                              </button>
-                              <button
-                                type="button"
-                                className="w-full text-left px-3 py-1.5 text-[var(--foreground)] hover:bg-[var(--surface-soft)] hover:text-[var(--primary)] flex items-center gap-2"
-                                onClick={() => {
-                                  onAdd("ITEM", row.parentItemId, row.itemId);
-                                  setInsertMenuId(null);
-                                }}
-                              >
-                                <Plus size={13} className="text-[var(--muted)]" aria-hidden="true" /> Thêm hạng mục cùng cấp
-                              </button>
-                              <button
-                                type="button"
-                                className="w-full text-left px-3 py-1.5 text-[var(--foreground)] hover:bg-[var(--surface-soft)] hover:text-[var(--primary)] flex items-center gap-2"
-                                onClick={() => {
-                                  onAdd("ITEM", row.itemId);
-                                  setInsertMenuId(null);
-                                }}
-                              >
-                                <Plus size={13} className="text-[var(--muted)]" aria-hidden="true" /> Thêm chi tiết con
-                              </button>
-                            </div>
-                          )}
-                        </div>
-                      )}
+                  <td className="p-1 text-center w-11">
+                    <div className="flex items-center justify-center gap-0.5">
                       <button
                         type="button"
-                        className="p-1 rounded text-[var(--muted)] hover:text-[var(--foreground)] hover:bg-[var(--surface-muted)] cursor-grab active:cursor-grabbing transition-opacity opacity-40 group-hover:opacity-100"
+                        className="p-0.5 rounded text-[var(--muted)] hover:text-[var(--foreground)] hover:bg-[var(--surface-muted)] cursor-grab active:cursor-grabbing transition-opacity opacity-0 group-hover:opacity-100 focus:opacity-100"
                         draggable={!locked && mode !== "ic"}
                         onDragStart={event => onDragStart(row.itemId, event)}
                         onDragEnd={onDragEnd}
                         title="Kéo để sắp xếp hạng mục"
                         aria-label={`Kéo để sắp xếp ${row.name || numberLabel}`}
                       >
-                        <GripVertical size={14} aria-hidden="true" />
+                        <GripVertical size={13} aria-hidden="true" />
                       </button>
                       <label className="inline-flex items-center cursor-pointer p-0.5">
                         <input
                           type="checkbox"
                           disabled={locked}
-                          checked={selected.includes(row.itemId)}
+                          checked={isChecked}
                           onChange={e => onSelectRow(row.itemId, e.target.checked)}
-                          className="rounded border-[var(--border)] text-[var(--primary)] focus:ring-[var(--focus-ring)] h-3.5 w-3.5 transition-opacity opacity-40 group-hover:opacity-100"
+                          className={`rounded border-[var(--border)] text-[var(--primary)] focus:ring-[var(--focus-ring)] h-3.5 w-3.5 transition-opacity ${
+                            isChecked ? "opacity-100" : "opacity-0 group-hover:opacity-100 focus:opacity-100"
+                          }`}
                         />
                       </label>
                     </div>
@@ -638,47 +599,49 @@ export default function WorksheetGrid({
                     <span className="tf-worksheet-outline-badge tf-worksheet-outline-level-2">{numberLabel}</span>
                   </td>
                   <td className="p-1.5">
-                    <div className="flex items-center gap-1.5" style={{ paddingLeft: "16px" }}>
-                      <button
-                        type="button"
-                        className="p-1 hover:bg-[var(--surface-muted)] rounded text-[var(--foreground)] shrink-0"
-                        aria-label={(collapsedRow ? "Mở rộng " : "Thu gọn ") + row.name}
-                        onClick={() => onToggleCollapse(row.itemId)}
-                      >
-                        {collapsedRow ? <ChevronRight size={14} aria-hidden="true" /> : <ChevronDown size={14} aria-hidden="true" />}
-                      </button>
-                      {mode === "ic" ? (
+                    <div className="w-full min-w-0" style={{ paddingLeft: "16px" }}>
+                      <div className="flex items-center gap-1.5">
                         <button
                           type="button"
-                          className="font-semibold text-[var(--foreground)] text-sm hover:underline text-left"
-                          onClick={() => onOpenDetail(row.itemId)}
+                          className="p-1 hover:bg-[var(--surface-muted)] rounded text-[var(--foreground)] shrink-0"
+                          aria-label={(collapsedRow ? "Mở rộng " : "Thu gọn ") + row.name}
+                          onClick={() => onToggleCollapse(row.itemId)}
                         >
-                          {row.name || "Tên hạng mục…"}
+                          {collapsedRow ? <ChevronRight size={14} aria-hidden="true" /> : <ChevronDown size={14} aria-hidden="true" />}
                         </button>
-                      ) : (
-                        <input
-                          type="text"
-                          data-item-id={row.itemId}
-                          data-grid-row={row.itemId}
-                          data-grid-col="name"
-                          data-cell-row={row.itemId}
-                          data-cell-col="name"
-                          aria-label={`Tên hạng mục ${numberLabel || i + 1}`}
-                          value={row.name}
-                          placeholder="Nhập tên hạng mục…"
-                          className="tf-worksheet-inline-name font-semibold text-sm text-[var(--foreground)] w-full min-w-0 py-1 px-1.5 rounded border border-transparent hover:border-[var(--border)] focus:border-[var(--focus-ring)] focus:bg-[var(--surface)] bg-transparent transition-colors"
-                          onChange={e => onUpdate(row.itemId, { name: e.target.value })}
-                        />
-                      )}
-                      {row.pricingMode === "PACKAGE" && (
-                        <span className="text-xs font-medium text-[var(--info)] bg-[var(--info-soft)] rounded px-1.5 py-0.5 shrink-0">
-                          Gói
-                        </span>
-                      )}
+                        {mode === "ic" ? (
+                          <button
+                            type="button"
+                            className="font-semibold text-[var(--foreground)] text-sm hover:underline text-left"
+                            onClick={() => onOpenDetail(row.itemId)}
+                          >
+                            {row.name || "Tên hạng mục…"}
+                          </button>
+                        ) : (
+                          <input
+                            type="text"
+                            data-item-id={row.itemId}
+                            data-grid-row={row.itemId}
+                            data-grid-col="name"
+                            data-cell-row={row.itemId}
+                            data-cell-col="name"
+                            aria-label={`Tên hạng mục ${numberLabel || i + 1}`}
+                            value={row.name}
+                            placeholder="Nhập tên hạng mục…"
+                            className="tf-worksheet-inline-name font-semibold text-sm text-[var(--foreground)] w-full min-w-0 py-1 px-1.5 rounded border border-transparent hover:border-[var(--border)] focus:border-[var(--focus-ring)] focus:bg-[var(--surface)] bg-transparent transition-colors"
+                            onChange={e => onUpdate(row.itemId, { name: e.target.value })}
+                          />
+                        )}
+                        {row.pricingMode === "PACKAGE" && (
+                          <span className="text-xs font-medium text-[var(--info)] bg-[var(--info-soft)] rounded px-1.5 py-0.5 shrink-0">
+                            Gói
+                          </span>
+                        )}
+                      </div>
                       {row.description && (
-                        <span className="text-xs text-[var(--text-secondary)] truncate max-w-xs shrink-0" title={row.description}>
-                          ({row.description})
-                        </span>
+                        <div className="text-xs text-[var(--text-secondary)] font-normal pl-7 pr-1.5 w-full whitespace-normal break-words leading-snug">
+                          {row.description}
+                        </div>
                       )}
                     </div>
                   </td>
@@ -737,7 +700,7 @@ export default function WorksheetGrid({
                           <td className="p-2 text-right text-xs text-[var(--muted)]">—</td>
                         </>
                       )}
-                      <td className="p-2 text-right font-bold text-[var(--foreground)]">
+                      <td className="p-2 text-right font-bold text-[var(--foreground)] whitespace-nowrap tabular-nums">
                         {sellAmount === undefined ? "—" : displayMoney(sellAmount)}
                       </td>
                     </>
@@ -756,7 +719,7 @@ export default function WorksheetGrid({
                   {viewFilter !== "SELL" && (
                     <>
                       <td className={`p-2 text-right text-xs text-[var(--muted)] ${viewFilter !== "BUY" ? "border-l border-[var(--border)]" : ""}`}>—</td>
-                      <td className="p-2 text-right font-bold text-[var(--foreground)]">
+                      <td className="p-2 text-right font-bold text-[var(--foreground)] whitespace-nowrap tabular-nums">
                         {buyAmount === undefined ? "—" : displayMoney(buyAmount)}
                       </td>
                       {mode === "ic" && <td className="p-2 text-center text-xs text-[var(--muted)]">—</td>}
@@ -765,7 +728,7 @@ export default function WorksheetGrid({
 
                   {/* Margin Item Indicator */}
                   {showMarginCol && (
-                    <td className="p-2 text-right font-mono text-xs border-l border-[var(--border)]">
+                    <td className="p-2 text-right font-mono text-xs border-l border-[var(--border)] whitespace-nowrap">
                       {rowMargin && rowMargin.hasData ? (
                         <span
                           className={`tf-worksheet-margin-badge ${
@@ -784,27 +747,82 @@ export default function WorksheetGrid({
                     </td>
                   )}
 
-                  <td className="p-1.5 text-center border-l border-[var(--border)]">
-                    <div className="inline-flex items-center justify-center gap-0.5">
+                  <td className="p-1 text-center border-l border-[var(--border)]">
+                    <div className="inline-flex items-center justify-center gap-0.5 relative" data-paired-menu>
                       <button
                         type="button"
                         onClick={() => onOpenDetail(row.itemId)}
-                        className="p-1 text-[var(--muted)] hover:text-[var(--foreground)] hover:bg-[var(--surface-muted)] rounded transition-colors"
+                        className="p-1 text-[var(--muted)] hover:text-[var(--foreground)] hover:bg-[var(--surface-muted)] rounded transition-colors opacity-60 group-hover:opacity-100 focus:opacity-100"
                         title={`Mở chi tiết ${row.name || ""}`}
                         aria-label={`Mở chi tiết ${row.name || ""}`}
                       >
-                        <Settings2 size={15} aria-hidden="true" />
+                        <Settings2 size={14} aria-hidden="true" />
                       </button>
                       {mode !== "ic" && (
-                        <button
-                          type="button"
-                          onClick={() => onRequestDelete(row.itemId)}
-                          className="p-1 text-[var(--muted)] hover:text-[#dc2626] hover:bg-rose-50 rounded transition-colors opacity-40 group-hover:opacity-100 focus:opacity-100"
-                          title={`Xóa ${row.name || "hạng mục"}`}
-                          aria-label={`Xóa ${row.name || "hạng mục"}`}
-                        >
-                          <Trash2 size={14} aria-hidden="true" />
-                        </button>
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => setRowMenuId(rowMenuId === row.itemId ? null : row.itemId)}
+                            className={`p-1 rounded text-[var(--muted)] hover:text-[var(--foreground)] hover:bg-[var(--surface-muted)] transition-opacity ${
+                              rowMenuId === row.itemId ? "opacity-100 bg-[var(--surface-muted)]" : "opacity-0 group-hover:opacity-100 focus:opacity-100"
+                            }`}
+                            title="Thao tác hạng mục"
+                            aria-label={`Thao tác ${row.name || numberLabel}`}
+                            aria-haspopup="menu"
+                            aria-expanded={rowMenuId === row.itemId}
+                          >
+                            <MoreHorizontal size={14} aria-hidden="true" />
+                          </button>
+                          {rowMenuId === row.itemId && (
+                            <div className="absolute right-0 top-full mt-1 z-50 bg-[var(--surface)] border border-[var(--border)] rounded-md shadow-lg py-1 min-w-[195px] text-left text-xs whitespace-nowrap" role="menu">
+                              <button
+                                type="button"
+                                role="menuitem"
+                                className="w-full text-left px-3 py-1.5 text-[var(--foreground)] hover:bg-[var(--surface-soft)] flex items-center gap-2"
+                                onClick={() => {
+                                  onAdd("ITEM", row.itemId);
+                                  setRowMenuId(null);
+                                }}
+                              >
+                                <Plus size={13} className="text-[var(--muted)]" aria-hidden="true" /> Thêm chi tiết con
+                              </button>
+                              <button
+                                type="button"
+                                role="menuitem"
+                                className="w-full text-left px-3 py-1.5 text-[var(--foreground)] hover:bg-[var(--surface-soft)] flex items-center gap-2"
+                                onClick={() => {
+                                  onAdd("ITEM", row.parentItemId, row.itemId);
+                                  setRowMenuId(null);
+                                }}
+                              >
+                                <Plus size={13} className="text-[var(--muted)]" aria-hidden="true" /> Thêm hạng mục cùng cấp
+                              </button>
+                              <button
+                                type="button"
+                                role="menuitem"
+                                className="w-full text-left px-3 py-1.5 text-[var(--foreground)] hover:bg-[var(--surface-soft)] flex items-center gap-2"
+                                onClick={() => {
+                                  onAdd("GROUP", null, row.itemId);
+                                  setRowMenuId(null);
+                                }}
+                              >
+                                <Plus size={13} className="text-[var(--muted)]" aria-hidden="true" /> Thêm nhóm bên dưới
+                              </button>
+                              <div className="my-1 border-t border-[var(--border)]" />
+                              <button
+                                type="button"
+                                role="menuitem"
+                                className="w-full text-left px-3 py-1.5 text-[#dc2626] hover:bg-rose-50 flex items-center gap-2"
+                                onClick={() => {
+                                  onRequestDelete(row.itemId);
+                                  setRowMenuId(null);
+                                }}
+                              >
+                                <Trash2 size={13} aria-hidden="true" /> Xóa hạng mục
+                              </button>
+                            </div>
+                          )}
+                        </>
                       )}
                     </div>
                   </td>
@@ -825,6 +843,7 @@ export default function WorksheetGrid({
               ((row.buy.quantity && row.sell.quantity && row.buy.quantity !== row.sell.quantity) ||
                 (row.buy.days && row.sell.days && row.buy.days !== row.sell.days));
             const assignedVendorName = row.buy.vendorId ? vendorNameById.get(row.buy.vendorId) : undefined;
+            const isChecked = selected.includes(row.itemId);
 
             return (
               <tr
@@ -836,67 +855,28 @@ export default function WorksheetGrid({
                 onDragOver={event => onDragOver(event, row.itemId)}
                 onDrop={event => onPerformDrop(event, row)}
               >
-                <td className="p-1 text-center w-16">
-                  <div className="flex items-center justify-center gap-1">
-                    {mode !== "ic" && (
-                      <div className="relative inline-block" data-paired-menu>
-                        <button
-                          type="button"
-                          className={`p-1 rounded text-[var(--muted)] hover:text-[var(--foreground)] hover:bg-[var(--surface-muted)] transition-opacity ${
-                            insertMenuId === row.itemId ? "opacity-100 bg-[var(--surface-muted)]" : "opacity-50 group-hover:opacity-100"
-                          }`}
-                          title={`Thêm dòng tại ${row.name || numberLabel}`}
-                          aria-label={`Thêm dòng tại ${row.name || numberLabel}`}
-                          aria-haspopup="menu"
-                          aria-expanded={insertMenuId === row.itemId}
-                          onClick={() => setInsertMenuId(insertMenuId === row.itemId ? null : row.itemId)}
-                        >
-                          <Plus size={14} aria-hidden="true" />
-                        </button>
-                        {insertMenuId === row.itemId && (
-                          <div className="absolute left-0 top-full mt-1 z-50 bg-[var(--surface)] border border-[var(--border)] rounded-md shadow-lg py-1 min-w-[210px] text-left text-xs whitespace-nowrap">
-                            <button
-                              type="button"
-                              className="w-full text-left px-3 py-1.5 text-[var(--foreground)] hover:bg-[var(--surface-soft)] hover:text-[var(--primary)] flex items-center gap-2"
-                              onClick={() => {
-                                onAdd("GROUP", null, row.itemId);
-                                setInsertMenuId(null);
-                              }}
-                            >
-                              <Plus size={13} className="text-[var(--muted)]" aria-hidden="true" /> Thêm nhóm bên dưới
-                            </button>
-                            <button
-                              type="button"
-                              className="w-full text-left px-3 py-1.5 text-[var(--foreground)] hover:bg-[var(--surface-soft)] hover:text-[var(--primary)] flex items-center gap-2"
-                              onClick={() => {
-                                onAdd("ITEM", row.parentItemId, row.itemId);
-                                setInsertMenuId(null);
-                              }}
-                            >
-                              <Plus size={13} className="text-[var(--muted)]" aria-hidden="true" /> Thêm hạng mục cùng cấp
-                            </button>
-                          </div>
-                        )}
-                      </div>
-                    )}
+                <td className="p-1 text-center w-11">
+                  <div className="flex items-center justify-center gap-0.5">
                     <button
                       type="button"
-                      className="p-1 rounded text-[var(--muted)] hover:text-[var(--foreground)] hover:bg-[var(--surface-muted)] cursor-grab active:cursor-grabbing transition-opacity opacity-40 group-hover:opacity-100"
+                      className="p-0.5 rounded text-[var(--muted)] hover:text-[var(--foreground)] hover:bg-[var(--surface-muted)] cursor-grab active:cursor-grabbing transition-opacity opacity-0 group-hover:opacity-100 focus:opacity-100"
                       draggable={!locked && mode !== "ic"}
                       onDragStart={event => onDragStart(row.itemId, event)}
                       onDragEnd={onDragEnd}
                       title="Kéo để sắp xếp dòng"
                       aria-label={`Kéo để sắp xếp ${row.name || numberLabel}`}
                     >
-                      <GripVertical size={14} aria-hidden="true" />
+                      <GripVertical size={13} aria-hidden="true" />
                     </button>
                     <label className="inline-flex items-center cursor-pointer p-0.5">
                       <input
                         type="checkbox"
                         disabled={locked}
-                        checked={selected.includes(row.itemId)}
+                        checked={isChecked}
                         onChange={e => onSelectRow(row.itemId, e.target.checked)}
-                        className="rounded border-[var(--border)] text-[var(--primary)] focus:ring-[var(--focus-ring)] h-3.5 w-3.5 transition-opacity opacity-40 group-hover:opacity-100"
+                        className={`rounded border-[var(--border)] text-[var(--primary)] focus:ring-[var(--focus-ring)] h-3.5 w-3.5 transition-opacity ${
+                          isChecked ? "opacity-100" : "opacity-0 group-hover:opacity-100 focus:opacity-100"
+                        }`}
                       />
                     </label>
                   </div>
@@ -905,7 +885,7 @@ export default function WorksheetGrid({
                   <span className="tf-worksheet-outline-badge tf-worksheet-outline-level-3">{numberLabel}</span>
                 </td>
                 <td className="p-1.5">
-                  <div style={{ paddingLeft: indentPx }}>
+                  <div className="w-full min-w-0" style={{ paddingLeft: indentPx }}>
                     <div className="flex items-center gap-1.5">
                       {mode === "ic" ? (
                         <button
@@ -936,13 +916,18 @@ export default function WorksheetGrid({
                         </span>
                       )}
                     </div>
-                    {(assignedVendorName || buyDivergesFromSell || (row.description && row.description.trim() !== (row.name || "").trim())) && (
+                    {row.description && row.description.trim() !== (row.name || "").trim() && (
+                      <div className="text-xs text-[var(--text-secondary)] px-1.5 mt-0.5 w-full whitespace-normal break-words leading-snug">
+                        {row.description}
+                      </div>
+                    )}
+                    {(assignedVendorName || buyDivergesFromSell) && (
                       <div className="flex items-center gap-2 mt-0.5 px-1.5 flex-wrap">
                         {viewFilter !== "BUY" && assignedVendorName && mode !== "quote" && (
                           <button
                             type="button"
                             onClick={() => onOpenDetail(row.itemId, "buy")}
-                            className="text-xs text-[var(--text-secondary)] hover:text-[var(--foreground)] truncate max-w-[200px]"
+                            className="text-xs text-[var(--text-secondary)] hover:text-[var(--foreground)]"
                             title={`NCC: ${assignedVendorName}`}
                           >
                             NCC: {assignedVendorName}
@@ -957,11 +942,6 @@ export default function WorksheetGrid({
                           >
                             SL/Ngày mua khác bán ({row.buy.quantity || "—"}×{row.buy.days || "1"}ng)
                           </button>
-                        )}
-                        {row.description && row.description.trim() !== (row.name || "").trim() && (
-                          <span className="text-xs text-[var(--text-secondary)] truncate max-w-xs" title={row.description}>
-                            {row.description}
-                          </span>
                         )}
                       </div>
                     )}
@@ -1013,7 +993,7 @@ export default function WorksheetGrid({
                         />
                       </div>
                     </td>
-                    <td className="p-2 text-right text-xs font-bold text-[var(--color-brand-800)]">
+                    <td className="p-2 text-right text-xs font-bold text-[var(--color-brand-800)] whitespace-nowrap tabular-nums">
                       {sellAmount === undefined ? "—" : displayMoney(sellAmount)}
                     </td>
                   </>
@@ -1094,7 +1074,7 @@ export default function WorksheetGrid({
                         />
                       </div>
                     </td>
-                    <td className="p-2 text-right text-xs font-bold text-[var(--info)]">
+                    <td className="p-2 text-right text-xs font-bold text-[var(--info)] whitespace-nowrap tabular-nums">
                       {buyAmount === undefined ? "—" : displayMoney(buyAmount)}
                     </td>
                     {mode === "ic" && (
@@ -1154,37 +1134,81 @@ export default function WorksheetGrid({
                 )}
 
                 {/* Row Quick Actions */}
-                <td className="p-1.5 text-center border-l border-[var(--border)]">
-                  <div className="inline-flex items-center justify-center gap-0.5">
+                <td className="p-1 text-center border-l border-[var(--border)]">
+                  <div className="inline-flex items-center justify-center gap-0.5 relative" data-paired-menu>
                     <button
                       type="button"
                       onClick={() => onOpenDetail(row.itemId, viewFilter === "BUY" ? "buy" : "general")}
-                      className="p-1 text-[var(--muted)] hover:text-[var(--foreground)] hover:bg-[var(--surface-muted)] rounded transition-colors"
+                      className="p-1 text-[var(--muted)] hover:text-[var(--foreground)] hover:bg-[var(--surface-muted)] rounded transition-colors opacity-60 group-hover:opacity-100 focus:opacity-100"
                       title={`Mở chi tiết ${row.name || ""}`}
                       aria-label={`Mở chi tiết ${row.name || ""}`}
                     >
-                      <Settings2 size={15} aria-hidden="true" />
+                      <Settings2 size={14} aria-hidden="true" />
                     </button>
                     {mode !== "ic" && (
                       <>
                         <button
                           type="button"
-                          onClick={() => onDuplicate(row.itemId)}
-                          className="p-1 text-[var(--muted)] hover:text-[var(--foreground)] hover:bg-[var(--surface-muted)] rounded transition-colors opacity-40 group-hover:opacity-100 focus:opacity-100"
-                          title="Nhân bản dòng"
-                          aria-label={`Nhân bản ${row.name || "hạng mục"}`}
+                          onClick={() => setRowMenuId(rowMenuId === row.itemId ? null : row.itemId)}
+                          className={`p-1 rounded text-[var(--muted)] hover:text-[var(--foreground)] hover:bg-[var(--surface-muted)] transition-opacity ${
+                            rowMenuId === row.itemId ? "opacity-100 bg-[var(--surface-muted)]" : "opacity-0 group-hover:opacity-100 focus:opacity-100"
+                          }`}
+                          title="Thao tác dòng"
+                          aria-label={`Thao tác ${row.name || numberLabel}`}
+                          aria-haspopup="menu"
+                          aria-expanded={rowMenuId === row.itemId}
                         >
-                          <Copy size={14} aria-hidden="true" />
+                          <MoreHorizontal size={14} aria-hidden="true" />
                         </button>
-                        <button
-                          type="button"
-                          onClick={() => onRequestDelete(row.itemId)}
-                          className="p-1 text-[var(--muted)] hover:text-[#dc2626] hover:bg-rose-50 rounded transition-colors opacity-40 group-hover:opacity-100 focus:opacity-100"
-                          title="Xóa dòng"
-                          aria-label={`Xóa ${row.name || "hạng mục"}`}
-                        >
-                          <Trash2 size={14} aria-hidden="true" />
-                        </button>
+                        {rowMenuId === row.itemId && (
+                          <div className="absolute right-0 top-full mt-1 z-50 bg-[var(--surface)] border border-[var(--border)] rounded-md shadow-lg py-1 min-w-[195px] text-left text-xs whitespace-nowrap" role="menu">
+                            <button
+                              type="button"
+                              role="menuitem"
+                              className="w-full text-left px-3 py-1.5 text-[var(--foreground)] hover:bg-[var(--surface-soft)] flex items-center gap-2"
+                              onClick={() => {
+                                onAdd("ITEM", row.parentItemId, row.itemId);
+                                setRowMenuId(null);
+                              }}
+                            >
+                              <Plus size={13} className="text-[var(--muted)]" aria-hidden="true" /> Thêm hạng mục cùng cấp
+                            </button>
+                            <button
+                              type="button"
+                              role="menuitem"
+                              className="w-full text-left px-3 py-1.5 text-[var(--foreground)] hover:bg-[var(--surface-soft)] flex items-center gap-2"
+                              onClick={() => {
+                                onAdd("GROUP", null, row.itemId);
+                                setRowMenuId(null);
+                              }}
+                            >
+                              <Plus size={13} className="text-[var(--muted)]" aria-hidden="true" /> Thêm nhóm bên dưới
+                            </button>
+                            <button
+                              type="button"
+                              role="menuitem"
+                              className="w-full text-left px-3 py-1.5 text-[var(--foreground)] hover:bg-[var(--surface-soft)] flex items-center gap-2"
+                              onClick={() => {
+                                onDuplicate(row.itemId);
+                                setRowMenuId(null);
+                              }}
+                            >
+                              <Copy size={13} className="text-[var(--muted)]" aria-hidden="true" /> Nhân bản dòng
+                            </button>
+                            <div className="my-1 border-t border-[var(--border)]" />
+                            <button
+                              type="button"
+                              role="menuitem"
+                              className="w-full text-left px-3 py-1.5 text-[#dc2626] hover:bg-rose-50 flex items-center gap-2"
+                              onClick={() => {
+                                onRequestDelete(row.itemId);
+                                setRowMenuId(null);
+                              }}
+                            >
+                              <Trash2 size={13} aria-hidden="true" /> Xóa dòng
+                            </button>
+                          </div>
+                        )}
                       </>
                     )}
                   </div>

@@ -64,6 +64,7 @@ export async function vendorPaymentAction(_previous: VendorPaymentActionState, f
       signatureData: form.get("signatureData"),
       signaturePin: form.get("signaturePin"),
     });
+    await dispatchWorkflowNotifications(result.requestId).catch(() => undefined);
     revalidatePath(`/projects/${projectId}/costflow`);
     revalidatePath("/workflow");
     return { success: result.idempotent ? "Hồ sơ ĐNTT đã tồn tại." : "Đã trình ĐNTT sau AC.", ...result };

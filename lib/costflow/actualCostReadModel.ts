@@ -90,22 +90,38 @@ function object(value: unknown): Record<string, unknown> | null {
   return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : null;
 }
 
-export async function loadActualCosts(projectId: string, actor: Actor, paymentLedger: PaymentLedgerRow[] = []) {
-  const activeActor = await prisma.user.findFirst({ where: { id: actor.id, isActive: true }, select: { id: true, role: true } });
-  if (!activeActor) return null;
-  const [project, ddGrant, normalized, removed, evidenceVault, workspace, vendorInvoiceAllocations, actualCostWorkflowRequest, sheetAggregate] = await Promise.all([
-    prisma.project.findUnique({ where: { id: projectId }, select: { id: true, ownerId: true, members: { select: { userId: true, user: { select: { name: true, isActive: true } } } } } }),
-    prisma.workflowRoleGrant.findFirst({ where: { userId: activeActor.id, role: "AC_DD", revokedAt: null }, select: { id: true } }),
+async function queryProjectEvidenceSizes(projectId: string): Promise<Map<string, number>> {
+  if (typeof prisma.$queryRaw !== "function") return new Map();
+  const rows = await prisma.$queryRaw<Array<{ id: string; size: number | null }>>`
+    SELECT "id", COALESCE(octet_length("data"), 0)::int AS "size"
+    FROM "CostFlowEvidence"
+    WHERE "projectId" = ${projectId}
+  `;
+  return new Map(rows.map(row => [row.id, Number(row.size ?? 0)]));
+}
+
+export function prefetchActualCostQueries(projectId: string) {
+  return Promise.all([
     prisma.actualCostLine.findMany({
       where: { projectId, draftRemovedAt: null },
       include: {
-        applications: { where: { state: "ACTIVE", request: { state: { notIn: ["WITHDRAWN", "REJECTED", "CANCELLED"] } } }, select: { requestId: true, amount: true, request: { select: { state: true, title: true } } } },
+        applications: {
+          where: { state: "ACTIVE", request: { state: { notIn: ["WITHDRAWN", "REJECTED", "CANCELLED"] } } },
+          select: { requestId: true, amount: true, request: { select: { state: true, title: true } } },
+        },
         versions: {
           orderBy: { version: "desc" },
           take: 1,
           include: {
             approvals: { orderBy: { createdAt: "desc" }, take: 1 },
-            evidenceLinks: { include: { evidence: { select: { id: true, name: true, mimeType: true, data: true, sha256: true, createdBy: true, createdAt: true } } }, orderBy: { createdAt: "asc" } },
+            evidenceLinks: {
+              include: {
+                evidence: {
+                  select: { id: true, name: true, mimeType: true, sha256: true, createdBy: true, createdAt: true },
+                },
+              },
+              orderBy: { createdAt: "asc" },
+            },
             fundingAllocations: { orderBy: { position: "asc" } },
           },
         },
@@ -117,41 +133,125 @@ export async function loadActualCosts(projectId: string, actor: Actor, paymentLe
       select: { id: true, createdById: true, versions: { orderBy: { version: "desc" }, take: 1, select: { description: true } } },
       orderBy: { draftRemovedAt: "desc" },
     }),
-    prisma.costFlowEvidence.findMany({
-      where: { projectId, kind: { in: [...ACTUAL_COST_EVIDENCE_KINDS] } },
-      select: { id: true, name: true, kind: true, sha256: true },
-      orderBy: { createdAt: "desc" },
-    }),
-    prisma.costFlowWorkspace.findUnique({ where: { projectId }, select: { data: true } }),
+    queryProjectEvidenceSizes(projectId),
     prisma.vendorInvoiceActualCost.findMany({
       where: { projectId, applications: { some: { state: "ACTIVE" } } },
       select: { actualCostVersionId: true, allocatedAmount: true },
-    }),
-    prisma.workflowRequest.findFirst({
-      where: { projectId, module: "COSTFLOW", kind: "ACTUAL_COST_APPROVAL" },
-      orderBy: { createdAt: "desc" },
-      select: { id: true, state: true },
     }),
     prisma.actualCostSheet.findUnique({
       where: { projectId },
       include: { revisions: { orderBy: { revision: "desc" }, take: 2 } },
     }),
   ]);
-  if (!project) return null;
-  const data = workspace?.data as unknown as FinanceData | undefined;
+}
+
+export type ActualCostPrefetchedQueries = Awaited<ReturnType<typeof prefetchActualCostQueries>>;
+
+export type ActualCostPreloadedContext = {
+  activeActor: { id: string; role: string };
+  project: {
+    id: string;
+    ownerId: string;
+    members: { userId: string; user: { name: string; isActive: boolean } }[];
+  };
+  isDd: boolean;
+  data: FinanceData | undefined;
+  evidenceVault: { id: string; name: string; kind: string; sha256: string }[];
+  actualCostWorkflowRequest: { id: string; state: string } | null;
+  knownUserNames?: ReadonlyMap<string, string>;
+  prefetched?: ActualCostPrefetchedQueries;
+};
+
+export async function loadActualCosts(
+  projectId: string,
+  actor: Actor,
+  paymentLedger: PaymentLedgerRow[] = [],
+  preloaded?: ActualCostPreloadedContext,
+) {
+  let activeActor: { id: string; role: string } | null;
+  let project: ActualCostPreloadedContext["project"] | null;
+  let isDd: boolean;
+  let data: FinanceData | undefined;
+  let evidenceVault: { id: string; name: string; kind: string; sha256: string }[];
+  let actualCostWorkflowRequest: { id: string; state: string } | null;
+  let normalized: ActualCostPrefetchedQueries[0];
+  let removed: ActualCostPrefetchedQueries[1];
+  let evidenceSizes: ActualCostPrefetchedQueries[2];
+  let vendorInvoiceAllocations: ActualCostPrefetchedQueries[3];
+  let sheetAggregate: ActualCostPrefetchedQueries[4];
+
+  if (preloaded) {
+    activeActor = preloaded.activeActor;
+    project = preloaded.project;
+    isDd = preloaded.isDd;
+    data = preloaded.data;
+    evidenceVault = preloaded.evidenceVault;
+    actualCostWorkflowRequest = preloaded.actualCostWorkflowRequest;
+    [normalized, removed, evidenceSizes, vendorInvoiceAllocations, sheetAggregate] =
+      preloaded.prefetched ?? await prefetchActualCostQueries(projectId);
+  } else {
+    const [
+      fetchedActor,
+      fetchedProject,
+      ddGrant,
+      prefetched,
+      fetchedEvidenceVault,
+      workspace,
+      fetchedWorkflowRequest,
+    ] = await Promise.all([
+      prisma.user.findFirst({ where: { id: actor.id, isActive: true }, select: { id: true, role: true } }),
+      prisma.project.findUnique({ where: { id: projectId }, select: { id: true, ownerId: true, members: { select: { userId: true, user: { select: { name: true, isActive: true } } } } } }),
+      prisma.workflowRoleGrant.findFirst({ where: { userId: actor.id, role: "AC_DD", revokedAt: null }, select: { id: true } }),
+      prefetchActualCostQueries(projectId),
+      prisma.costFlowEvidence.findMany({
+        where: { projectId, kind: { in: [...ACTUAL_COST_EVIDENCE_KINDS] } },
+        select: { id: true, name: true, kind: true, sha256: true },
+        orderBy: { createdAt: "desc" },
+      }),
+      prisma.costFlowWorkspace.findUnique({ where: { projectId }, select: { data: true } }),
+      prisma.workflowRequest.findFirst({
+        where: { projectId, module: "COSTFLOW", kind: "ACTUAL_COST_APPROVAL" },
+        orderBy: { createdAt: "desc" },
+        select: { id: true, state: true },
+      }),
+    ]);
+    activeActor = fetchedActor;
+    project = fetchedProject;
+    isDd = !!ddGrant;
+    data = workspace?.data as unknown as FinanceData | undefined;
+    evidenceVault = fetchedEvidenceVault;
+    actualCostWorkflowRequest = fetchedWorkflowRequest;
+    [normalized, removed, evidenceSizes, vendorInvoiceAllocations, sheetAggregate] = prefetched;
+  }
+
+  if (!activeActor || !project) return null;
   const activeMemberIds = project.members.filter(member => member.user.isActive).map(member => member.userId);
   const capabilities = resolveActualCostCapabilities({
     actorId: activeActor.id,
     actorRole: activeActor.role,
     isProjectMember: activeMemberIds.includes(activeActor.id),
     isProjectOwner: project.ownerId === activeActor.id,
-    isDd: !!ddGrant,
+    isDd,
     accountantId: data?.config.accountantId ?? "",
     operationUserIds: (data?.config.operationUserIds ?? []).filter(id => activeMemberIds.includes(id)),
   });
   if (!capabilities.lenses.length) return null;
   const creatorIds = [...new Set(normalized.flatMap(line => line.versions.flatMap(version => version.evidenceLinks.map(link => link.evidence.createdBy))))];
-  const creatorNames = new Map((await prisma.user.findMany({ where: { id: { in: creatorIds } }, select: { id: true, name: true } })).map(user => [user.id, user.name]));
+  const creatorNames = new Map<string, string>(preloaded?.knownUserNames ? [...preloaded.knownUserNames] : []);
+  const missingCreatorIds = creatorIds.filter(id => !creatorNames.has(id));
+  if (missingCreatorIds.length > 0) {
+    const missingCreators = await prisma.user.findMany({ where: { id: { in: missingCreatorIds } }, select: { id: true, name: true } });
+    for (const user of missingCreators) creatorNames.set(user.id, user.name);
+  }
+
+  const vendorInvoiceAppliedByVersionId = new Map<string, bigint>();
+  for (const item of vendorInvoiceAllocations) {
+    vendorInvoiceAppliedByVersionId.set(
+      item.actualCostVersionId,
+      (vendorInvoiceAppliedByVersionId.get(item.actualCostVersionId) ?? BigInt(0)) + BigInt(item.allocatedAmount),
+    );
+  }
+  const normalizedById = new Map(normalized.map(item => [item.id, item]));
 
   const normalizedLines: ActualCostReadLine[] = normalized.flatMap(line => line.versions.map(version => {
     const decision = version.approvals[0];
@@ -203,7 +303,7 @@ export async function loadActualCosts(projectId: string, actor: Actor, paymentLe
       createdById: line.createdById,
       lockedByApplications: line.applications.length > 0,
       applications: line.applications.map(application => ({ requestId: application.requestId, amount: application.amount, state: application.request.state, title: application.request.title })),
-      vendorInvoiceAppliedAmount: vendorInvoiceAllocations.filter(item => item.actualCostVersionId === version.id).reduce((sum, item) => sum + BigInt(item.allocatedAmount), BigInt(0)).toString(),
+      vendorInvoiceAppliedAmount: (vendorInvoiceAppliedByVersionId.get(version.id) ?? BigInt(0)).toString(),
       decisionReason: decision?.reason ?? "",
       acknowledgedWarningCodes: Array.isArray(decision?.warningCodes) ? decision.warningCodes.filter((value): value is string => typeof value === "string") : [],
       missingEvidenceWarnings: actualCostEvidenceWarnings(version.evidenceLinks.map(link => link.kind)),
@@ -212,7 +312,7 @@ export async function loadActualCosts(projectId: string, actor: Actor, paymentLe
         kind: link.kind,
         name: link.evidence.name,
         mimeType: link.evidence.mimeType,
-        size: link.evidence.data.byteLength,
+        size: evidenceSizes.get(link.evidence.id) ?? 0,
         sha256: link.evidence.sha256,
         createdById: link.evidence.createdBy,
         createdByName: creatorNames.get(link.evidence.createdBy) ?? "Người dùng",
@@ -223,7 +323,7 @@ export async function loadActualCosts(projectId: string, actor: Actor, paymentLe
   const groups = new Map<string, { sourceKind: "IC_LINKED" | "UNBUDGETED"; description: string; unit: string; ic: ActualCostComparison["ic"]; lines: ActualCostReadLine[] }>();
   for (const line of normalizedLines) {
     if (!line.cost) continue;
-    const snapshot = object(normalized.find(item => item.id === line.id)?.versions[0]?.sourceSnapshot);
+    const snapshot = object(normalizedById.get(line.id)?.versions[0]?.sourceSnapshot);
     const key = line.sourceKind === "IC_LINKED" ? `${line.revisionId}:${line.icLineId}` : `UNBUDGETED:${line.id}`;
     const sourceCost = object(snapshot?.cost);
     const ic = line.sourceKind === "IC_LINKED" && snapshot && sourceCost ? {

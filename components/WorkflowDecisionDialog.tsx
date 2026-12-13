@@ -35,6 +35,7 @@ export default function WorkflowDecisionDialog({ request }: { request: QueueRequ
   const trigger = useRef<HTMLButtonElement>(null);
   const router = useRouter();
   const ceoIcDecision = request.module === "COSTFLOW" && request.kind === "IC" && request.currentRole === "CEO";
+  const isSettlement = request.module === "COSTFLOW" && request.kind === "SETTLEMENT";
   const requiresSignature = request.signingMode !== "PHYSICAL" && ["ADVANCE", "VENDOR_PAYMENT", "REIMBURSEMENT", "PROPOSAL", "PROPOSAL_ADVANCE", "PROPOSAL_ADVANCE_SETTLEMENT", "SERVICE_CONTRACT"].includes(request.kind);
   const [state, action, pending] = useActionState(async (previous: WorkflowActionState, form: FormData) => {
     const result = await workflowQueueAction(previous, form);
@@ -71,6 +72,7 @@ export default function WorkflowDecisionDialog({ request }: { request: QueueRequ
             name="version"
             value={request.module === "COSTFLOW" ? request.financeVersion ?? "" : request.version}
           />
+          {isSettlement && <input type="hidden" name="settlementVersion" value={request.version} />}
           <input type="hidden" name="attemptId" value={request.currentAttemptId ?? ""} />
           <input type="hidden" name="submittedVersion" value={request.submittedVersion ?? ""} />
           <input type="hidden" name="stepIndex" value={request.currentStep} />
@@ -85,7 +87,7 @@ export default function WorkflowDecisionDialog({ request }: { request: QueueRequ
               {request.currentRole === "ACCOUNTANT" ? "Kiểm tra đạt và chuyển bước" : "Duyệt"}
             </option>
             <option value="RETURN">Trả bổ sung</option>
-            <option value="REJECT">Từ chối</option>
+            {!isSettlement && <option value="REJECT">Từ chối</option>}
           </Select>
 
           <Textarea
@@ -166,7 +168,7 @@ export default function WorkflowDecisionDialog({ request }: { request: QueueRequ
             </div>
           )}
 
-          {decision === "RETURN" && !ceoIcDecision && (
+          {decision === "RETURN" && !ceoIcDecision && !isSettlement && (
             <fieldset className="space-y-3">
               <legend className="font-medium">Nội dung cần sửa</legend>
               {corrections.map((item, index) => (

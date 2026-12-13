@@ -20,7 +20,7 @@ type OpenNextAsyncStorage = {
 const REQUEST_CACHE_NAMESPACE = "taskflow-prisma";
 const REQUEST_CACHE_CLIENT_KEY = "client";
 
-function createPrismaClient() {
+function createPrismaClient(options?: { maxConnections?: number }) {
   const connectionString = process.env.DATABASE_URL;
   if (!connectionString) {
     throw new Error("DATABASE_URL is required before Prisma can connect.");
@@ -35,10 +35,13 @@ function createPrismaClient() {
 
   const isNeon = databaseUrl.hostname.endsWith(".neon.tech");
   const schema = databaseUrl.searchParams.get("schema")?.trim() || undefined;
+  const poolConfig = options?.maxConnections
+    ? { connectionString, max: options.maxConnections }
+    : { connectionString };
 
   const adapter = isNeon
-    ? new PrismaNeon({ connectionString })
-    : new PrismaPg({ connectionString }, schema ? { schema } : undefined);
+    ? new PrismaNeon(poolConfig)
+    : new PrismaPg(poolConfig, schema ? { schema } : undefined);
 
   return new PrismaClient({ adapter });
 }
@@ -57,7 +60,9 @@ function getRequestScopedClient(store: OpenNextRequestStore) {
   const existing = requestClients.get(REQUEST_CACHE_CLIENT_KEY);
   if (existing) return existing;
 
-  const client = createPrismaClient();
+  // Cap per-request Worker pool size to stay safely within Cloudflare Workers'
+  // 6 concurrent outbound connection limit when running parallel Promise.all queries.
+  const client = createPrismaClient({ maxConnections: 4 });
   requestClients.set(REQUEST_CACHE_CLIENT_KEY, client);
   after(() => client.$disconnect());
   return client;

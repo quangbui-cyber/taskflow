@@ -14,6 +14,35 @@ export function pairedFromLegacy(quotation: Quotation | undefined, revision: IcR
     const cost = revision?.lines.find(line => line.itemId === row.itemId || line.quotationLineId === row.quotationLineId);
     return { ...structuredClone(row), sell: { ...structuredClone(row.sell), days: row.sell.days || "1" }, icLineId: cost?.id, buy: { ...blankSide(cost ? cost.days || "1" : ""), ...(cost ?? {}), notes: cost?.internalNotes ?? "", vendorId: cost?.vendorId ?? "", evidenceIds: [...(cost?.evidenceIds ?? [])], evidenceReason: cost?.evidenceReason ?? "" } };
   });
+  if (!quotation?.salesRows && !quotation?.lines?.length && revision?.tree?.length) {
+    const lineByItemId = new Map(revision.lines.map(line => [line.itemId ?? line.id, line]));
+    const childParentIds = new Set(revision.tree.map(node => node.parentItemId).filter(Boolean));
+    const treeRows: PairedRow[] = revision.tree.map(node => {
+      const cost = lineByItemId.get(node.itemId);
+      const isGroup = !node.parentItemId && !cost && childParentIds.has(node.itemId);
+      return {
+        ...blankPairedRow(node.itemId, node.parentItemId, isGroup ? "GROUP" : "ITEM"),
+        name: node.name,
+        description: node.description,
+        icLineId: cost?.id,
+        buy: cost
+          ? { ...blankSide(cost.days || "1"), ...cost, days: cost.days || "1", notes: cost.internalNotes ?? "", vendorId: cost.vendorId ?? "", evidenceIds: [...(cost.evidenceIds ?? [])], evidenceReason: cost.evidenceReason ?? "" }
+          : blankPairedRow(node.itemId, node.parentItemId, isGroup ? "GROUP" : "ITEM").buy,
+      };
+    });
+    for (const line of revision.lines) {
+      if (!treeRows.some(row => row.icLineId === line.id)) {
+        treeRows.push({
+          ...blankPairedRow(line.itemId ?? line.id),
+          name: line.description,
+          description: line.description,
+          icLineId: line.id,
+          buy: { ...blankSide(line.days || "1"), ...line, days: line.days || "1", notes: line.internalNotes ?? "", vendorId: line.vendorId ?? "", evidenceIds: [...(line.evidenceIds ?? [])], evidenceReason: line.evidenceReason ?? "" },
+        });
+      }
+    }
+    return treeRows;
+  }
   const rows: PairedRow[] = (quotation?.lines ?? []).map(line => {
     const cost = revision?.lines.find(c => c.quotationId === quotation?.id && c.quotationLineId === line.id);
     return { ...blankPairedRow(line.id), name: line.description, description: line.description, quotationLineId: line.id, icLineId: cost?.id,

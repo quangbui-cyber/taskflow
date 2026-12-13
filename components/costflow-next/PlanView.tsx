@@ -34,8 +34,11 @@ type SecondaryPanel = null | "vendors" | "schedule" | "revisions";
 
 type Props = {
   finance: Finance;
+  userId: string;
   mode: PlanMode;
   onModeChange: (mode: PlanMode) => void;
+  initialRevisionId?: string;
+  onRevisionChange?: (revisionId: string) => void;
   canCreate: boolean;
   working?: IcRevision;
   worksheetHref: (revision?: IcRevision) => string;
@@ -52,8 +55,11 @@ type Props = {
 
 export default function PlanView({
   finance,
+  userId,
   mode,
   onModeChange,
+  initialRevisionId,
+  onRevisionChange,
   canCreate,
   working,
   worksheetHref,
@@ -68,7 +74,14 @@ export default function PlanView({
     () => quotations.at(-1)?.id ?? "",
   );
   const [selectedRevisionId, setSelectedRevisionId] = useState<string>(
-    () => working?.id ?? revisions.find(r => r.effective)?.id ?? revisions.at(-1)?.id ?? "",
+    () =>
+      (initialRevisionId && revisions.some(r => r.id === initialRevisionId)
+        ? initialRevisionId
+        : undefined) ??
+      working?.id ??
+      revisions.find(r => r.effective)?.id ??
+      revisions.at(-1)?.id ??
+      "",
   );
   const [secondaryPanel, setSecondaryPanel] = useState<SecondaryPanel>(null);
   const [toolsOpen, setToolsOpen] = useState(false);
@@ -110,7 +123,7 @@ export default function PlanView({
   const isEditableDraft =
     !!activeRevision &&
     !activeRevision.effective &&
-    (!visibleRequest || visibleRequest.state === "RETURNED" || visibleRequest.state === "REJECTED");
+    (!visibleRequest || (visibleRequest.state === "DRAFT" && visibleRequest.creatorId === userId));
 
   const icLines = useMemo(() => activeRevision?.lines ?? [], [activeRevision]);
   const icCalculated = useMemo(() => {
@@ -190,7 +203,10 @@ export default function PlanView({
             <select
               aria-label="Chọn phiên bản dự toán"
               value={activeRevision?.id ?? ""}
-              onChange={e => setSelectedRevisionId(e.target.value)}
+              onChange={e => {
+                setSelectedRevisionId(e.target.value);
+                onRevisionChange?.(e.target.value);
+              }}
               className="h-8 rounded-lg border border-[#e5e7eb] bg-white px-2.5 text-xs text-[#374151]"
             >
               {revisions.map(r => (
@@ -575,7 +591,7 @@ export default function PlanView({
         </div>
       </Dialog>
 
-      {activeRevision && (
+      {activeRevision && editModalOpen && (
         <EditIcLineModal
           key={editingLine?.id ?? "new-ic-line"}
           open={editModalOpen}

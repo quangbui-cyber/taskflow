@@ -25,7 +25,7 @@ type Document = Summary & { templateId: string | null; template: Template | null
 type Submission = {attempts:{id:string;requestId:string;number:number;createdAt:string}[];historical:boolean;selection:string;currentRequestId:string;legacyMissingManifest:boolean};
 type Detail = { request: Document; users: Person[]; canTransfer: boolean; linked: { id: string; module: string; projectId: string | null; title: string } | null };
 const STATES: Record<string, string> = { DRAFT: "Nháp", SUBMITTED: "Chờ duyệt", APPROVED: "Đã duyệt", REPLACED: "Đã thay thế", RETURNED: "Đã trả", REJECTED: "Từ chối", WITHDRAWN: "Đã rút", CANCELLED: "Đã hủy" };
-const ROLES: Record<string, string> = { MANAGER: "Quản lý", ACCOUNTANT: "Kế toán", CEO: "CEO" };
+const ROLES: Record<string, string> = { MANAGER: "Quản lý", ACCOUNTANT: "Kế toán", CEO: "CEO", AC_DD: "Phó Giám đốc (DD)" };
 const ACTIONS: Record<string, string> = { APPROVE: "Duyệt", RETURN: "Trả hồ sơ", REJECT: "Từ chối", WITHDRAW: "Rút hồ sơ", TRANSFER: "Chuyển giao", SAVE_DOCUMENT: "Lưu nháp", SUBMIT_DOCUMENT: "Gửi duyệt", DECIDE_DOCUMENT: "Quyết định", TRANSFER_DOCUMENT: "Chuyển giao", ADD_REFERENCE: "Bổ sung tham khảo", UPLOAD_SIGNED: "Tải bản ký", CONFIRM_SIGNED: "Xác nhận đủ bản ký" };
 const fileHref = (id: string) => `/api/workflow/files/${id}`;
 

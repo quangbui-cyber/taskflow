@@ -29,7 +29,8 @@ import { derivePaymentProgress } from "./paymentCash";
 import { projectPaymentLedger, projectSettlementCorrectionProgress, projectSettlementObligationProgress, type BeneficiaryVerification } from "./paymentReadModel";
 import { settlementObligationDirection } from "./settlementCash";
 import { resolveProductionApprovedActualCost } from "./approvedActualCost";
-import { loadActualCosts } from "./actualCostReadModel";
+import { ACTUAL_COST_EVIDENCE_KINDS } from "./actualCost";
+import { loadActualCosts, prefetchActualCostQueries } from "./actualCostReadModel";
 import { operationAssignmentIds } from "./actualCostControlCenter";
 import { approvedActualSettlementRoute, calculateSelectedAdvanceSettlement, type AdvanceSourceSelection } from "./paymentSettlement";
 import { deriveCustomerAccounting, validateLiquidationAmounts } from "./customerAccounting";
@@ -250,45 +251,187 @@ function requestedCloseMetadata(reason: string) {
   throw new Error("Yêu cầu đóng/mở thiếu metadata phiên bản bất biến.");
 }
 
+const ACTUAL_COST_EVIDENCE_KIND_SET = new Set<string>(ACTUAL_COST_EVIDENCE_KINDS);
+
 export async function loadFinance(projectId: string, actor: Actor) {
-  const activeActor = await prisma.user.findFirst({where:{id:actor.id,isActive:true},select:{role:true}});
-  if (!activeActor) return null;
-  const [project, workspace] = await Promise.all([
-    prisma.project.findUnique({ where: { id: projectId }, select: { id: true, name: true, ownerId: true, client: { select: { id: true, name: true } }, members: { select: { userId: true } } } }),
+  const [activeActor, project, workspace, ddGrant, rawRequests] = await Promise.all([
+    prisma.user.findFirst({ where: { id: actor.id, isActive: true }, select: { id: true, role: true } }),
+    prisma.project.findUnique({
+      where: { id: projectId },
+      select: {
+        id: true,
+        name: true,
+        ownerId: true,
+        client: { select: { id: true, name: true } },
+        members: { select: { userId: true, user: { select: { name: true, isActive: true } } } },
+      },
+    }),
     prisma.costFlowWorkspace.findUnique({ where: { projectId } }),
+    prisma.workflowRoleGrant.findFirst({ where: { userId: actor.id, role: "AC_DD", revokedAt: null }, select: { id: true } }),
+    prisma.workflowRequest.findMany({
+      where: { projectId, module: "COSTFLOW" },
+      include: {
+        decisions: { orderBy: { createdAt: "asc" } },
+        approvalEvents: { orderBy: { createdAt: "asc" } },
+        signingLifecycle: { select: { mode: true, evidenceState: true } },
+        readers: { where: { userId: actor.id }, select: { userId: true } },
+        paymentLines: {
+          orderBy: { position: "asc" },
+          select: { id: true, stableKey: true, position: true, description: true, amount: true, icRevisionId: true, icLineId: true, sourceSnapshot: true, recipientKey: true, evidenceManifest: true },
+        },
+        paymentRecipients: {
+          orderBy: { recipientKey: "asc" },
+          select: { recipientKey: true, recipientType: true, displayName: true, bankName: true, accountLast4: true, sourceVersion: true, totalAmount: true },
+        },
+        paymentDiscussions: {
+          orderBy: { createdAt: "asc" },
+          select: { id: true, lineId: true, authorId: true, body: true, createdAt: true, author: { select: { name: true } } },
+        },
+      },
+      orderBy: { createdAt: "desc" },
+    }),
   ]);
-  if (!project) return null;
+  if (!activeActor || !project) return null;
+
   const savedData = workspace?.data ? hydrateLinePricingData(workspace.data as unknown as FinanceData) : undefined;
-  const ddGrant = await prisma.workflowRoleGrant.findFirst({ where: { userId: actor.id, role: "AC_DD", revokedAt: null }, select: { id: true } });
   const fullAccess = activeActor.role === "ADMIN" || !!ddGrant || savedData?.config.accountantId === actor.id || project.members.some(m => m.userId === actor.id);
-  const requests = await prisma.workflowRequest.findMany({ where: { projectId, module: "COSTFLOW" }, include: { decisions: { orderBy: { createdAt: "asc" } }, approvalEvents: { orderBy: { createdAt: "asc" } }, signingLifecycle: { select: { mode: true, evidenceState: true } } }, orderBy: { createdAt: "desc" } });
-  const readerIds = fullAccess ? [] : (await prisma.workflowRequestReader.findMany({ where: { userId: actor.id, request: { projectId, module: "COSTFLOW" } }, select: { requestId: true } })).map(row => row.requestId);
-  const visible = fullAccess ? requests : requests.filter(r => readerIds.includes(r.id) || r.creatorId === actor.id || r.cashAssigneeId === actor.id || (r.steps as ApprovalStep[]).some(s => s.assigneeId === actor.id));
-  if (!fullAccess && !visible.length) return null;
-  const cash = await prisma.costFlowCash.findMany({ where: { projectId, ...(!fullAccess ? { requestId: { in: visible.map(r => r.id) } } : {}) }, include: { normalizedAllocations: { select: { requestLineId: true, amount: true, direction: true } } }, orderBy: { createdAt: "desc" } });
-  const normalizedPaymentRequests = await prisma.workflowRequest.findMany({
-    where: { id: { in: visible.map(request => request.id) }, paymentLines: { some: {} } },
-    select: {
-      id: true,
-      kind: true,
-      title: true,
-      state: true,
-      parentId: true,
-      payload: true,
-      paymentLines: { orderBy: { position: "asc" }, select: { id: true, stableKey: true, position: true, description: true, amount: true, icRevisionId: true, icLineId: true, sourceSnapshot: true, recipientKey: true, evidenceManifest: true } },
-      paymentRecipients: { orderBy: { recipientKey: "asc" }, select: { recipientKey: true, recipientType: true, displayName: true, bankName: true, accountLast4: true, sourceVersion: true, totalAmount: true } },
-      paymentDiscussions: { orderBy: { createdAt: "asc" }, select: { id: true, lineId: true, authorId: true, body: true, createdAt: true, author: { select: { name: true } } } },
-    },
-  });
+  const rawVisible = fullAccess
+    ? rawRequests
+    : rawRequests.filter(r => r.readers.length > 0 || r.creatorId === actor.id || r.cashAssigneeId === actor.id || (r.steps as ApprovalStep[]).some(s => s.assigneeId === actor.id));
+  if (!fullAccess && !rawVisible.length) return null;
+
+  const visible = rawVisible.map(({ readers: _readers, paymentLines: _lines, paymentRecipients: _recipients, paymentDiscussions: _discussions, ...request }) => request);
+  const visibleIds = visible.map(r => r.id);
+  const normalizedPaymentRequests = rawVisible
+    .filter(request => request.paymentLines.length > 0)
+    .map(request => ({
+      id: request.id,
+      kind: request.kind,
+      title: request.title,
+      state: request.state,
+      parentId: request.parentId,
+      payload: request.payload,
+      paymentLines: request.paymentLines,
+      paymentRecipients: request.paymentRecipients,
+      paymentDiscussions: request.paymentDiscussions,
+    }));
+
   const supplements = (savedData?.evidenceSupplements ?? []).filter(s => fullAccess || visible.some(r => r.id === s.requestId));
   const linkedIds = requestEvidenceIds(visible, supplements);
-  const evidence = await prisma.costFlowEvidence.findMany({ where: { projectId, ...(!fullAccess ? { OR: [{ requestId: { in: visible.map(r => r.id) } }, { id: { in: linkedIds } }] } : {}) }, select: { id: true, name: true, kind: true, requestId: true, sha256: true, mimeType: true } });
   const visibleActors = new Set(visible.flatMap(r => [r.creatorId, r.cashAssigneeId, ...(r.steps as ApprovalStep[]).map(s => s.assigneeId), ...r.decisions.map(d => d.actorId)]));
-  const users = await prisma.user.findMany({ where: fullAccess ? { isActive: true } : { id: { in: [...visibleActors] } }, select: { id: true, name: true, role: true, managerId: true }, orderBy: { name: "asc" } });
-  const files = fullAccess ? await prisma.projectFile.findMany({ where: { projectId }, select: { id: true, name: true }, orderBy: { createdAt: "desc" } }) : [];
-  const history = fullAccess ? await prisma.costFlowHistory.findMany({ where: { projectId }, select: { id: true, actorId: true, action: true, version: true, createdAt: true }, orderBy: { version: "desc" }, take: 50 }) : [];
-  const clients = fullAccess ? await prisma.client.findMany({ select: { id: true, name: true }, orderBy: { name: "asc" } }) : [];
-  const suppliers = fullAccess ? await listCompanySuppliers(prisma) : [];
+
+  const [
+    cash,
+    evidence,
+    users,
+    files,
+    history,
+    clients,
+    suppliers,
+    settlementDossierRaw,
+    settlementRecipientSnapshots,
+    prefetchedActualCosts,
+    customerLiquidations,
+    customerCashIns,
+    rawAcceptanceSnapshots,
+    exportSources,
+    correction,
+  ] = await Promise.all([
+    prisma.costFlowCash.findMany({
+      where: { projectId, ...(!fullAccess ? { requestId: { in: visibleIds } } : {}) },
+      include: { normalizedAllocations: { select: { requestLineId: true, amount: true, direction: true } } },
+      orderBy: { createdAt: "desc" },
+    }),
+    prisma.costFlowEvidence.findMany({
+      where: { projectId, ...(!fullAccess ? { OR: [{ requestId: { in: visibleIds } }, { id: { in: linkedIds } }] } : {}) },
+      select: { id: true, name: true, kind: true, requestId: true, sha256: true, mimeType: true },
+      orderBy: { createdAt: "desc" },
+    }),
+    prisma.user.findMany({
+      where: fullAccess ? { isActive: true } : { id: { in: [...visibleActors] } },
+      select: { id: true, name: true, role: true, managerId: true },
+      orderBy: { name: "asc" },
+    }),
+    fullAccess
+      ? prisma.projectFile.findMany({ where: { projectId }, select: { id: true, name: true }, orderBy: { createdAt: "desc" } })
+      : Promise.resolve([]),
+    fullAccess
+      ? prisma.costFlowHistory.findMany({ where: { projectId }, select: { id: true, actorId: true, action: true, version: true, createdAt: true }, orderBy: { version: "desc" }, take: 50 })
+      : Promise.resolve([]),
+    fullAccess
+      ? prisma.client.findMany({ select: { id: true, name: true }, orderBy: { name: "asc" } })
+      : Promise.resolve([]),
+    fullAccess
+      ? listCompanySuppliers(prisma, { includeHistory: false })
+      : Promise.resolve([]),
+    fullAccess
+      ? prisma.projectSettlementDossier.findUnique({
+          where: { projectId },
+          include: {
+            versions: {
+              orderBy: { version: "desc" },
+              include: {
+                request: { select: { id: true, state: true, version: true, currentStep: true, currentAttemptId: true, steps: true, cashAssigneeId: true } },
+                obligations: {
+                  orderBy: { recipientKey: "asc" },
+                  include: {
+                    locks: { select: { id: true } },
+                    cashAllocations: { include: { cash: { select: { direction: true, evidenceId: true } } } },
+                  },
+                },
+                evidence: { select: { id: true, evidenceId: true, kind: true, sha256: true, addedById: true, createdAt: true } },
+                locks: { select: { id: true, actualCostApplicationId: true, advanceApplicationId: true, sourceCashAllocationId: true, lockedAt: true } },
+              },
+            },
+          },
+        })
+      : Promise.resolve(null),
+    fullAccess
+      ? prisma.paymentRecipientSnapshot.findMany({
+          where: { projectId },
+          distinct: ["recipientKey"],
+          orderBy: { createdAt: "desc" },
+          select: { recipientKey: true, displayName: true, bankName: true, accountLast4: true },
+        })
+      : Promise.resolve([]),
+    fullAccess
+      ? prefetchActualCostQueries(projectId)
+      : Promise.resolve(undefined),
+    fullAccess
+      ? prisma.customerLiquidation.findMany({ where: { projectId }, include: { evidence: { select: { id: true, name: true, sha256: true } } }, orderBy: { version: "asc" } })
+      : Promise.resolve([]),
+    fullAccess
+      ? prisma.customerCashIn.findMany({ where: { projectId }, include: { evidence: { select: { id: true, name: true, sha256: true } } }, orderBy: [{ occurredAt: "asc" }, { createdAt: "asc" }] })
+      : Promise.resolve([]),
+    fullAccess
+      ? prisma.customerAcceptanceSnapshot.findMany({
+          where: { projectId },
+          select: { id: true, version: true, quotationId: true, projection: true, createdAt: true },
+          orderBy: { version: "desc" },
+          take: 20,
+        })
+      : Promise.resolve([]),
+    fullAccess
+      ? prisma.settlementExportSourceProjection.findMany({
+          where: { projectId },
+          orderBy: [{ family: "asc" }, { sourceVersion: "desc" }, { createdAt: "desc" }],
+          select: { id: true, family: true, sourceKind: true, sourceId: true, sourceVersion: true, projectionHash: true, signingState: true },
+        })
+      : Promise.resolve([]),
+    fullAccess
+      ? prisma.settlementCorrectionAttempt.findFirst({
+          where: { projectId },
+          orderBy: { createdAt: "desc" },
+          include: {
+            baseVersion: { include: { obligations: { include: { cashAllocations: true } } } },
+            correctionVersion: { include: { request: { include: { signingLifecycle: true } }, obligations: { include: { cashAllocations: { include: { cash: true } } } } } },
+            obligationPairs: true,
+          },
+        })
+      : Promise.resolve(null),
+  ]);
+
+  const suppliersById = new Map(suppliers.map(supplier => [supplier.id, supplier]));
   const normalizedById = new Map(normalizedPaymentRequests.map(request => [request.id, request]));
   const paymentSnapshot = (request: typeof normalizedPaymentRequests[number]): PaymentDossierSnapshot => {
     const paymentPayload = request.payload && typeof request.payload === "object" ? request.payload as Record<string, unknown> : {};
@@ -329,7 +472,7 @@ export async function loadFinance(projectId: string, actor: Actor) {
         return { ...recipient, ...derivePaymentProgress(recipient.totalAmount, paidOut.toString()) };
       }),
       supplierSnapshots: submittedSupplierTuples.map(snapshot => {
-        const currentSupplier = suppliers.find(supplier => supplier.id === snapshot.supplierId);
+        const currentSupplier = suppliersById.get(snapshot.supplierId);
         const currentAccount = currentSupplier?.accounts.find(account => account.id === snapshot.bankAccountId);
         const currentSupplierVersionId = currentSupplier?.version.id ?? null;
         const currentBankVersionId = currentAccount?.bankVersionId ?? null;
@@ -348,30 +491,15 @@ export async function loadFinance(projectId: string, actor: Actor) {
       diff: parent ? diffPaymentDossiers(paymentSnapshot(parent), paymentSnapshot(request)) : null,
     };
   });
-  const settlementQueueVersion = fullAccess ? await prisma.projectSettlementVersion.findFirst({
-    where: { projectId, request: { state: "APPROVED" }, locks: { some: {} } },
-    orderBy: { version: "desc" },
-    include: {
-      dossier: { select: { id: true } },
-      request: { select: { id: true, cashAssigneeId: true } },
-      obligations: {
-        include: {
-          locks: { select: { id: true } },
-          cashAllocations: { include: { cash: { select: { direction: true, evidenceId: true } } } },
-        },
-      },
-    },
-  }) : null;
-  const settlementRecipientSnapshots = settlementQueueVersion ? await prisma.paymentRecipientSnapshot.findMany({
-    where: { projectId, recipientKey: { in: settlementQueueVersion.obligations.map(item => item.recipientKey) } },
-    orderBy: { createdAt: "desc" },
-    select: { recipientKey: true, displayName: true, bankName: true, accountLast4: true },
-  }) : [];
+
+  const settlementQueueVersion = settlementDossierRaw
+    ? settlementDossierRaw.versions.find(v => v.request.state === "APPROVED" && v.locks.length > 0) ?? null
+    : null;
   const settlementRecipientByKey = new Map<string, typeof settlementRecipientSnapshots[number]>();
   for (const recipient of settlementRecipientSnapshots) {
     if (!settlementRecipientByKey.has(recipient.recipientKey)) settlementRecipientByKey.set(recipient.recipientKey, recipient);
   }
-  const settlementCashProjection = settlementQueueVersion ? {
+  const settlementCashProjection = settlementQueueVersion && settlementDossierRaw ? {
     obligations: settlementQueueVersion.obligations.flatMap(obligation => {
       const direction = settlementObligationDirection(obligation.direction);
       if (!direction || obligation.amountDue === "0") return [];
@@ -380,7 +508,7 @@ export async function loadFinance(projectId: string, actor: Actor) {
       const employee = obligation.recipientKey.startsWith("USER:") ? users.find(item => item.id === obligation.recipientKey.slice(5)) : undefined;
       return [{
         projectId,
-        dossierId: settlementQueueVersion.dossier.id,
+        dossierId: settlementDossierRaw.id,
         dossierVersionId: settlementQueueVersion.id,
         requestId: settlementQueueVersion.request.id,
         obligationId: obligation.id,
@@ -433,49 +561,27 @@ export async function loadFinance(projectId: string, actor: Actor) {
     legacy: visible.map(request => ({ id: request.id, projectId: request.projectId, kind: request.kind, title: request.title, state: request.state, payload: request.payload })),
     cash: cash.map(item => ({ id: item.id, projectId: item.projectId, requestId: item.requestId, recipientKey: item.recipientKey, direction: item.direction, amount: item.amount, evidenceId: item.evidenceId, normalizedAllocations: item.normalizedAllocations })),
     financialCloseState: savedData?.closed ? "CLOSED" : "OPEN",
-    settlement: settlementQueueVersion ? {
-      obligations: settlementQueueVersion.obligations.flatMap(obligation => {
-        const direction = settlementObligationDirection(obligation.direction);
-        if (!direction || obligation.amountDue === "0") return [];
-        const snapshot = settlementRecipientByKey.get(obligation.recipientKey);
-        const vendor = obligation.recipientKey.startsWith("VENDOR:") ? savedData?.beneficiaries.find(item => `VENDOR:${item.id}` === obligation.recipientKey) : undefined;
-        const employee = obligation.recipientKey.startsWith("USER:") ? users.find(item => item.id === obligation.recipientKey.slice(5)) : undefined;
-        return [{
-          projectId,
-          dossierId: settlementQueueVersion.dossier.id,
-          dossierVersionId: settlementQueueVersion.id,
-          requestId: settlementQueueVersion.request.id,
-          obligationId: obligation.id,
-          recipientKey: obligation.recipientKey,
-          recipientType: obligation.recipientType,
-          recipientName: snapshot?.displayName ?? vendor?.name ?? employee?.name ?? obligation.recipientKey,
-          bankName: snapshot?.bankName ?? vendor?.bank ?? null,
-          accountLast4: snapshot?.accountLast4 ?? (vendor?.account ? vendor.account.replace(/\D/g, "").slice(-4) || null : null),
-          direction,
-          amountDue: obligation.amountDue,
-          locked: obligation.locks.length > 0,
-          sourceKind: "SETTLEMENT" as const,
-        }];
-      }),
-      allocations: settlementQueueVersion.obligations.flatMap(obligation => obligation.cashAllocations.map(allocation => ({
-        projectId,
-        dossierVersionId: settlementQueueVersion.id,
-        obligationId: obligation.id,
-        recipientKey: obligation.recipientKey,
-        direction: allocation.cash.direction === "IN" ? "IN" as const : "OUT" as const,
-        amount: allocation.amount,
-        cashId: allocation.cashId,
-        idempotencyKey: allocation.idempotencyKey,
-        commandFingerprint: allocation.commandFingerprint,
-        evidenceId: allocation.cash.evidenceId,
-      }))),
-    } : undefined,
+    settlement: settlementQueueVersion ? settlementCashProjection : undefined,
   });
-  const actualCosts = fullAccess ? await loadActualCosts(projectId, actor, paymentLedger) : null;
-  const [customerLiquidations, customerCashIns] = fullAccess ? await Promise.all([
-    prisma.customerLiquidation.findMany({ where: { projectId }, include: { evidence: { select: { id: true, name: true, sha256: true } } }, orderBy: { version: "asc" } }),
-    prisma.customerCashIn.findMany({ where: { projectId }, include: { evidence: { select: { id: true, name: true, sha256: true } } }, orderBy: [{ occurredAt: "asc" }, { createdAt: "asc" }] }),
-  ]) : [[], []];
+
+  const latestActualCostRequest = visible.find(r => r.kind === "ACTUAL_COST_APPROVAL");
+  const actualCosts = fullAccess
+    ? await loadActualCosts(projectId, actor, paymentLedger, {
+        activeActor,
+        project,
+        isDd: !!ddGrant,
+        data: savedData,
+        evidenceVault: evidence
+          .filter(item => ACTUAL_COST_EVIDENCE_KIND_SET.has(item.kind))
+          .map(({ id, name, kind, sha256 }) => ({ id, name, kind, sha256 })),
+        actualCostWorkflowRequest: latestActualCostRequest
+          ? { id: latestActualCostRequest.id, state: latestActualCostRequest.state }
+          : null,
+        knownUserNames: new Map(users.map(user => [user.id, user.name])),
+        prefetched: prefetchedActualCosts,
+      })
+    : null;
+
   let quotation: { net: string; gross: string } | null = null;
   const latestQuotation = savedData?.quotations?.at(-1);
   if (latestQuotation) {
@@ -495,43 +601,23 @@ export async function loadFinance(projectId: string, actor: Actor) {
     actualCosts: (actualCosts?.lines ?? []).flatMap(line => line.cost ? [{ stableLineId: line.stableLineId, source: line.source, cost: line.cost }] : []),
   });
   const canManageCustomerAccounting = activeActor.role === "ADMIN" || project.members.some(item => item.userId === actor.id);
-  const customerAcceptanceSnapshots = fullAccess ? (await prisma.customerAcceptanceSnapshot.findMany({
-    where: { projectId },
-    select: { id: true, version: true, quotationId: true, projection: true, createdAt: true },
-    orderBy: { version: "desc" },
-    take: 20,
-  })).flatMap(snapshot => {
+  const customerAcceptanceSnapshots = rawAcceptanceSnapshots.flatMap(snapshot => {
     const projection = parseCustomerAcceptanceProjection(snapshot.projection);
     return projection ? [{ id: snapshot.id, version: snapshot.version, quotationId: snapshot.quotationId, projection, createdAt: snapshot.createdAt.toISOString() }] : [];
-  }) : [];
-  const exportSources = fullAccess ? await prisma.settlementExportSourceProjection.findMany({
-    where: { projectId },
-    orderBy: [{ family: "asc" }, { sourceVersion: "desc" }, { createdAt: "desc" }],
-    select: { id: true, family: true, sourceKind: true, sourceId: true, sourceVersion: true, projectionHash: true, signingState: true },
-  }) : [];
-  const settlementDossier = fullAccess ? await prisma.projectSettlementDossier.findUnique({
-    where: { projectId },
-    include: {
-      versions: {
-        orderBy: { version: "desc" },
-        include: {
-          request: { select: { id: true, state: true, version: true, currentStep: true, currentAttemptId: true, steps: true } },
-          obligations: { orderBy: { recipientKey: "asc" } },
-          evidence: { select: { id: true, evidenceId: true, kind: true, sha256: true, addedById: true, createdAt: true } },
-          locks: { select: { id: true, actualCostApplicationId: true, advanceApplicationId: true, sourceCashAllocationId: true, lockedAt: true } },
-        },
-      },
-    },
-  }) : null;
-  const correction = fullAccess ? await prisma.settlementCorrectionAttempt.findFirst({
-    where: { projectId },
-    orderBy: { createdAt: "desc" },
-    include: {
-      baseVersion: { include: { obligations: { include: { cashAllocations: true } } } },
-      correctionVersion: { include: { request: { include: { signingLifecycle: true } }, obligations: { include: { cashAllocations: { include: { cash: true } } } } } },
-      obligationPairs: true,
-    },
-  }) : null;
+  });
+  const settlementDossier = settlementDossierRaw
+    ? {
+        ...settlementDossierRaw,
+        versions: settlementDossierRaw.versions.map(version => {
+          const { cashAssigneeId: _cashAssigneeId, ...requestRest } = version.request;
+          return {
+            ...version,
+            request: requestRest,
+            obligations: version.obligations.map(({ locks: _locks, cashAllocations: _allocations, ...obligation }) => obligation),
+          };
+        }),
+      }
+    : null;
   const correctionProgress = correction?.correctionVersion ? projectSettlementCorrectionProgress({
     obligations: correction.correctionVersion.obligations.flatMap(obligation => {
       const direction = settlementObligationDirection(obligation.direction);
@@ -592,7 +678,8 @@ export async function loadFinance(projectId: string, actor: Actor) {
     signingState: correction.correctionVersion?.request.signingLifecycle?.evidenceState ?? "NOT_CREATED",
     baseObligations: correction.baseVersion.obligations.map(obligation => ({ id: obligation.id, recipientKey: obligation.recipientKey, amountDue: obligation.amountDue, paidAmount: obligation.cashAllocations.reduce((total, row) => total + BigInt(row.amount), BigInt(0)).toString() })),
   } : null;
-  return { project: { ...project, members: fullAccess ? project.members : [], client: fullAccess ? project.client : null }, clients, suppliers, fullAccess, canManageCustomerAccounting, canManageSettlementCash, settlementObligationProgress, version: workspace?.version ?? 0, data: fullAccess && savedData ? savedData : { ...emptyFinance(), closed: savedData?.closed ?? false }, requests: visible.map(({ signingLifecycle, ...request }) => ({ ...request, signingMode: signingLifecycle?.mode ?? null, signingEvidenceState: signingLifecycle?.evidenceState ?? null })), cash, users, files, evidence, supplements, history, paymentDossiers, paymentLedger, actualCosts, customerAccounting, customerAcceptanceSnapshots, exportSources, settlementDossier, settlementCorrection };
+  const projectMembers = fullAccess ? project.members.map(({ userId }) => ({ userId })) : [];
+  return { project: { id: project.id, name: project.name, ownerId: project.ownerId, members: projectMembers, client: fullAccess ? project.client : null }, clients, suppliers, fullAccess, canManageCustomerAccounting, canManageSettlementCash, settlementObligationProgress, version: workspace?.version ?? 0, data: fullAccess && savedData ? savedData : { ...emptyFinance(), closed: savedData?.closed ?? false }, requests: visible.map(({ signingLifecycle, ...request }) => ({ ...request, signingMode: signingLifecycle?.mode ?? null, signingEvidenceState: signingLifecycle?.evidenceState ?? null })), cash, users, files, evidence, supplements, history, paymentDossiers, paymentLedger, actualCosts, customerAccounting, customerAcceptanceSnapshots, exportSources, settlementDossier, settlementCorrection };
 }
 
 function correctionScopesForRead(value: Prisma.JsonValue) {
@@ -1430,7 +1517,15 @@ export async function executeFinance(projectId: string, expectedVersion: number,
         const lineEvidence = [...new Set(lines.flatMap(l => l.evidenceIds ?? []))];
         if (lineEvidence.some(id => typeof id !== "string") || (lineEvidence.length && await tx.costFlowEvidence.count({ where: { projectId, id: { in: lineEvidence } } }) !== lineEvidence.length)) throw new Error("Minh chứng dòng phải thuộc project.");
         if (new Set(lines.map(l => l.id)).size !== lines.length) throw new Error("ID dòng bị trùng.");
-        if (lines.some(l => l.vendorId && !data.beneficiaries.some(b => b.id === l.vendorId))) throw new Error("NCC không thuộc project.");
+        for (const line of lines) {
+          if (!line.vendorId) continue;
+          const normalizedVendorId = await resolveSupplierId(tx, projectId, line.vendorId);
+          if (normalizedVendorId) {
+            line.vendorId = normalizedVendorId;
+          } else if (!data.beneficiaries.some(b => b.id === line.vendorId)) {
+            throw new Error("NCC không thuộc project.");
+          }
+        }
         const poIds = form.getAll("poIds").map(String);
         if (poIds.some(id => !data.pos.some(po => po.id === id))) throw new Error("PO không thuộc project.");
         const briefIds = [...new Set(form.getAll("briefIds").map(String))];
@@ -1664,6 +1759,8 @@ export async function executeFinance(projectId: string, expectedVersion: number,
       }
       case "DECIDE": {
         if (!request || !steps) throw new Error("Không tìm thấy hồ sơ.");
+        if (request.kind === "SETTLEMENT") throw new Error("Hồ sơ quyết toán phải được duyệt qua quy trình quyết toán chuẩn.");
+        if (request.kind === "ACTUAL_COST_APPROVAL") throw new Error("Bảng AC phải được Phó Giám đốc duyệt trực tiếp tại tab Thực chi (AC).");
         const submittedVersion = await approvalSubmittedVersion();
         assertApprovalToken(request, form, submittedVersion);
         const role = steps[request.currentStep]?.role;

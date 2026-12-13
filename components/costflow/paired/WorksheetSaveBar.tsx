@@ -164,7 +164,10 @@ export default function WorksheetSaveBar({
             <div className="text-xs font-semibold text-[#111827]">{state.success}</div>
             {mode !== "quote" && state.revisionId && (
               <div className="flex items-center gap-3 mt-1 text-xs">
-                <Link className="text-[#2563eb] hover:underline" href={`/projects/${projectId}/costflow?tab=ic`}>
+                <Link
+                  className="text-[#2563eb] hover:underline"
+                  href={`/projects/${projectId}/costflow?tab=ic&revisionId=${encodeURIComponent(state.revisionId)}`}
+                >
                   Mở Internal Cost
                 </Link>
                 {state.requestId && (

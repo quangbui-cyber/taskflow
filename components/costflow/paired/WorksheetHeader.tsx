@@ -2,7 +2,7 @@
 
 import { useState, type ReactNode } from "react";
 import Link from "next/link";
-import { Plus, ChevronsDownUp, ChevronsUpDown, Paperclip } from "lucide-react";
+import { Plus, ChevronsDownUp, ChevronsUpDown, Paperclip, Split } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { displayMoney } from "@/lib/costflow/money";
 import type { Quotation } from "@/lib/costflow/types";
@@ -34,6 +34,7 @@ export interface WorksheetHeaderProps {
   onOpenEvidenceTargets: (targets: string[]) => void;
   onOpenGlobalEvidence: () => void;
   onOpenSettings: () => void;
+  onOpenIcStructure?: () => void;
   onFinalize: () => void;
   onBack: () => void;
 }
@@ -63,9 +64,12 @@ export default function WorksheetHeader({
   onOpenEvidenceTargets,
   onOpenGlobalEvidence,
   onOpenSettings,
+  onOpenIcStructure,
   onFinalize
 }: WorksheetHeaderProps) {
   const [addOpen, setAddOpen] = useState(false);
+
+  const isCollapsedAny = visibleRowsCount < totalRowsCount;
 
   return (
     <>
@@ -139,14 +143,14 @@ export default function WorksheetHeader({
                 className={`tf-worksheet-view-btn ${viewFilter === "SELL" ? "is-active" : ""}`}
                 onClick={() => onViewFilterChange("SELL")}
               >
-                Chỉ Báo giá khách
+                Báo giá
               </button>
               <button
                 type="button"
                 className={`tf-worksheet-view-btn ${viewFilter === "BUY" ? "is-active" : ""}`}
                 onClick={() => onViewFilterChange("BUY")}
               >
-                Chỉ Giá vốn IC
+                Giá vốn IC
               </button>
             </div>
           )}
@@ -161,7 +165,7 @@ export default function WorksheetHeader({
                 aria-expanded={addOpen}
                 onClick={() => setAddOpen(v => !v)}
               >
-                <Plus size={14} aria-hidden="true" /> Thêm dòng
+                <Plus size={14} aria-hidden="true" /> Thêm
               </button>
               {addOpen && (
                 <PairedInsertMenu
@@ -186,36 +190,49 @@ export default function WorksheetHeader({
             </div>
           )}
 
-          {/* Zone 3: Secondary controls & Utilities (only show group controls when groups exist) */}
+          {/* Single smart toggle for collapse/expand groups */}
           {groupRowsCount > 0 && (
-            <>
-              <button
-                type="button"
-                className="tf-worksheet-btn-pill"
-                onClick={onCollapseGroups}
-                title="Thu gọn nhanh về các nhóm"
-              >
-                <ChevronsDownUp size={14} aria-hidden="true" /> Thu gọn nhóm ({groupRowsCount})
-              </button>
-              <button
-                type="button"
-                className="tf-worksheet-btn-pill"
-                onClick={onExpandAll}
-                title="Mở rộng toàn bộ các dòng"
-              >
-                <ChevronsUpDown size={14} aria-hidden="true" /> Mở rộng tất cả
-              </button>
-            </>
-          )}
-
-          {selectedCount > 0 && mode !== "quote" && (
             <button
               type="button"
               className="tf-worksheet-btn-pill"
+              onClick={isCollapsedAny ? onExpandAll : onCollapseGroups}
+              title={isCollapsedAny ? "Mở rộng toàn bộ các nhóm" : `Thu gọn ${groupRowsCount} nhóm`}
+            >
+              {isCollapsedAny ? (
+                <>
+                  <ChevronsUpDown size={14} aria-hidden="true" /> Mở rộng ({visibleRowsCount}/{totalRowsCount})
+                </>
+              ) : (
+                <>
+                  <ChevronsDownUp size={14} aria-hidden="true" /> Thu gọn
+                </>
+              )}
+            </button>
+          )}
+        </div>
+
+        {/* Right Zone: IC tools & selection actions */}
+        <div className="tf-worksheet-toolbar-group tf-worksheet-toolbar-right">
+          {selectedCount > 0 && mode !== "quote" && (
+            <button
+              type="button"
+              className="tf-worksheet-btn-pill is-accent"
               disabled={locked}
               onClick={() => onOpenEvidenceTargets([])}
+              title={`Gắn file minh chứng cho ${selectedCount} dòng đang chọn`}
             >
-              <Paperclip size={14} aria-hidden="true" /> Gắn cho {selectedCount} dòng
+              <Paperclip size={14} aria-hidden="true" /> Gắn ({selectedCount})
+            </button>
+          )}
+          {onOpenIcStructure && (
+            <button
+              type="button"
+              className="tf-worksheet-btn-pill"
+              disabled={pending}
+              onClick={onOpenIcStructure}
+              title="Tách 1 dòng IC ra nhiều NCC hoặc gộp nhiều dòng IC thành 1 gói"
+            >
+              <Split size={14} aria-hidden="true" /> Tách / gộp IC
             </button>
           )}
           {mode !== "quote" && (
@@ -223,20 +240,12 @@ export default function WorksheetHeader({
               type="button"
               className="tf-worksheet-btn-pill"
               onClick={onOpenGlobalEvidence}
+              title="Tài liệu minh chứng dùng chung cho toàn bộ IC"
             >
               <Paperclip size={14} aria-hidden="true" /> Minh chứng ({globalEvidenceCount})
             </button>
           )}
         </div>
-
-        {/* Counter — only show when filtered/collapsed */}
-        {visibleRowsCount !== totalRowsCount && (
-          <div className="tf-worksheet-toolbar-group">
-            <span className="text-xs text-[var(--text-secondary)]">
-              Hiển thị <strong>{visibleRowsCount}</strong> / <strong>{totalRowsCount}</strong> dòng
-            </span>
-          </div>
-        )}
       </div>
     </>
   );

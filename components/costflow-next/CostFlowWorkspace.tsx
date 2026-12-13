@@ -1,5 +1,6 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import {
@@ -11,18 +12,39 @@ import {
   Plus,
   Users,
 } from "lucide-react";
-import { RequestInspectionModal } from "@/components/ApprovalRequestsPanel";
 import type { CostFlowCloseSubTab, Finance } from "@/components/CostFlowPanel";
-import ExpenseRequestModal from "@/components/ExpenseRequestModal";
-import CostFlowSettingsDrawer from "@/components/costflow/navigation/CostFlowSettingsDrawer";
 import { CostFlowToastProvider } from "@/components/costflow/ui/ToastProvider";
 import { ordinaryApprovalSteps } from "@/lib/costflow/approvalChain";
 import { workingIcRevision } from "@/lib/costflow/budgetRevisions";
 import type { IcRevision } from "@/lib/costflow/types";
-import CloseView from "./CloseView";
 import OverviewView from "./OverviewView";
-import PlanView, { type PlanMode } from "./PlanView";
-import SpendingView, { type SpendingMode } from "./SpendingView";
+import type { PlanMode } from "./PlanView";
+import type { SpendingMode } from "./SpendingView";
+
+function TabLoadingFallback() {
+  return (
+    <div className="space-y-4 py-6" role="status" aria-label="Đang tải phân mục">
+      <div className="h-9 w-64 animate-pulse rounded-lg bg-zinc-100" />
+      <div className="space-y-3 rounded-xl border border-zinc-200 bg-white p-5">
+        <div className="h-5 w-48 animate-pulse rounded bg-zinc-200" />
+        <div className="h-10 w-full animate-pulse rounded bg-zinc-100" />
+        <div className="h-10 w-full animate-pulse rounded bg-zinc-100" />
+        <div className="h-10 w-full animate-pulse rounded bg-zinc-100" />
+      </div>
+    </div>
+  );
+}
+
+const PlanView = dynamic(() => import("./PlanView"), { loading: TabLoadingFallback });
+const SpendingView = dynamic(() => import("./SpendingView"), { loading: TabLoadingFallback });
+const CloseView = dynamic(() => import("./CloseView"), { loading: TabLoadingFallback });
+const RequestInspectionModal = dynamic(
+  () => import("@/components/ApprovalRequestsPanel").then(mod => mod.RequestInspectionModal),
+);
+const ExpenseRequestModal = dynamic(() => import("@/components/ExpenseRequestModal"));
+const CostFlowSettingsDrawer = dynamic(
+  () => import("@/components/costflow/navigation/CostFlowSettingsDrawer"),
+);
 
 type MainTab = "overview" | "plan" | "spending" | "close";
 
@@ -76,17 +98,24 @@ export default function CostFlowWorkspace({
   user,
   initialTab,
   initialSubTab,
+  initialRevisionId,
 }: {
   finance: Finance;
   user: { id: string; role: string };
   initialTab?: string;
   initialSubTab?: string;
+  initialRevisionId?: string;
 }) {
   const initial = resolveInitialState(initialTab, initialSubTab);
   const [tab, setTab] = useState<MainTab>(initial.tab);
   const [planMode, setPlanMode] = useState<PlanMode>(initial.planMode);
   const [spendingMode, setSpendingMode] = useState<SpendingMode>(initial.spendingMode);
   const [closeSub, setCloseSub] = useState<CostFlowCloseSubTab>(initial.closeSub);
+  const [selectedRevisionId, setSelectedRevisionId] = useState<string | undefined>(() =>
+    initialRevisionId && finance.data.revisions.some(r => r.id === initialRevisionId)
+      ? initialRevisionId
+      : undefined,
+  );
 
   const canCreate = finance.fullAccess && ["ADMIN", "ACCOUNT"].includes(user.role);
   const [createQuotationOpen, setCreateQuotationOpen] = useState(false);
@@ -147,13 +176,25 @@ export default function CostFlowWorkspace({
     };
   }, [menuOpen]);
 
-  const syncUrl = (nextTab: MainTab, nextPlan?: PlanMode, nextSpend?: SpendingMode, nextClose?: CostFlowCloseSubTab) => {
+  const syncUrl = (
+    nextTab: MainTab,
+    nextPlan?: PlanMode,
+    nextSpend?: SpendingMode,
+    nextClose?: CostFlowCloseSubTab,
+    nextRevisionId?: string | null,
+  ) => {
     if (typeof window === "undefined") return;
     const url = new URL(window.location.href);
     url.searchParams.delete("tab");
     url.searchParams.delete("sub");
+    url.searchParams.delete("revisionId");
     if (nextTab === "plan") {
-      url.searchParams.set("tab", (nextPlan ?? planMode) === "ic" ? "ic" : "scope");
+      const resolvedPlan = nextPlan ?? planMode;
+      url.searchParams.set("tab", resolvedPlan === "ic" ? "ic" : "scope");
+      const revId = nextRevisionId === null ? undefined : (nextRevisionId ?? selectedRevisionId);
+      if (resolvedPlan === "ic" && revId) {
+        url.searchParams.set("revisionId", revId);
+      }
     } else if (nextTab === "spending") {
       url.searchParams.set("tab", (nextSpend ?? spendingMode) === "ac" ? "expense" : "approvals");
     } else if (nextTab === "close") {
@@ -171,7 +212,12 @@ export default function CostFlowWorkspace({
 
   const worksheetHref = (rev?: IcRevision) => {
     const params = new URLSearchParams();
-    if (latestQuotation) params.set("quotationId", latestQuotation.id);
+    const revQuotationId =
+      rev?.quotationId && finance.data.quotations?.some(q => q.id === rev.quotationId)
+        ? rev.quotationId
+        : undefined;
+    const targetQuotationId = revQuotationId ?? latestQuotation?.id;
+    if (targetQuotationId) params.set("quotationId", targetQuotationId);
     if (rev) params.set("revisionId", rev.id);
     const qs = params.toString();
     return `/projects/${finance.project.id}/costflow/paired${qs ? `?${qs}` : ""}`;
@@ -274,7 +320,7 @@ export default function CostFlowWorkspace({
                     Mở bảng tính chi tiết
                   </Link>
                   <Link
-                    href="/vendors"
+                    href="/suppliers"
                     role="menuitem"
                     onClick={() => setMenuOpen(false)}
                     className="cfn-menu-item"
@@ -284,7 +330,7 @@ export default function CostFlowWorkspace({
                   </Link>
                   <div className="cfn-menu-sep" />
                   <Link
-                    href={`/projects/${finance.project.id}/files`}
+                    href={`/projects/${finance.project.id}?tab=files`}
                     role="menuitem"
                     onClick={() => setMenuOpen(false)}
                     className="cfn-menu-item"
@@ -375,10 +421,16 @@ export default function CostFlowWorkspace({
           {tab === "plan" && (
             <PlanView
               finance={finance}
+              userId={user.id}
               mode={planMode}
               onModeChange={m => {
                 setPlanMode(m);
                 syncUrl("plan", m);
+              }}
+              initialRevisionId={selectedRevisionId}
+              onRevisionChange={revId => {
+                setSelectedRevisionId(revId);
+                syncUrl("plan", "ic", undefined, undefined, revId);
               }}
               canCreate={canCreate}
               working={working}
@@ -437,7 +489,7 @@ export default function CostFlowWorkspace({
           />
         )}
 
-        {tab !== "spending" && canCreate && (
+        {tab !== "spending" && canCreate && createRequestOpen && (
           <ExpenseRequestModal
             open={createRequestOpen}
             onClose={() => setCreateRequestOpen(false)}
@@ -447,11 +499,13 @@ export default function CostFlowWorkspace({
           />
         )}
 
-        <CostFlowSettingsDrawer
-          open={settingsOpen}
-          onClose={() => setSettingsOpen(false)}
-          finance={finance}
-        />
+        {settingsOpen && (
+          <CostFlowSettingsDrawer
+            open={settingsOpen}
+            onClose={() => setSettingsOpen(false)}
+            finance={finance}
+          />
+        )}
       </div>
     </CostFlowToastProvider>
   );

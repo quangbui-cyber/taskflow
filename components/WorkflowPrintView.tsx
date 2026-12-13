@@ -61,6 +61,7 @@ export type WorkflowPrintDocument = {
   projectId?: string;
   module?: "COSTFLOW" | "WORKFLOW";
   version?: number;
+  settlementVersion?: number;
   attemptId?: string | null;
   submittedVersion?: number | null;
   canAct?: boolean;
@@ -110,8 +111,31 @@ export function WorkflowPrintView({ doc, backHref }: { doc: WorkflowPrintDocumen
   const [returnDialogOpen, setReturnDialogOpen] = useState(false);
   const [rejectDialogOpen, setRejectDialogOpen] = useState(false);
   const [actionReason, setActionReason] = useState("");
-  const reviewConfirmed = true;
+  const [correctionItems, setCorrectionItems] = useState([""]);
+  const [reviewConfirmed, setReviewConfirmed] = useState(false);
   const [actionFeedback, setActionFeedback] = useState<{ error?: string; success?: string } | null>(null);
+
+  const isSettlement = doc.module === "COSTFLOW" && doc.kind === "SETTLEMENT";
+  const ceoIcDecision = doc.module === "COSTFLOW" && doc.kind === "IC" && doc.currentActorRole === "CEO";
+  const needsCorrectionItems = !ceoIcDecision && !isSettlement;
+  const requiresSignature =
+    doc.signingMode !== "PHYSICAL" &&
+    ["ADVANCE", "VENDOR_PAYMENT", "REIMBURSEMENT", "PROPOSAL", "PROPOSAL_ADVANCE", "PROPOSAL_ADVANCE_SETTLEMENT", "SERVICE_CONTRACT"].includes(doc.kind);
+
+  function openApproveAction() {
+    if (doc.currentActorRole === "ACCOUNTANT" && !reviewConfirmed) {
+      setActionFeedback({
+        error: "Kế toán cần tích xác nhận đã kiểm tra thông tin, chứng từ và phiên bản trước khi duyệt.",
+      });
+      return;
+    }
+    setActionFeedback(null);
+    if (requiresSignature) {
+      setSignPadOpen(true);
+    } else {
+      handleExecuteAction("APPROVE");
+    }
+  }
 
   // Template codes and titles
   const templateCode = doc.templateCode || TEMPLATE_CODE_BY_KIND[doc.kind] || "CS-DOC.2026";
@@ -133,11 +157,20 @@ export function WorkflowPrintView({ doc, backHref }: { doc: WorkflowPrintDocumen
     formData.set("requestId", doc.requestId);
     formData.set("projectId", doc.projectId || "");
     formData.set("version", String(doc.version ?? 0));
+    if (isSettlement && doc.settlementVersion !== undefined) {
+      formData.set("settlementVersion", String(doc.settlementVersion));
+    }
     formData.set("attemptId", doc.attemptId || "");
     formData.set("submittedVersion", String(doc.submittedVersion ?? ""));
     formData.set("stepIndex", String(doc.currentStepIndex ?? 0));
     formData.set("decision", decision);
     formData.set("reason", actionReason);
+    if (decision === "RETURN" && needsCorrectionItems) {
+      for (const item of correctionItems) {
+        const trimmed = item.trim();
+        if (trimmed) formData.append("correctionItems", trimmed);
+      }
+    }
 
     if (signatureData) formData.set("signatureData", signatureData);
     if (signaturePin) formData.set("signaturePin", signaturePin);
@@ -155,6 +188,7 @@ export function WorkflowPrintView({ doc, backHref }: { doc: WorkflowPrintDocumen
           setReturnDialogOpen(false);
           setRejectDialogOpen(false);
           setActionReason("");
+          setCorrectionItems([""]);
           router.refresh();
         }
       } catch (err) {
@@ -206,12 +240,12 @@ export function WorkflowPrintView({ doc, backHref }: { doc: WorkflowPrintDocumen
                 <Button
                   size="sm"
                   variant="primary"
-                  onClick={() => setSignPadOpen(true)}
+                  onClick={openApproveAction}
                   disabled={isPending}
                   className="bg-indigo-600 hover:bg-indigo-700 text-white font-semibold text-xs shadow-xs"
                 >
                   <PenTool size={13} className="mr-1.5" aria-hidden="true" />
-                  Ký duyệt số (E-Sign)
+                  {requiresSignature ? "Ký duyệt số (E-Sign)" : "Phê duyệt"}
                 </Button>
 
                 <Button
@@ -225,16 +259,18 @@ export function WorkflowPrintView({ doc, backHref }: { doc: WorkflowPrintDocumen
                   Trả bổ sung
                 </Button>
 
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  onClick={() => setRejectDialogOpen(true)}
-                  disabled={isPending}
-                  className="text-xs text-rose-600 hover:bg-rose-50 hover:text-rose-700"
-                >
-                  <XCircle size={13} className="mr-1" aria-hidden="true" />
-                  Từ chối
-                </Button>
+                {!isSettlement && (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => setRejectDialogOpen(true)}
+                    disabled={isPending}
+                    className="text-xs text-rose-600 hover:bg-rose-50 hover:text-rose-700"
+                  >
+                    <XCircle size={13} className="mr-1" aria-hidden="true" />
+                    Từ chối
+                  </Button>
+                )}
               </>
             )}
 
@@ -259,15 +295,31 @@ export function WorkflowPrintView({ doc, backHref }: { doc: WorkflowPrintDocumen
         )}
 
         {/* Guidance banner for active approver */}
-        {doc.canAct && !actionFeedback && (
-          <div className="mx-auto max-w-[840px] pt-2">
-            <div className="flex items-center gap-2 rounded-lg bg-indigo-50/80 px-3 py-2 text-xs text-indigo-900 border border-indigo-200/80">
-              <ShieldCheck size={14} className="text-indigo-600 shrink-0" aria-hidden="true" />
-              <span>
-                Bạn đang giữ quyền phê duyệt với vai trò <strong>{currentRoleTitle}</strong>. Bạn có thể bấm nút{" "}
-                <strong>Ký duyệt số</strong> ở trên hoặc <strong>nhấp trực tiếp vào ô chữ ký</strong> trên trang A4 bên dưới.
-              </span>
-            </div>
+        {doc.canAct && (
+          <div className="mx-auto max-w-[840px] pt-2 space-y-2">
+            {!actionFeedback && (
+              <div className="flex items-center gap-2 rounded-lg bg-indigo-50/80 px-3 py-2 text-xs text-indigo-900 border border-indigo-200/80">
+                <ShieldCheck size={14} className="text-indigo-600 shrink-0" aria-hidden="true" />
+                <span>
+                  Bạn đang giữ quyền phê duyệt với vai trò <strong>{currentRoleTitle}</strong>. Bạn có thể bấm nút{" "}
+                  <strong>{requiresSignature ? "Ký duyệt số" : "Phê duyệt"}</strong> ở trên hoặc{" "}
+                  <strong>nhấp trực tiếp vào ô chữ ký</strong> trên trang A4 bên dưới.
+                </span>
+              </div>
+            )}
+            {doc.currentActorRole === "ACCOUNTANT" && (
+              <label className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50/80 px-3 py-2 text-xs text-amber-950 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={reviewConfirmed}
+                  onChange={e => setReviewConfirmed(e.target.checked)}
+                  className="mt-0.5"
+                />
+                <span>
+                  Tôi xác nhận đã kiểm tra đủ thông tin, chứng từ, phiên bản và các liên kết nghiệp vụ trước khi chuyển bước.
+                </span>
+              </label>
+            )}
           </div>
         )}
       </nav>
@@ -496,7 +548,7 @@ export function WorkflowPrintView({ doc, backHref }: { doc: WorkflowPrintDocumen
                       ) : isCurrentTurn ? (
                         <button
                           type="button"
-                          onClick={() => setSignPadOpen(true)}
+                          onClick={openApproveAction}
                           className="group flex w-full flex-col items-center justify-center rounded border-2 border-dashed border-amber-400 bg-amber-50/70 p-1.5 transition-all hover:bg-amber-100 print:hidden cursor-pointer"
                           title="Bấm để ký số"
                         >
@@ -569,7 +621,7 @@ export function WorkflowPrintView({ doc, backHref }: { doc: WorkflowPrintDocumen
                       ) : isCurrentTurn ? (
                         <button
                           type="button"
-                          onClick={() => setSignPadOpen(true)}
+                          onClick={openApproveAction}
                           className="group flex w-full flex-col items-center justify-center rounded border-2 border-dashed border-amber-400 bg-amber-50/70 p-1.5 transition-all hover:bg-amber-100 print:hidden cursor-pointer"
                           title="CEO nhấp để phê duyệt và ký số"
                         >
@@ -659,13 +711,49 @@ export function WorkflowPrintView({ doc, backHref }: { doc: WorkflowPrintDocumen
       >
         <div className="space-y-4">
           <Textarea
-            label="Nội dung cần sửa / Ý kiến trả hồ sơ"
+            label={ceoIcDecision ? "Ghi chú của CEO (không bắt buộc)" : "Lý do chung khi trả hồ sơ"}
             value={actionReason}
             onChange={e => setActionReason(e.target.value)}
-            hint="Bắt buộc ghi rõ lý do hoặc nội dung cần người lập bổ sung."
-            required
-            rows={4}
+            hint={ceoIcDecision ? "Có thể để trống khi CEO trả IC." : "Bắt buộc ghi rõ lý do trả hồ sơ."}
+            required={!ceoIcDecision}
+            rows={3}
           />
+          {needsCorrectionItems && (
+            <fieldset className="space-y-2.5">
+              <legend className="text-xs font-semibold text-zinc-800">Nội dung cần sửa (ít nhất 1 mục)</legend>
+              {correctionItems.map((item, index) => (
+                <div key={index} className="flex items-end gap-2">
+                  <Textarea
+                    label={`Nội dung ${index + 1}`}
+                    value={item}
+                    onChange={e =>
+                      setCorrectionItems(prev => prev.map((val, i) => (i === index ? e.target.value : val)))
+                    }
+                    required
+                    rows={2}
+                  />
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    disabled={correctionItems.length === 1 || isPending}
+                    onClick={() => setCorrectionItems(prev => prev.filter((_, i) => i !== index))}
+                  >
+                    Bỏ
+                  </Button>
+                </div>
+              ))}
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                disabled={isPending}
+                onClick={() => setCorrectionItems(prev => [...prev, ""])}
+              >
+                Thêm nội dung
+              </Button>
+            </fieldset>
+          )}
           <div className="flex justify-end gap-2 pt-2 border-t border-zinc-100">
             <Button variant="secondary" onClick={() => setReturnDialogOpen(false)} disabled={isPending}>
               Hủy
@@ -673,7 +761,11 @@ export function WorkflowPrintView({ doc, backHref }: { doc: WorkflowPrintDocumen
             <Button
               variant="danger"
               onClick={() => handleExecuteAction("RETURN")}
-              disabled={isPending || !actionReason.trim()}
+              disabled={
+                isPending ||
+                (!ceoIcDecision && !actionReason.trim()) ||
+                (needsCorrectionItems && !correctionItems.some(item => item.trim()))
+              }
               loading={isPending}
               loadingLabel="Đang xử lý…"
             >

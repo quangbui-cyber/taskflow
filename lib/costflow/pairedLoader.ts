@@ -50,12 +50,29 @@ export async function loadPairedFinance(
   const selection = selectPairedWorkspace(source, actor.id, params);
   if (!selection) return null;
 
+  if (params.headerOnly) {
+    return {
+      finance: {
+        project,
+        clients: [],
+        suppliers: [],
+        fullAccess: true,
+        version: workspace?.version ?? 0,
+        data: selection.data,
+        requests: [],
+        files: [],
+        evidence: [],
+      },
+      resolvedQuotationId: selection.resolvedQuotationId,
+    };
+  }
+
   const [clients, suppliers, files, evidence, requests] = await Promise.all([
     prisma.client.findMany({
       select: { id: true, name: true },
       orderBy: { name: "asc" },
     }),
-    listCompanySuppliers(prisma),
+    listCompanySuppliers(prisma, { includeHistory: false }),
     prisma.projectFile.findMany({
       where: { projectId },
       select: { id: true, name: true },

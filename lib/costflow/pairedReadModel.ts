@@ -6,6 +6,8 @@ export type PairedRouteParams = {
   quotationId?: string;
   draftId?: string;
   revisionId?: string;
+  mode?: "quote" | "paired" | "ic";
+  headerOnly?: boolean;
 };
 
 export type PairedFinance = {
@@ -44,19 +46,31 @@ function selectedDraft(
   actorId: string,
   params: PairedRouteParams,
   resolvedQuotationId?: string,
+  explicitRevision?: IcRevision,
 ) {
+  const mode = params.mode ?? "paired";
   const eligible = (source.quotationDrafts ?? []).filter(draft =>
     draft.createdBy === actorId
-      && (draft.workspaceMode ?? "paired") === "paired"
+      && (draft.workspaceMode ?? "paired") === mode
       && (!resolvedQuotationId
         || draft.sourceQuotationId === resolvedQuotationId
         || draft.latestQuotationId === resolvedQuotationId),
   );
-  return params.draftId
-    ? eligible.find(draft => draft.id === params.draftId)
-    : resolvedQuotationId
-      ? eligible.at(-1)
-      : undefined;
+  if (params.draftId) return eligible.find(draft => draft.id === params.draftId);
+  if (explicitRevision?.pairedDraftId) {
+    const linked = eligible.find(draft => draft.id === explicitRevision.pairedDraftId);
+    if (linked) return linked;
+  }
+  if (resolvedQuotationId) return eligible.at(-1);
+  if (mode === "paired") {
+    return (
+      (source.workingRevisionId
+        ? eligible.find(draft => draft.icRevisionId === source.workingRevisionId)
+        : undefined)
+      ?? eligible.at(-1)
+    );
+  }
+  return undefined;
 }
 
 function relevantRevisionIds(
@@ -65,12 +79,17 @@ function relevantRevisionIds(
   draft: PairedDraft | undefined,
   resolvedQuotationId?: string,
 ) {
+  const quotationRevisions = resolvedQuotationId
+    ? source.revisions.filter(revision => revision.quotationId === resolvedQuotationId)
+    : [];
+  const preferredQuotationRevisionId = (
+    quotationRevisions.find(revision => revision.effective)
+    ?? quotationRevisions.at(-1)
+  )?.id;
   return new Set([
     explicitRevision?.id,
     draft?.icRevisionId,
-    resolvedQuotationId
-      ? source.revisions.find(revision => revision.quotationId === resolvedQuotationId)?.id
-      : undefined,
+    preferredQuotationRevisionId,
     source.workingRevisionId,
   ].filter((value): value is string => Boolean(value)));
 }
@@ -96,12 +115,13 @@ export function selectPairedWorkspace(
     : undefined;
   if (params.revisionId && !explicitRevision) return null;
 
+  const mode = params.mode ?? "paired";
   const resolvedQuotationId = params.quotationId
     ?? explicitRevision?.quotationId
-    ?? (params.draftId || params.revisionId ? undefined : source.quotations?.at(-1)?.id);
+    ?? (mode !== "paired" || params.draftId || params.revisionId ? undefined : source.quotations?.at(-1)?.id);
   if (resolvedQuotationId && !source.quotations?.some(quotation => quotation.id === resolvedQuotationId)) return null;
 
-  const draft = selectedDraft(source, actorId, params, resolvedQuotationId);
+  const draft = selectedDraft(source, actorId, params, resolvedQuotationId, explicitRevision);
   if (params.draftId && !draft) return null;
 
   const revisionIds = relevantRevisionIds(source, explicitRevision, draft, resolvedQuotationId);

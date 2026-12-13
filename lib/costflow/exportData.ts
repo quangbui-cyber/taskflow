@@ -6,6 +6,7 @@ import type { ApprovalStep } from "@/lib/workflow/approval";
 import { readOwnSignatureAsset } from "@/lib/workflow/signatureAssets";
 import type { DetailedFinanceLine, WorkflowPrintDocument } from "@/components/WorkflowPrintView";
 import { approvedSnapshotPrintDocument } from "@/lib/workflow/printDocument";
+import { requiresDigitalSignature } from "@/lib/workflow/signing";
 
 function authoritativePaymentLines<T extends { stableKey: string }>(lines: readonly T[]) {
   const seen = new Set<string>();
@@ -104,7 +105,7 @@ export async function getCostFlowPrintDocument(
     })
     .filter(s => s.name);
 
-  if (request.state === "APPROVED") {
+  if (request.state === "APPROVED" && requiresDigitalSignature(request.kind)) {
     const snapshot = await prisma.workflowApprovedSnapshot.findFirst({
       where: { requestId: request.id },
       orderBy: { version: "desc" },
@@ -131,6 +132,7 @@ export async function getCostFlowPrintDocument(
       projectId,
       module: "COSTFLOW",
       version: finance.version,
+      settlementVersion: request.version,
       attemptId: request.currentAttemptId,
       submittedVersion:
         request.approvalEvents?.find(
@@ -143,13 +145,17 @@ export async function getCostFlowPrintDocument(
   }
 
   const current = steps[request.currentStep];
-  const canAct = request.state === "SUBMITTED" && current?.assigneeId === actor.id;
+  const isApproved = request.state === "APPROVED";
+  const canAct =
+    request.state === "SUBMITTED" &&
+    request.kind !== "ACTUAL_COST_APPROVAL" &&
+    current?.assigneeId === actor.id;
 
   return {
     code: `CF-${request.id.slice(-8).toUpperCase()}`,
     title: request.title,
     kind: request.kind,
-    approvedAt: request.createdAt.toISOString(),
+    approvedAt: (isApproved ? request.updatedAt : request.createdAt).toISOString(),
     creatorName: creatorUser?.name ?? "Người đề nghị",
     creatorDepartment: "Bộ phận Dự án",
     projectName: finance.project.name,
@@ -160,11 +166,12 @@ export async function getCostFlowPrintDocument(
     financeLines: detailedLines.map(l => ({ id: l.id, description: l.description, amount: l.amount })),
     detailedLines,
     signatures,
-    isDraft: true,
+    isDraft: !isApproved,
     requestId: request.id,
     projectId,
     module: "COSTFLOW",
     version: finance.version,
+    settlementVersion: request.version,
     attemptId: request.currentAttemptId,
     submittedVersion:
       request.approvalEvents?.find(

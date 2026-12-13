@@ -1,10 +1,16 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import type { CostFlowCloseSubTab, Finance } from "@/components/CostFlowPanel";
-import SettlementPanel from "@/components/SettlementPanel";
-import CustomerAcceptanceExport from "@/components/costflow/customer/CustomerAcceptanceExport";
-import CustomerLiquidationPanel from "@/components/costflow/customer/CustomerLiquidationPanel";
 import { exactMoney, shortMoney } from "./format";
+
+const SettlementPanel = dynamic(() => import("@/components/SettlementPanel"));
+const CustomerAcceptanceExport = dynamic(
+  () => import("@/components/costflow/customer/CustomerAcceptanceExport"),
+);
+const CustomerLiquidationPanel = dynamic(
+  () => import("@/components/costflow/customer/CustomerLiquidationPanel"),
+);
 
 type Props = {
   finance: Finance;

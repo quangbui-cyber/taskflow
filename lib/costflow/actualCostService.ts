@@ -864,6 +864,7 @@ export async function executeActualCostCommand(
             cashAssigneeId: context.actor.id,
             state: "SUBMITTED",
             steps: [{ role: "AC_DD", assigneeId: activeDd.userId, status: "PENDING" }],
+            currentStepArrivedAt: new Date(),
             payload: payload as Prisma.InputJsonValue,
           },
       });

@@ -701,11 +701,20 @@ body:has(.cfn-subroute) main {
 }
 
 .cfn-subroute .tf-worksheet-toolbar {
+  display: flex !important;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
   background: transparent !important;
   border: none !important;
   padding: 0 0 14px !important;
   margin-bottom: 8px !important;
   box-shadow: none !important;
+}
+
+.cfn-subroute .tf-worksheet-toolbar-right {
+  margin-left: auto;
 }
 
 .cfn-subroute .tf-worksheet-view-segmented {
@@ -733,6 +742,17 @@ body:has(.cfn-subroute) main {
   background: var(--cfn-surface-subtle) !important;
   border-color: var(--cfn-border-strong) !important;
   color: var(--cfn-ink) !important;
+}
+.cfn-subroute .tf-worksheet-btn-pill.is-accent {
+  background: #eff6ff !important;
+  border-color: #bfdbfe !important;
+  color: #1d4ed8 !important;
+  font-weight: 500;
+}
+.cfn-subroute .tf-worksheet-btn-pill.is-accent:hover:not(:disabled) {
+  background: #dbeafe !important;
+  border-color: #93c5fd !important;
+  color: #1e40af !important;
 }
 
 .cfn-subroute .tf-worksheet-table-container {

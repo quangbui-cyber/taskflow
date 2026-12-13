@@ -1,8 +1,10 @@
 import { notFound } from "next/navigation";
 import { requireUser } from "@/lib/auth";
+import { serializeForClient } from "@/lib/costflow/serializeForClient";
 import { loadFinance } from "@/lib/costflow/service";
+import type { Finance } from "@/components/CostFlowPanel";
 import CostFlowWorkspace from "@/components/costflow-next/CostFlowWorkspace";
-import ModuleShell from "@/components/ModuleShell";
+import ModuleShell, { loadSidebarProjects } from "@/components/ModuleShell";
 import ProjectTabNav from "@/components/ProjectTabNav";
 import { prisma } from "@/lib/prisma";
 import { financeEnabled, workloadEnabled } from "@/lib/features";
@@ -13,20 +15,24 @@ export default async function CostFlowPage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ tab?: string; sub?: string }>;
+  searchParams: Promise<{ tab?: string; sub?: string; revisionId?: string }>;
 }) {
-  const { id } = await params;
-  const { tab, sub } = await searchParams;
-  const user = await requireUser();
-  const finance = await loadFinance(id, user);
-  if (!finance) notFound();
-  const project = await prisma.project.findUnique({
-    where: { id },
-    select: { name: true, status: true, category: true, _count: { select: { members: true, files: true } } },
-  });
-  if (!project) notFound();
+  const [{ id }, { tab, sub, revisionId }, user] = await Promise.all([
+    params,
+    searchParams,
+    requireUser(),
+  ]);
+  const [finance, project, sidebarProjects] = await Promise.all([
+    loadFinance(id, user),
+    prisma.project.findUnique({
+      where: { id },
+      select: { name: true, status: true, category: true, _count: { select: { members: true, files: true } } },
+    }),
+    loadSidebarProjects(user.id),
+  ]);
+  if (!finance || !project) notFound();
   return (
-    <ModuleShell user={user} projectId={id}>
+    <ModuleShell user={user} projectId={id} projects={sidebarProjects}>
       <header className="border-b border-zinc-200 bg-white px-4 pt-3 sm:px-6">
         <div className="flex min-w-0 items-center gap-3">
           <span className="h-3 w-3 shrink-0 rounded-full" style={{ backgroundColor: projectStatusColor(project.status) }} />
@@ -46,8 +52,9 @@ export default async function CostFlowPage({
       <CostFlowWorkspace
         initialTab={tab}
         initialSubTab={sub}
+        initialRevisionId={revisionId}
         user={user}
-        finance={JSON.parse(JSON.stringify(finance))}
+        finance={serializeForClient(finance) as unknown as Finance}
       />
     </ModuleShell>
   );

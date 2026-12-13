@@ -1,11 +1,12 @@
-import { requireUser } from "@/lib/auth";
+import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { loadDocument } from "@/lib/workflow/service";
 
 export const runtime = "nodejs";
 
 export async function GET(_request: Request, { params }: { params: Promise<{ fileId: string }> }) {
-  const user = await requireUser();
+  const user = await getCurrentUser();
+  if (!user) return new Response("Not found", { status: 404 });
   const { fileId } = await params;
   const file = await prisma.workflowPhysicalScanFile.findUnique({ where: { id: fileId }, include: { batch: { select: { requestId: true } } } });
   if (!file || !await loadDocument(file.batch.requestId, user)) return new Response("Not found", { status: 404 });

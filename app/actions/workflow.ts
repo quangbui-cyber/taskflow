@@ -3,9 +3,11 @@
 import { Prisma } from "@prisma/client";
 import { revalidatePath } from "next/cache";
 import { requireUser } from "@/lib/auth";
+import { prisma } from "@/lib/prisma";
 import { readProjectUpload } from "@/lib/projectFiles";
 import { executeWorkflow } from "@/lib/workflow/service";
-import { executeFinance } from "@/lib/costflow/service";
+import { assertCostFlowMutationAllowed, executeFinance } from "@/lib/costflow/service";
+import { executeSettlementCommand } from "@/lib/costflow/settlementService";
 import { dispatchWorkflowNotifications } from "@/lib/workflow/notifications";
 
 export type WorkflowActionState = { error?: string; success?: string; requestId?: string; templateId?: string };
@@ -39,11 +41,28 @@ export async function workflowQueueAction(_previous: WorkflowActionState, form: 
       form.set("command", "DECIDE_DOCUMENT");
       result = await executeWorkflow(user, form, null);
     } else if (requestModule === "COSTFLOW") {
-      form.set("command", "DECIDE");
-      const projectId = String(form.get("projectId") ?? "");
-      const expectedVersion = Number(form.get("version"));
-      if (!projectId || !Number.isSafeInteger(expectedVersion) || expectedVersion < 0) throw new Error("Hồ sơ tài chính không còn đúng phiên bản. Tải lại trang.");
-      result = await executeFinance(projectId, expectedVersion, user, form, null);
+      const projectId = String(form.get("projectId") ?? "").trim();
+      const requestId = String(form.get("requestId") ?? "").trim();
+      if (!projectId || !requestId) throw new Error("Thiếu thông tin hồ sơ tài chính.");
+      const target = await prisma.workflowRequest.findFirst({
+        where: { id: requestId, projectId, module: "COSTFLOW" },
+        select: { kind: true },
+      });
+      if (!target) throw new Error("Không tìm thấy hồ sơ tài chính trong Project.");
+      if (target.kind === "ACTUAL_COST_APPROVAL") {
+        throw new Error("Bảng AC phải được Phó Giám đốc duyệt trực tiếp tại tab Thực chi (AC).");
+      }
+      if (target.kind === "SETTLEMENT") {
+        await assertCostFlowMutationAllowed(projectId, "DECIDE_SETTLEMENT_DOSSIER");
+        form.set("command", "DECIDE_SETTLEMENT_DOSSIER");
+        result = await executeSettlementCommand(user, form, null);
+      } else {
+        await assertCostFlowMutationAllowed(projectId, "DECIDE");
+        form.set("command", "DECIDE");
+        const expectedVersion = Number(form.get("version"));
+        if (!Number.isSafeInteger(expectedVersion) || expectedVersion < 0) throw new Error("Hồ sơ tài chính không còn đúng phiên bản. Tải lại trang.");
+        result = await executeFinance(projectId, expectedVersion, user, form, null);
+      }
     } else throw new Error("Module hồ sơ không hợp lệ.");
     await dispatchWorkflowNotifications(result.requestId).catch(() => undefined);
     revalidatePath("/workflow");

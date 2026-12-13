@@ -5,16 +5,9 @@ import HubTabs from "@/components/HubTabs";
 import { prisma } from "@/lib/prisma";
 import type { requireUser } from "@/lib/auth";
 
-/** Same membership-scoped navigation as the existing project/task screens. */
-export default async function ModuleShell({ user, projectId, workflow = false, suppliers = false, children }: {
-  user: Awaited<ReturnType<typeof requireUser>>;
-  projectId?: string;
-  workflow?: boolean;
-  suppliers?: boolean;
-  children: ReactNode;
-}) {
-  const projects = await prisma.project.findMany({
-    where: { members: { some: { userId: user.id } } },
+export function loadSidebarProjects(userId: string) {
+  return prisma.project.findMany({
+    where: { members: { some: { userId } } },
     select: {
       id: true,
       name: true,
@@ -27,6 +20,20 @@ export default async function ModuleShell({ user, projectId, workflow = false, s
     },
     orderBy: { createdAt: "desc" },
   });
+}
+
+export type SidebarProjectItem = Awaited<ReturnType<typeof loadSidebarProjects>>[number];
+
+/** Same membership-scoped navigation as the existing project/task screens. */
+export default async function ModuleShell({ user, projectId, workflow = false, suppliers = false, projects: preloadedProjects, children }: {
+  user: Awaited<ReturnType<typeof requireUser>>;
+  projectId?: string;
+  workflow?: boolean;
+  suppliers?: boolean;
+  projects?: SidebarProjectItem[];
+  children: ReactNode;
+}) {
+  const projects = preloadedProjects ?? await loadSidebarProjects(user.id);
   return <div className="tf-shell">
     <Sidebar user={user} projects={projects} activeProjectId={projectId} activeSection={suppliers ? "suppliers" : workflow ? "workflow" : "home"} />
     <main className="tf-main tf-module-main">

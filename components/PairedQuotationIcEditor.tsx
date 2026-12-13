@@ -86,6 +86,13 @@ export default function PairedQuotationIcEditor({
 }) {
   const router = useRouter();
   const capabilities = WORKSPACE_CAPABILITIES[mode];
+  const quotationMatchedRevisions = source?.id
+    ? finance.data.revisions.filter(value => value.quotationId === source.id)
+    : [];
+  const preferredQuotationRevisionId = (
+    quotationMatchedRevisions.find(value => value.effective)
+    ?? quotationMatchedRevisions.at(-1)
+  )?.id;
   const revision =
     mode === "quote"
       ? undefined
@@ -94,7 +101,7 @@ export default function PairedQuotationIcEditor({
             r.id ===
             (revisionId ?? initial?.icRevisionId ??
               (mode === "ic"
-                ? finance.data.revisions.find(value => value.quotationId === source?.id)?.id
+                ? preferredQuotationRevisionId
                 : (finance.data.workingRevisionId ??
                     finance.data.revisions.find(value => value.effective)?.id ??
                     finance.data.revisions.at(-1)?.id)))
@@ -138,6 +145,7 @@ export default function PairedQuotationIcEditor({
   );
   const [pending, startTransition] = useTransition();
   const [infoOpen, setInfoOpen] = useState(false);
+  const [icStructureOpen, setIcStructureOpen] = useState(false);
   const [detailId, setDetailId] = useState<string | null>(null);
   const [detailTarget, setDetailTarget] = useState<"general" | "buy">("general");
   const [confirmExit, setConfirmExit] = useState(false);
@@ -721,6 +729,7 @@ export default function PairedQuotationIcEditor({
         onOpenEvidenceTargets={() => setEvidenceTargets(selected)}
         onOpenGlobalEvidence={() => setEvidenceTargets(["GLOBAL"])}
         onOpenSettings={() => setInfoOpen(true)}
+        onOpenIcStructure={!locked && revision && mode !== "quote" ? () => setIcStructureOpen(true) : undefined}
         onFinalize={requestFinalize}
         onBack={() => (dirty ? setConfirmExit(true) : onClose())}
       />
@@ -756,18 +765,22 @@ export default function PairedQuotationIcEditor({
         </details>
       )}
 
-      {!locked && revision && mode !== "quote" && (
-        <details className="tf-paired-revision">
-          <summary>Cấu trúc dòng IC</summary>
-          {dirty ? (
+      <Dialog
+        open={icStructureOpen && !locked && !!revision && mode !== "quote"}
+        onClose={() => setIcStructureOpen(false)}
+        title="Tách / gộp dòng IC"
+        description="Tách 1 dòng IC ra nhiều nhà cung cấp hoặc gộp nhiều dòng IC thành 1 gói mà vẫn bảo toàn dấu vết AC và chứng từ."
+      >
+        {!locked && revision && mode !== "quote" && (
+          dirty ? (
             <Alert tone="warning" title="Lưu thay đổi trước khi tách hoặc gộp dòng">
               Tách/gộp cập nhật revision trực tiếp trên máy chủ. Lưu Worksheet trước để không ghi đè dữ liệu đang chỉnh.
             </Alert>
           ) : (
             <IcLineTransform finance={{ ...finance, version }} revision={revision} />
-          )}
-        </details>
-      )}
+          )
+        )}
+      </Dialog>
 
       <fieldset disabled={pending} className="tf-paired-form">
         <WorksheetGrid

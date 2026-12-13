@@ -1,19 +1,31 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, ChevronDown, GitCompare, Plus, Send, Table2 } from "lucide-react";
-import { RequestInspectionModal } from "@/components/ApprovalRequestsPanel";
 import type { Finance, Request } from "@/components/CostFlowPanel";
-import ExpenseRequestModal from "@/components/ExpenseRequestModal";
-import ActualCostControlCenter from "@/components/costflow/actual-cost/ActualCostControlCenter";
-import ActualCostDetailDrawer from "@/components/costflow/actual-cost/ActualCostDetailDrawer";
-import ActualCostPreflightModal from "@/components/costflow/actual-cost/ActualCostPreflightModal";
-import ActualCostSheetView from "@/components/costflow/actual-cost/ActualCostSheetView";
 import type { ActualCostReadLine } from "@/lib/costflow/actualCostReadModel";
 import { ordinaryApprovalSteps } from "@/lib/costflow/approvalChain";
 import { KIND_LABELS, STATE_LABELS, STATE_TONES } from "@/lib/costflow/labels";
 import { displayMoney } from "@/lib/costflow/money";
 import { exactMoney, shortMoney, toneClass } from "./format";
+
+const RequestInspectionModal = dynamic(
+  () => import("@/components/ApprovalRequestsPanel").then(mod => mod.RequestInspectionModal),
+);
+const ExpenseRequestModal = dynamic(() => import("@/components/ExpenseRequestModal"));
+const ActualCostControlCenter = dynamic(
+  () => import("@/components/costflow/actual-cost/ActualCostControlCenter"),
+);
+const ActualCostDetailDrawer = dynamic(
+  () => import("@/components/costflow/actual-cost/ActualCostDetailDrawer"),
+);
+const ActualCostPreflightModal = dynamic(
+  () => import("@/components/costflow/actual-cost/ActualCostPreflightModal"),
+);
+const ActualCostSheetView = dynamic(
+  () => import("@/components/costflow/actual-cost/ActualCostSheetView"),
+);
 
 export type SpendingMode = "requests" | "ac";
 type ReqFilter = "ALL" | "MY_ACTION" | "APPROVED";
@@ -452,7 +464,7 @@ export default function SpendingView({
         />
       )}
 
-      {canCreate && (
+      {canCreate && createRequestOpen && (
         <ExpenseRequestModal
           open={createRequestOpen}
           onClose={() => onCreateRequestOpenChange(false)}
@@ -462,21 +474,25 @@ export default function SpendingView({
         />
       )}
 
-      <ActualCostDetailDrawer
-        open={drawerOpen}
-        onClose={() => setDrawerOpen(false)}
-        finance={finance}
-        line={selectedLine}
-        canEdit={canEditAc}
-        canReview={canReviewAc}
-        currentUserId={user.id}
-      />
+      {drawerOpen && (
+        <ActualCostDetailDrawer
+          open={drawerOpen}
+          onClose={() => setDrawerOpen(false)}
+          finance={finance}
+          line={selectedLine}
+          canEdit={canEditAc}
+          canReview={canReviewAc}
+          currentUserId={user.id}
+        />
+      )}
 
-      <ActualCostPreflightModal
-        open={preflightOpen}
-        onClose={() => setPreflightOpen(false)}
-        finance={finance}
-      />
+      {preflightOpen && (
+        <ActualCostPreflightModal
+          open={preflightOpen}
+          onClose={() => setPreflightOpen(false)}
+          finance={finance}
+        />
+      )}
     </div>
   );
 }

@@ -25,8 +25,12 @@ export function workflowRequestHref(request: {
   id: string;
   module: string;
   projectId: string | null;
+  kind?: string | null;
 }) {
   if (request.module === "COSTFLOW" && request.projectId) {
+    if (request.kind === "ACTUAL_COST_APPROVAL") {
+      return `/projects/${routeSegment(request.projectId)}/costflow?tab=ac`;
+    }
     return workflowProjectApprovalHref(request.projectId, request.id);
   }
   return workflowDocumentHref(request.id);
