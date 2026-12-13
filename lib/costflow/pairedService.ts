@@ -128,7 +128,10 @@ export async function savePairedDraft(store: PairedPersistence, projectId: strin
   const request = requests.find(r => r.id === revision?.requestId);
   const editable = !revision || (request?.state === "DRAFT" && request.creatorId === actorId && !revision.effective);
   if (editable && revision && working && working.id !== revision.id) throw new Error("Tiếp tục revision đang xử lý trước.");
-  if (saveScope === "IC" && !editable) throw new Error("IC đã khóa hoặc không còn ở trạng thái nháp để lưu.");
+  if (saveScope === "IC" && !editable) {
+    if (request?.state === "DRAFT" && request.creatorId !== actorId && !revision?.effective) throw new Error("Bản nháp IC này do người khác lập. Chỉ người lập được lưu và gửi. Liên hệ người lập để hoàn tất.");
+    throw new Error("IC đã khóa hoặc không còn ở trạng thái nháp để lưu.");
+  }
   const globalIds = form.has("globalEvidenceIds") ? JSON.parse(String(form.get("globalEvidenceIds"))) as string[] : previous?.globalEvidenceIds ?? [];
   if (!Array.isArray(globalIds) || globalIds.some(id => typeof id !== "string")) throw new Error("Minh chứng toàn IC không hợp lệ.");
   const parameterConfig = icOnlyPaired
@@ -146,7 +149,7 @@ export async function savePairedDraft(store: PairedPersistence, projectId: strin
   for (const row of rows) if (row.icLineId && !revision?.lines.some(line => line.id === row.icLineId)) throw new Error("Dòng IC không thuộc phiên bản đang làm.");
   const title = icOnlyPaired ? previous!.title : String(form.get("title") ?? "").trim().slice(0, 500);
   const notes = icOnlyPaired ? previous!.notes : String(form.get("notes") ?? "").slice(0, 5000);
-  const draft: PairedDraft = { linePricingSchemaVersion: 2, id: previous?.id ?? crypto.randomUUID(), version: (previous?.version ?? 0) + 1, createdBy: actorId, workspaceMode: mode as PairedDraft["workspaceMode"], parameterConfig: parameterConfig ? structuredClone(parameterConfig) : undefined, totalLines, totalLayout, title, clientId, customer: icOnlyPaired ? previous!.customer : clientName ?? previous?.customer ?? source?.customer ?? "", notes, rows, sourceQuotationId: sourceId || undefined, latestQuotationId: previous?.latestQuotationId, globalEvidenceIds: [...new Set(globalIds)], reuseSource: previous?.reuseSource };
+  const draft: PairedDraft = { ...(previous ? previous.createdAt ? { createdAt: previous.createdAt } : {} : { createdAt: new Date().toISOString() }), updatedAt: new Date().toISOString(), linePricingSchemaVersion: 2, id: previous?.id ?? crypto.randomUUID(), version: (previous?.version ?? 0) + 1, createdBy: actorId, workspaceMode: mode as PairedDraft["workspaceMode"], parameterConfig: parameterConfig ? structuredClone(parameterConfig) : undefined, totalLines, totalLayout, title, clientId, customer: icOnlyPaired ? previous!.customer : clientName ?? previous?.customer ?? source?.customer ?? "", notes, rows, sourceQuotationId: sourceId || undefined, latestQuotationId: previous?.latestQuotationId, globalEvidenceIds: [...new Set(globalIds)], reuseSource: previous?.reuseSource };
   const saveIc = editable && mode !== "quote" && saveScope !== "QUOTE";
   if (saveIc) {
     const lines: IcLine[] = rows.filter(row => row.rowType !== "GROUP" && !rows.some(child => child.parentItemId === row.itemId)).map(row => {

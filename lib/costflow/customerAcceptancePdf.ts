@@ -1,6 +1,7 @@
 import "server-only";
 
 import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { customerAcceptanceArtifactRows, customerAcceptanceProjectionHash, type CustomerAcceptanceProjection } from "./customerAcceptanceProjection";
 
 type FontMetrics = { glyph: (code: number) => number; width: (glyph: number) => number; unitsPerEm: number; bbox: [number, number, number, number]; ascent: number; descent: number };
@@ -116,7 +117,7 @@ export function customerAcceptancePdf(projection: CustomerAcceptanceProjection) 
   for (let index = 0; index < items.length || index === 0; index += 5) pages.push(items.slice(index, index + 5));
   const allText = artifactRows.flat().join("\n") + "ĐVT Hợp đồng Thực tế Chênh lệch Đơn giá bán NET VAT GROSS Trang Phiên bản : . × / , 0123456789";
   const codes = [...new Set([...allText].map(character => character.codePointAt(0) ?? 32).filter(code => code <= 0xffff))].sort((a, b) => a - b);
-  const font = readFileSync(new URL("../../node_modules/next/dist/compiled/@vercel/og/Geist-Regular.ttf", import.meta.url));
+  const font = readFileSync(join(process.cwd(), "node_modules/next/dist/compiled/@vercel/og/Geist-Regular.ttf"));
   const metrics = fontMetrics(font);
   const cidMap = Buffer.alloc((Math.max(...codes, 0) + 1) * 2);
   for (const code of codes) cidMap.writeUInt16BE(metrics.glyph(code), code * 2);
@@ -147,12 +148,12 @@ export function customerAcceptancePdf(projection: CustomerAcceptanceProjection) 
       const y = 468 - itemIndex * 76;
       draw(`${row[0]}. ${row[1]}`, 42, y, 11);
       draw(`ĐVT: ${row[2]}     Hợp đồng: ${row[3]} × ${row[4]} ngày     Thực tế: ${row[5]} × ${row[6]} ngày`, 42, y - 19, 9);
-      draw(`Chênh lệch: ${row[7]} SL, ${row[8]} ngày     Đơn giá bán: ${row[9]}     NET: ${row[10]}     VAT: ${row[11]}     GROSS: ${row[12]}`, 42, y - 37, 9);
+      draw(`Chênh lệch: ${row[7]} SL, ${row[8]} ngày     Đơn giá bán: ${row[9]}     NET: ${row[10]}     VAT: ${row[11]}     GỒM VAT: ${row[12]}`, 42, y - 37, 9);
       rule(y - 50);
     }
     if (pageIndex === pages.length - 1) {
       const total = artifactRows.at(-2) ?? [];
-      draw(`TỔNG CỘNG     NET: ${total[10]}     VAT: ${total[11]}     GROSS: ${total[12]}`, 42, 75, 11);
+      draw(`TỔNG CỘNG     TRƯỚC VAT: ${total[10]}     VAT: ${total[11]}     GROSS: ${total[12]}`, 42, 75, 11);
       const signatures = artifactRows.at(-1) ?? [];
       draw(`${signatures[0]}                                      ${signatures[7]}`, 42, 48, 9);
     }

@@ -39,7 +39,7 @@ test("post-AC DNTT persists one invoice, exact AC lineage and idempotent applica
     const line = await client.actualCostLine.create({ data: { projectId: project.id, stableLineId: "ac-stable-1", sourceKind: "IC_LINKED", icRevisionId: revisionId, icLineId, recipientKey, createdById: account.id, currentVersion: 1 } });
     const version = await client.actualCostVersion.create({ data: { projectId: project.id, lineId: line.id, version: 1, state: "APPROVED", description: "Thanh toán NCC", fundingSource: "VENDOR_PAYMENT", quantity: "1", days: "1", unitPrice: "1100", unit: "gói", basis: "GROSS", vatPercent: "10", amount: "1100", rawAmount: "1100/1", createdById: account.id } });
     const approval = await client.actualCostApproval.create({ data: { projectId: project.id, lineId: line.id, versionId: version.id, attemptId: "dd-attempt-1", retryKey: "dd-retry-1", action: "APPROVED", actorId: accountant.id } });
-    const input = { projectId: project.id, title: "ĐNTT VAT", recipientKey, invoice: { invoiceNumber: "0001", symbol: "1C26TAA", issuedAt: "2026-10-16", sellerTaxCode: "0312345678", netAmount: "1000", vatAmount: "100", grossAmount: "1100" }, files: [{ name: "invoice.pdf", mimeType: "application/pdf", size: 8, data: new Uint8Array([0x25,0x50,0x44,0x46,0x2d,0x31,0x2e,0x37]) }], selections: [{ stableLineId: line.stableLineId, versionId: version.id, approvalId: approval.id, approvalAttemptId: approval.attemptId, amount: "1100" }], idempotencyKey: "invoice-command-1", signatureData: PNG, signaturePin: "123456" };
+    const input = { supplierVersionId: supplier.supplierVersionId, bankVersionId: supplier.bankAccountVersionId, expectedVersion: (await client.costFlowWorkspace.findUniqueOrThrow({ where: { projectId: project.id } })).version, projectId: project.id, title: "ĐNTT VAT", recipientKey, invoice: { invoiceNumber: "0001", symbol: "1C26TAA", issuedAt: "2026-10-16", sellerTaxCode: "0312345678", netAmount: "1000", vatAmount: "100", grossAmount: "1100" }, files: [{ name: "invoice.pdf", mimeType: "application/pdf", size: 8, data: new Uint8Array([0x25,0x50,0x44,0x46,0x2d,0x31,0x2e,0x37]) }], selections: [{ stableLineId: line.stableLineId, versionId: version.id, approvalId: approval.id, approvalAttemptId: approval.attemptId, amount: "1100" }], idempotencyKey: "invoice-command-1", signatureData: PNG, signaturePin: "123456" };
     const created = await paymentService.createVendorPaymentDossier({ id: account.id, role: "ACCOUNT" }, input);
     assert.equal(created.idempotent, false);
     assert.equal(await client.vendorInvoice.count(), 1);
@@ -51,7 +51,7 @@ test("post-AC DNTT persists one invoice, exact AC lineage and idempotent applica
     assert.equal(request.paymentLines[0].evidenceManifest.some(item => item?.name === "ic-proof-history"), false, "IC evidence stays history-only");
     const retried = await paymentService.createVendorPaymentDossier({ id: account.id, role: "ACCOUNT" }, input);
     assert.deepEqual(retried, { requestId: created.requestId, idempotent: true });
-    await assert.rejects(paymentService.createVendorPaymentDossier({ id: account.id, role: "ACCOUNT" }, { ...input, idempotencyKey: "invoice-command-2" }), /vượt phần AC|Unique constraint|đã tồn tại|businessKey/i);
+    await assert.rejects(paymentService.createVendorPaymentDossier({ id: account.id, role: "ACCOUNT" }, { ...input, expectedVersion: (await client.costFlowWorkspace.findUniqueOrThrow({ where: { projectId: project.id } })).version, idempotencyKey: "invoice-command-2" }), /vượt phần AC|Unique constraint|đã tồn tại|businessKey/i);
 
     const returnForm = new FormData();
     returnForm.set("command", "DECIDE");
@@ -63,11 +63,11 @@ test("post-AC DNTT persists one invoice, exact AC lineage and idempotent applica
     returnForm.set("decision", "RETURN");
     returnForm.set("reason", "Cần lập lại hồ sơ VAT");
     returnForm.append("correctionItems", "Đổi hóa đơn");
-    await financeService.executeFinance(project.id, 0, { id: manager.id, role: manager.role }, returnForm, null);
+    await financeService.executeFinance(project.id, (await client.costFlowWorkspace.findUniqueOrThrow({ where: { projectId: project.id } })).version, { id: manager.id, role: manager.role }, returnForm, null);
     assert.equal((await client.vendorInvoiceApplication.findFirstOrThrow({ where: { requestId: created.requestId } })).state, "RELEASED");
 
     const replacement = await paymentService.createVendorPaymentDossier({ id: account.id, role: "ACCOUNT" }, {
-      ...input,
+      ...input, expectedVersion: (await client.costFlowWorkspace.findUniqueOrThrow({ where: { projectId: project.id } })).version,
       invoice: { ...input.invoice, invoiceNumber: "0002" },
       idempotencyKey: "invoice-command-replacement",
     });

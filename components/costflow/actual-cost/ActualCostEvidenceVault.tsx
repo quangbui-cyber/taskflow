@@ -40,7 +40,7 @@ export default function ActualCostEvidenceVault({ projectId, line }: { projectId
     setBusy(false);
     if (!response.ok) setMessage(result.error ?? "Chưa tải được chứng từ.");
     else {
-      setMessage("Đã tạo phiên bản manifest mới; bản đã xem trước đó vẫn bất biến.");
+      setMessage("Đã lưu bộ chứng từ mới. Bộ chứng từ của các phiên bản trước vẫn được giữ.");
       router.refresh();
     }
   }
@@ -50,7 +50,7 @@ export default function ActualCostEvidenceVault({ projectId, line }: { projectId
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <p className="text-xs font-semibold text-[var(--foreground)]">Evidence Vault · phiên bản {line.version}</p>
-          <p className="text-xs text-[var(--text-secondary)]">Nhiều file, tối đa 4 MiB/file. File mới tạo phiên bản manifest mới.</p>
+          <p className="text-xs text-[var(--text-secondary)]">Nhiều file, tối đa 4 MiB/file. Thêm file sẽ tạo phiên bản bộ chứng từ mới.</p>
         </div>
         <Badge tone={line.missingEvidenceWarnings.length ? "warning" : "success"}>{line.missingEvidenceWarnings.length ? `${line.missingEvidenceWarnings.length} cảnh báo thiếu` : "Đủ chứng từ cốt lõi"}</Badge>
       </div>

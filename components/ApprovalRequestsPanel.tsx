@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState, useMemo, useEffect } from "react";
+import { useState, useMemo, useEffect, useRef, type ComponentProps } from "react";
 import {
   FileText,
   Clock,
@@ -28,13 +28,17 @@ import ApprovalTimeline from "@/components/ApprovalTimeline";
 import IcApprovalReviewDashboard from "@/components/IcApprovalReviewDashboard";
 import ExpenseRequestModal from "@/components/ExpenseRequestModal";
 import { displayMoney } from "@/lib/costflow/money";
+import { isProjectSettlementRequest } from "@/lib/costflow/projectSettlement";
 import { ordinaryApprovalSteps } from "@/lib/costflow/approvalChain";
 import { FilePlus2, Building2, Search, X } from "lucide-react";
+import { RetainedPaymentEditor } from "@/components/costflow/payments/RetainedPaymentEditor";
 import { PaymentRequestEditor } from "@/components/costflow/payments/PaymentRequestEditor";
 import { PaymentRequestReview } from "@/components/costflow/payments/PaymentRequestReview";
 import AdvanceSettlementAllocator from "@/components/costflow/payments/AdvanceSettlementAllocator";
 import CashConfirmationEditor from "@/components/costflow/payments/CashConfirmationEditor";
 import { WORKFLOW_HUB_HREF } from "@/lib/workflow/routes";
+import { DossierDecisionPanel } from "@/components/costflow/review/DossierDecisionPanel";
+import { confirmDiscardChanges } from "@/lib/ui/useDirtyGuard";
 import ActualCostDecisionBar from "@/components/costflow/actual-cost/ActualCostDecisionBar";
 
 import { KIND_INFO, STATE_INFO, ROLE_LABELS as ROLE_LABEL, ACTION_LABELS as ACTION_LABEL } from "@/lib/costflow/labels";
@@ -43,9 +47,13 @@ type Props = {
   finance: Finance;
   user: { id: string; role: string };
   canCreate: boolean;
+  createIntent?: CreateRequestIntent | null;
+  onConsumeCreateIntent?: () => void;
 };
 
-export default function ApprovalRequestsPanel({ finance, user, canCreate }: Props) {
+export type CreateRequestIntent = { kind?: string; recipientKey?: string; amount?: string; title?: string; scheduleMilestoneId?: string };
+
+export default function ApprovalRequestsPanel({ finance, user, canCreate, createIntent, onConsumeCreateIntent }: Props) {
   const [search, setSearch] = useState("");
   const [kindFilter, setKindFilter] = useState("ALL");
   const [stateFilter, setStateFilter] = useState("ALL");
@@ -99,8 +107,25 @@ export default function ApprovalRequestsPanel({ finance, user, canCreate }: Prop
         setModalInitialTab("create");
         setCreateModalOpen(true);
       }
+      if (urlKind || urlBeneficiary === "1" || urlOpen === "1") {
+        const url = new URL(window.location.href);
+        for (const key of ["kind", "recipientKey", "amount", "title", "expenseIds", "openCreateRequest", "beneficiary", "scheduleMilestoneId"]) url.searchParams.delete(key);
+        window.history.replaceState(null, "", url.toString());
+      }
     }
   }, []);
+  useEffect(() => {
+    if (!createIntent) return;
+    setModalInitialKind(createIntent.kind ?? "ADVANCE");
+    setModalInitialRecipientKey(createIntent.recipientKey ?? "");
+    setModalInitialAmount(createIntent.amount ?? "");
+    setModalInitialTitle(createIntent.title ?? "");
+    setModalInitialExpenseIds([]);
+    setModalInitialScheduleMilestoneId(createIntent.scheduleMilestoneId ?? "");
+    setModalInitialTab("create");
+    setCreateModalOpen(true);
+    onConsumeCreateIntent?.();
+  }, [createIntent, onConsumeCreateIntent]);
   /* eslint-enable react-hooks/set-state-in-effect */
 
   // Sync hash deep-link (#request-{id})
@@ -586,12 +611,13 @@ function CompactRequestCard({
       }`}
     >
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+        {paymentDossier && paymentDossier.recipients.length > 0 && <p className="text-xs text-[var(--text-secondary)]">Tiền: {paymentDossier.recipients.every(r => r.progress === "DA_CHI_DU") ? "đã ghi nhận đủ" : paymentDossier.recipients.some(r => r.progress !== "CHUA_CHI") ? "đã ghi nhận một phần" : "chưa ghi nhận"}</p>}
         {/* Cột 1: Thông tin loại & tiêu đề */}
         <div className="space-y-1.5 flex-1 min-w-0">
           <div className="flex items-center gap-2 flex-wrap text-xs">
             <Badge tone={kindMeta.tone}>{kindMeta.label}</Badge>
             <span className="font-mono text-[11px] text-[var(--text-secondary)]">
-              #{request.id.slice(-8)}
+              Mã tra cứu: {request.kind === "ADVANCE" ? "ĐNTU" : request.kind === "REIMBURSEMENT" ? "ĐNHTU" : request.kind === "VENDOR_PAYMENT" ? "ĐNTT" : "HS"}-{request.id.slice(-8).toUpperCase()}
             </span>
             {request.kind !== "ACTUAL_COST_APPROVAL" && (
               <span className="text-[11px] text-[var(--text-secondary)]">v{request.version}</span>
@@ -700,7 +726,8 @@ export function RequestInspectionModal({
   request,
   user,
   usersMap,
-  projectedSteps
+  projectedSteps,
+  fullPage = false,
 }: {
   open: boolean;
   onClose: () => void;
@@ -709,33 +736,26 @@ export function RequestInspectionModal({
   user: { id: string; role: string };
   usersMap: Map<string, string>;
   projectedSteps: { role: string; assigneeId?: string }[];
+  fullPage?: boolean;
 }) {
   const [withdrawOpen, setWithdrawOpen] = useState(false);
-  const [decision, setDecision] = useState("APPROVE");
-  const [corrections, setCorrections] = useState([""]);
+  const [discardOpen, setDiscardOpen] = useState(false);
   const [signPadOpen, setSignPadOpen] = useState(false);
   const [eSignedData, setESignedData] = useState<string | null>(null);
   const [, setESignedPin] = useState<string>("");
-  const [approverSignedData, setApproverSignedData] = useState<string | null>(null);
-  const [approverSignedPin, setApproverSignedPin] = useState<string>("");
-  const [approverSignPadOpen, setApproverSignPadOpen] = useState(false);
   const isSignedKind = ["ADVANCE", "VENDOR_PAYMENT", "REIMBURSEMENT"].includes(request.kind);
+  const isProjectSettlement = isProjectSettlementRequest(request.kind, request.payload);
   const signingEvidenceState = (request as Request & { signingEvidenceState?: string | null }).signingEvidenceState;
 
   const current = request.steps[request.currentStep];
   const isMyTurn = request.state === "SUBMITTED" && current?.assigneeId === user.id;
   const isCreator = request.creatorId === user.id;
 
-  const samePerson =
-    request.steps.filter(step => step.assigneeId === user.id).length > 1 ||
-    (request.creatorId === user.id && current?.assigneeId === user.id);
-
   const revision = request.kind === "IC"
     ? finance.data.revisions.find(item => item.requestId === request.id)
     : undefined;
   const paymentDossier = finance.paymentDossiers?.find(item => item.requestId === request.id);
 
-  const ceoOptional = request.kind === "IC" && current?.role === "CEO";
   const matchingAcSheet = finance.actualCosts?.sheet?.revisionId === request.payload.sheetRevisionId
     ? finance.actualCosts?.sheet
     : undefined;
@@ -808,7 +828,8 @@ export function RequestInspectionModal({
   }, [isSignedKind, request, usersMap, projectedSteps, eSignedData]);
 
   return (
-    <Dialog
+    <ReviewFrame
+      fullPage={fullPage}
       open={open}
       onClose={onClose}
       className="tf-dialog-wide tf-approval-inspection-modal"
@@ -818,6 +839,7 @@ export function RequestInspectionModal({
         : `Mã hồ sơ: #${request.id.slice(-8)} · Phiên bản v${request.version}`}
     >
       <div className="space-y-5 pt-2">
+        {!fullPage && <Link className="tf-link" href={`/projects/${finance.project.id}/costflow/requests/${request.id}`}>Mở trang đầy đủ</Link>}
         {/* A. HEADER METADATA BANNER */}
         <div className="flex flex-wrap items-center justify-between gap-3 p-3 rounded-xl border border-[var(--border)] bg-[var(--surface-soft)] text-xs">
           <div className="flex items-center gap-2 flex-wrap">
@@ -850,31 +872,6 @@ export function RequestInspectionModal({
             !finance.data.closed
           }
         />
-      )}
-
-      {request.kind === "IC" && isMyTurn && (
-        <div className="tf-approval-sticky-actionbar" aria-label="Chọn hướng xử lý hồ sơ IC">
-          <div><strong>Đến lượt bạn xử lý</strong><span>Chọn hướng, sau đó ghi ý kiến và xác nhận ở biểu mẫu quyết định.</span></div>
-          <div className="flex flex-wrap gap-2">
-            {[
-              ["APPROVE", current?.role === "MANAGER" && revision ? `Duyệt IC-R${revision.number}` : "Phê duyệt"],
-              ["RETURN", "Trả chỉnh sửa"],
-              ["REJECT", "Từ chối"],
-            ].map(([value, label]) => (
-              <Button
-                key={value}
-                size="sm"
-                variant={decision === value ? (value === "REJECT" ? "danger" : "primary") : "secondary"}
-                onClick={() => {
-                  setDecision(value);
-                  requestAnimationFrame(() => document.getElementById(`request-decision-${request.id}`)?.scrollIntoView({ behavior: "smooth", block: "start" }));
-                }}
-              >
-                {label}
-              </Button>
-            ))}
-          </div>
-        </div>
       )}
 
       {/* B. VISUAL APPROVAL TIMELINE */}
@@ -965,7 +962,7 @@ export function RequestInspectionModal({
 
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 p-3 rounded-lg bg-[var(--surface)] border border-[var(--border)]">
               <div>
-                <span className="text-[var(--text-secondary)] block text-[11px]">Tổng giá trị GROSS:</span>
+                <span className="text-[var(--text-secondary)] block text-[11px]">Tổng giá trị gồm VAT:</span>
                 <span className="font-bold font-mono text-sm text-[var(--primary)]">
                   {displayMoney(request.payload.totalGross ?? "0")}
                 </span>
@@ -1029,6 +1026,7 @@ export function RequestInspectionModal({
                   manifestHash={matchingAcSheet.manifestHash}
                   version={request.payload.sheetVersion ?? 1}
                   warnings={finance.actualCosts?.sheet?.warnings ?? []}
+                  decisionPreviews={matchingAcSheet.decisionPreviews}
                 />
               </div>
             )}
@@ -1044,7 +1042,7 @@ export function RequestInspectionModal({
               </div>
               <div className="text-xs">
                 <p className="font-semibold text-indigo-950">Biểu mẫu trình ký A4 chuẩn hoá</p>
-                <p className="text-[11px] text-indigo-700">Xem và ký số trực tiếp trên biểu mẫu A4 chuẩn Excel doanh nghiệp</p>
+                <p className="text-[11px] text-indigo-700">Xem và ký xác nhận nội bộ trực tiếp trên biểu mẫu A4 chuẩn Excel doanh nghiệp</p>
               </div>
             </div>
             <div className="flex items-center gap-2">
@@ -1120,7 +1118,7 @@ export function RequestInspectionModal({
                           ✓
                         </div>
                         <span className="text-[9px] font-bold text-emerald-800 uppercase tracking-tight">
-                          ĐÃ KÝ SỐ
+                          ĐÃ KÝ XÁC NHẬN NỘI BỘ
                         </span>
                       </div>
                     ) : (
@@ -1138,7 +1136,7 @@ export function RequestInspectionModal({
 
             {/* Snapshot fingerprint and opaque QR are emitted only by the approved print route. */}
             <div className="p-2.5 rounded-lg bg-white border border-emerald-200/70 flex flex-wrap items-center justify-between gap-2 text-xs">
-              <span className="text-[11px] text-zinc-600">Mã băm snapshot và QR capability chỉ hiển thị trên bản in đã duyệt; không dùng mã hồ sơ nội bộ làm URL công khai.</span>
+              <span className="text-[11px] text-zinc-600">Bản in đã duyệt có mã QR để kiểm tra thông tin xác nhận.</span>
             </div>
 
             {/* Dual-Track Action Buttons */}
@@ -1159,7 +1157,7 @@ export function RequestInspectionModal({
                 className="text-xs"
               >
                 <PenTool size={13} className="mr-1" />
-                {eSignedData ? "Ký số bổ sung / Đổi chữ ký" : "Ký số điện tử vào hồ sơ"}
+                {eSignedData ? "Ký xác nhận nội bộ bổ sung / Đổi chữ ký" : "Ký xác nhận nội bộ điện tử vào hồ sơ"}
               </Button>
             </div>
 
@@ -1221,247 +1219,16 @@ export function RequestInspectionModal({
       </div>
 
       {/* E. ACTION AREA: DECISION / SUBMISSION / WITHDRAW */}
-      {/* 1. ĐẾN LƯỢT DUYỆT (DECIDE) */}
-      {request.kind !== "ACTUAL_COST_APPROVAL" && request.state === "SUBMITTED" && current?.assigneeId === user.id && (
-        <div id={`request-decision-${request.id}`} className="p-4 rounded-xl border-2 border-[var(--info)] bg-[var(--info-soft)] space-y-4 scroll-mt-4">
-          <div className="flex items-center gap-2 text-sm font-bold text-[var(--info)]">
-            <UserCheck size={18} aria-hidden="true" />
-            <span>Đến lượt bạn đưa ra quyết định với vai trò: {ROLE_LABEL[current.role] ?? current.role}</span>
-          </div>
+      <DossierDecisionPanel key={`${request.id}:${request.version}`} finance={finance} request={request} user={user} usersMap={usersMap} />
 
-          {samePerson && (
-            <Alert tone="warning" title="Bạn xử lý nhiều vai trò">
-              Hệ thống ghi nhận từng quyết định độc lập theo từng cấp duyệt. Mỗi bước cần một quyết định riêng.
-            </Alert>
-          )}
-
-          <ActionForm
-            finance={finance}
-            command="DECIDE"
-            requestId={request.id}
-            request={request}
-            showSubmit={!(isSignedKind && decision === "APPROVE" && !approverSignedData)}
-            label={
-              current.role === "MANAGER" && revision
-                ? `Duyệt IC-R${revision.number}`
-                : "Ghi nhận quyết định"
-            }
-          >
-            <Select
-              name="decision"
-              label="Quyết định phê duyệt"
-              value={decision}
-              onChange={event => setDecision(event.target.value)}
-            >
-              <option value="APPROVE">
-                {current.role === "ACCOUNTANT"
-                  ? "Kiểm tra đạt, xác minh người nhận và chuyển CEO"
-                  : revision
-                  ? `Duyệt IC-R${revision.number} (Cấp hiệu lực ngân sách)`
-                  : "Chấp thuận / Phê duyệt"}
-              </option>
-              <option value="RETURN">
-                {ceoOptional ? "Trả để sửa (Giữ hiệu lực IC)" : "Trả hồ sơ để sửa"}
-              </option>
-              <option value="REJECT">
-                {ceoOptional ? "Từ chối IC (Giữ hiệu lực IC)" : "Từ chối"}
-              </option>
-            </Select>
-
-            <Textarea
-              name="reason"
-              label={ceoOptional ? "Ghi chú của CEO (không bắt buộc)" : "Ý kiến / Lý do"}
-              hint={
-                ceoOptional
-                  ? "Có thể để trống; actor, thời điểm và kết quả vẫn được lưu."
-                  : "Bắt buộc khi trả hoặc từ chối"
-              }
-            />
-
-            {/* Approver Digital Signing Block with 6-digit PIN */}
-            {isSignedKind && decision === "APPROVE" && (
-              <div className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3.5 space-y-3">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <PenTool size={15} className="text-brand-600" aria-hidden="true" />
-                    <span className="text-xs font-bold text-[var(--foreground)] uppercase tracking-wide">
-                      Ký duyệt số điện tử (E-Sign & Mã PIN 6 số)
-                    </span>
-                  </div>
-                  <Badge tone={approverSignedData ? "success" : "warning"}>
-                    {approverSignedData ? "Đã ký số phê duyệt" : "Bắt buộc ký số"}
-                  </Badge>
-                </div>
-
-                {approverSignedData ? (
-                  <div className="flex items-center justify-between gap-3 p-3 rounded-lg border border-emerald-200 bg-emerald-50/50">
-                    <div className="flex items-center gap-3">
-                      <div className="w-16 h-10 bg-white rounded border border-emerald-300 flex items-center justify-center p-1 shadow-xs">
-                        {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img
-                          src={approverSignedData}
-                          alt="Chữ ký phê duyệt"
-                          className="max-w-full max-h-full object-contain"
-                        />
-                      </div>
-                      <div className="text-xs">
-                        <p className="font-semibold text-emerald-950">
-                          {usersMap.get(user.id) ?? "Người xử lý"} ({ROLE_LABEL[current.role] ?? current.role})
-                        </p>
-                        <p className="text-[11px] text-emerald-700 flex items-center gap-1 font-medium">
-                          <ShieldCheck size={12} />
-                          Đã xác thực mã PIN 6 số bảo mật
-                        </p>
-                      </div>
-                    </div>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => setApproverSignPadOpen(true)}
-                      className="text-xs"
-                    >
-                      Ký lại
-                    </Button>
-                  </div>
-                ) : (
-                  <div className="p-3 rounded-lg border border-amber-200 bg-amber-50/60 space-y-2">
-                    <p className="text-xs text-amber-900 leading-relaxed">
-                      Chứng từ thanh toán/tạm ứng thuộc phạm vi này cần hình ảnh chữ ký nội bộ và PIN 6 số. Máy chủ xác thực PIN và khóa chữ ký vào đúng phiên bản; đây không phải chữ ký số CA.
-                    </p>
-                    <Button
-                      type="button"
-                      variant="primary"
-                      size="sm"
-                      onClick={() => setApproverSignPadOpen(true)}
-                      className="text-xs"
-                    >
-                      <PenTool size={13} className="mr-1.5" />
-                      Mở bảng ký số & Xác nhận mã PIN 6 số
-                    </Button>
-                  </div>
-                )}
-
-                {/* Hidden inputs to pass signature & PIN with form action */}
-                <input type="hidden" name="signatureData" value={approverSignedData || ""} />
-                <input type="hidden" name="signaturePin" value={approverSignedPin || ""} />
-              </div>
-            )}
-
-            {/* Dynamic Return Correction Items */}
-            {decision === "RETURN" && !ceoOptional && (
-              <fieldset className="space-y-3 p-3 rounded-lg border border-[var(--border)] bg-[var(--surface)]">
-                <legend className="font-semibold text-xs text-[var(--foreground)] uppercase">
-                  Danh sách nội dung cần sửa
-                </legend>
-                {corrections.map((item, index) => (
-                  <div className="flex items-end gap-2" key={index}>
-                    <div className="flex-1">
-                      <Textarea
-                        name="correctionItems"
-                        label={`Nội dung ${index + 1}`}
-                        value={item}
-                        onChange={event =>
-                          setCorrections(values =>
-                            values.map((value, i) => (i === index ? event.target.value : value))
-                          )
-                        }
-                        required
-                      />
-                    </div>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      disabled={corrections.length === 1}
-                      onClick={() => setCorrections(values => values.filter((_, i) => i !== index))}
-                    >
-                      Bỏ
-                    </Button>
-                  </div>
-                ))}
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  onClick={() => setCorrections(values => [...values, ""])}
-                >
-                  + Thêm nội dung cần sửa
-                </Button>
-              </fieldset>
-            )}
-
-            {/* Accountant Checklist */}
-            {current.role === "ACCOUNTANT" && (
-              <label className="flex items-start gap-2 text-xs font-medium text-[var(--foreground)] p-2.5 rounded-lg border border-[var(--warning)] bg-[var(--warning-soft)]">
-                <input type="checkbox" name="reviewConfirmed" value="yes" required className="mt-0.5" />
-                <span>
-                  Đã kiểm tra đủ thông tin, chứng từ, phiên bản, người thụ hưởng và liên kết IC trước khi chuyển CEO.
-                </span>
-              </label>
-            )}
-
-            {/* Manager Approval Notice */}
-            {current.role === "MANAGER" && revision && (
-              <Alert title="Hiệu lực ngay sau quyết định của Quản lý">
-                Duyệt sẽ thiết lập baseline ngân sách bằng IC-R{revision.number} và chuyển riêng sang bước Kế toán. Quyết định này không cấp quyền thanh toán tiền mặt.
-              </Alert>
-            )}
-
-            {/* CEO Return / Reject Policy Alert */}
-            {ceoOptional && ["RETURN", "REJECT"].includes(decision) && (
-              <Alert
-                tone="warning"
-                title={decision === "RETURN" ? `Trả IC-R${revision?.number} để sửa?` : `Từ chối IC-R${revision?.number}?`}
-              >
-                {decision === "RETURN"
-                  ? "Bản đã xét được giữ nguyên; hệ thống tạo một revision sửa liên kết và trình lại từ Quản lý. Ngân sách hiện hành không tự bị vô hiệu."
-                  : "Kết quả trình duyệt được lưu; ngân sách đã có hiệu lực không tự bị vô hiệu. Quyết định này không cấp quyền thanh toán."}
-              </Alert>
-            )}
-
-            {/* Disabled submit button when approver signature is pending */}
-            {isSignedKind && decision === "APPROVE" && !approverSignedData && (
-              <div className="flex flex-col sm:flex-row items-center justify-between gap-2 border-t border-zinc-100 pt-4">
-                <span className="text-xs text-amber-700 font-medium">
-                  * Vui lòng ký số điện tử kèm mã PIN ở trên để kích hoạt nút phê duyệt.
-                </span>
-                <Button
-                  type="button"
-                  variant="primary"
-                  disabled
-                  title="Cần ký số trước khi phê duyệt"
-                >
-                  {current.role === "MANAGER" && revision
-                    ? `Duyệt IC-R${revision.number}`
-                    : "Chấp thuận / Phê duyệt (Chưa ký số)"}
-                </Button>
-              </div>
-            )}
-          </ActionForm>
-
-          {/* Approver SignaturePad Dialog */}
-          {approverSignPadOpen && (
-            <SignaturePad
-              open={approverSignPadOpen}
-              onClose={() => setApproverSignPadOpen(false)}
-              onConfirm={(dataUrl, pin) => {
-                setApproverSignedData(dataUrl);
-                setApproverSignedPin(pin ?? "");
-                setApproverSignPadOpen(false);
-              }}
-              userName={usersMap.get(user.id) ?? "Người xử lý"}
-              userRoleTitle={ROLE_LABEL[current?.role ?? ""] ?? user.role}
-              title={`Ký phê duyệt chứng từ — ${request.title}`}
-            />
-          )}
-        </div>
-      )}
-
+      {isCreator && ["RETURNED", "REJECTED"].includes(request.state) && ["REIMBURSEMENT", "VENDOR_PAYMENT"].includes(request.kind) && !finance.data.closed && <RetainedPaymentEditor key={request.id + ":" + request.version} finance={finance} source={request} onCreated={() => undefined} />}
+      {isCreator && request.state === "DRAFT" && request.kind === "VENDOR_PAYMENT" && request.parentId && (() => { const parent = finance.requests.find(item => item.id === request.parentId); return parent ? <RetainedPaymentEditor key={parent.id + ":" + parent.version} finance={finance} source={parent} onCreated={() => undefined} /> : <Alert tone="warning" title="Mở hồ sơ nguồn để trình lại bản sửa" />; })()}
       {/* 2. NGƯỜI LẬP GỬI DUYỆT (SUBMIT) */}
-      {request.state === "DRAFT" && isCreator && paymentDossier && (
+      {request.state === "DRAFT" && request.kind === "ADVANCE" && isCreator && paymentDossier && (
         <PaymentRequestEditor finance={finance} draft={paymentDossier} onCreated={() => undefined} />
       )}
 
-      {request.state === "DRAFT" && isCreator && !paymentDossier && (
+      {request.state === "DRAFT" && isCreator && !paymentDossier && !isProjectSettlement && (
         <div className="p-4 rounded-xl border border-[var(--border)] bg-[var(--surface-soft)] space-y-3">
           <div className="flex items-center gap-2 text-sm font-semibold text-[var(--foreground)]">
             <Send size={16} aria-hidden="true" />
@@ -1499,11 +1266,38 @@ export function RequestInspectionModal({
               </Alert>
             )}
           </ActionForm>
+          {request.kind === "IC" && !revision?.effective && (
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border)] pt-3">
+              <span className="text-xs text-[var(--text-secondary)]">
+                Không dùng bản nháp này nữa? Hủy để bạn hoặc người khác lập IC mới cho project.
+              </span>
+              <Button variant="danger" size="sm" onClick={() => setDiscardOpen(true)}>
+                Hủy bản nháp IC
+              </Button>
+              <Dialog
+                open={discardOpen}
+                onClose={() => setDiscardOpen(false)}
+                title={`Hủy bản nháp IC${revision ? `-R${revision.number}` : ""}?`}
+                description="Bản nháp chưa gửi duyệt nên chưa có hiệu lực ngân sách hay tiền. Hồ sơ chuyển sang Đã rút và lịch sử vẫn được giữ. Worksheet nháp liên quan vẫn còn để lập IC mới."
+              >
+                <ActionForm
+                  finance={finance}
+                  command="DISCARD_IC_DRAFT"
+                  requestId={request.id}
+                  label="Hủy bản nháp IC"
+                  danger
+                  onSuccess={() => setDiscardOpen(false)}
+                >
+                  <Textarea name="reason" label="Lý do hủy bản nháp" required />
+                </ActionForm>
+              </Dialog>
+            </div>
+          )}
         </div>
       )}
 
       {/* 3. NGƯỜI LẬP RÚT HỒ SƠ (WITHDRAW) */}
-      {isCreator && request.state === "SUBMITTED" && (
+      {isCreator && request.state === "SUBMITTED" && !isProjectSettlement && (
         <div className="flex items-center justify-between pt-2">
           <span className="text-xs text-[var(--text-secondary)]">
             Bạn có thể rút hồ sơ nếu cần chỉnh sửa lại trước khi các cấp duyệt hoàn tất.
@@ -1528,6 +1322,7 @@ export function RequestInspectionModal({
               requestId={request.id}
               request={request}
               label="Xác nhận rút hồ sơ"
+              confirmationPreview={request.decisionPreviews?.WITHDRAW}
               danger
               onSuccess={() => setWithdrawOpen(false)}
             >
@@ -1554,7 +1349,7 @@ export function RequestInspectionModal({
               <Textarea
                 name="explanation"
                 label="Giải trình của Quản lý"
-                hint="Được lưu vào lịch sử của đúng request/revision; không thay đổi hiệu lực hoặc kết quả CEO."
+                hint="Được lưu vào lịch sử của đúng hồ sơ và phiên bản; không thay đổi hiệu lực hoặc kết quả CEO."
                 required
               />
             </ActionForm>
@@ -1563,7 +1358,7 @@ export function RequestInspectionModal({
       )}
 
       {/* 5. CHUYỂN GIAO XỬ LÝ (TRANSFER) */}
-      {(user.role === "ADMIN" || request.steps[0]?.assigneeId === user.id) &&
+      {!isProjectSettlement && (user.role === "ADMIN" || request.steps[0]?.assigneeId === user.id) &&
         finance.fullAccess &&
         request.currentAttemptId && (
           <details className="rounded-xl border border-[var(--border)] p-3 bg-[var(--surface)]">
@@ -1626,6 +1421,13 @@ export function RequestInspectionModal({
         </details>
       )}
       </div>
-    </Dialog>
+    </ReviewFrame>
   );
+}
+
+function ReviewFrame({fullPage, children, ...props}: ComponentProps<typeof Dialog> & { fullPage: boolean }) {
+  const root = useRef<HTMLDivElement>(null);
+  const close = async () => { if ((await confirmDiscardChanges(root.current))) props.onClose(); };
+  if (fullPage) return <section aria-label={props.title}><h1 className="tf-module-title">{props.title}</h1><p className="tf-ui-help">{props.description}</p><div ref={root}>{children}</div></section>;
+  return <Dialog {...props} lockScroll onClose={close}><div ref={root}>{children}</div></Dialog>;
 }

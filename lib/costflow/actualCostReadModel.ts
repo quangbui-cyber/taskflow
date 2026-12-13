@@ -1,3 +1,4 @@
+import { actualCostDecisionPreviews } from "./nextStepProjection";
 import "server-only";
 
 import { prisma } from "@/lib/prisma";
@@ -53,6 +54,7 @@ export type ActualCostReadLine = {
 };
 
 export type ActualCostSheet = {
+  decisionPreviews?: Partial<Record<"APPROVED" | "RETURNED", import("./nextStepProjection").NextStepPreview>>;
   revisionId: string | null;
   version: number;
   state: ActualCostSheetState;
@@ -468,8 +470,12 @@ export async function loadActualCosts(
     lastReturnReason: sheetAggregate?.revisions.find(revision => revision.state === "RETURNED")?.decisionReason || undefined,
   };
 
+  sheet.decisionPreviews = actualCostDecisionPreviews(sheet);
+
   const removedLines = removed
     .filter(line => capabilities.account || line.createdById === activeActor.id)
     .map(line => ({ id: line.id, description: line.versions[0]?.description ?? "Khoản thực chi", createdById: line.createdById }));
-  return { lines, removedLines, evidenceVault, comparisons: scopedComparisons, summary, canDecide: capabilities.canDecide, controlCenter, sheet };
+  // Báo sớm khi công ty chưa có DD, thay vì chỉ báo lỗi ở bước gửi Bảng AC.
+  const ddConfigured = (await prisma.workflowRoleGrant.count({ where: { role: "AC_DD", revokedAt: null, user: { isActive: true } } })) > 0;
+  return { lines, removedLines, evidenceVault, comparisons: scopedComparisons, summary, canDecide: capabilities.canDecide, controlCenter, sheet, ddConfigured };
 }

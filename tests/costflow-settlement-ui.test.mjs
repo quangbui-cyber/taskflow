@@ -35,7 +35,7 @@ test("progress cards keep internal settlement and customer AR independent", () =
     "AC đã quyết toán",
     "Công nợ nội bộ",
     "Thanh lý đã ký",
-    "AR còn phải thu",
+    "Khách còn nợ · Gồm VAT",
   ]) assert.match(cards, new RegExp(label));
   assert.match(cards, /aria-valuenow/);
   assert.match(cards, /grid-cols-1/);
@@ -47,9 +47,9 @@ test("settlement table preserves warnings, fixed diagnostics, cash provenance an
   const table = source("components/costflow/settlement/ProjectSettlementTable.tsx");
   for (const label of [
     "AC chưa được DD duyệt",
-    "Thiếu liên kết IC/AC",
-    "Thiếu hóa đơn/chứng từ chi phí",
-    "Thiếu bằng chứng tiền đã chi",
+    "Liên kết IC/AC",
+    "Hóa đơn/chứng từ chi phí",
+    "Bằng chứng tiền đã chi",
     "ĐNHTU",
     "ĐNTT",
     "Pending Disbursement",
@@ -68,13 +68,13 @@ test("evidence uploader exposes inherited and supplemental lineage without confl
   const uploader = source("components/costflow/settlement/SettlementEvidenceUploader.tsx");
   for (const fact of [
     "ADD_SETTLEMENT_EVIDENCE",
-    "RELATED_IC_AC",
-    "EXPENSE_EVIDENCE",
-    "DISBURSEMENT_PROOF",
+    "SETTLEMENT_UPLOAD_EVIDENCE_KINDS",
     "Kế thừa",
     "Bổ sung",
     "sha256",
   ]) assert.match(uploader, new RegExp(fact));
+  const contract = source("lib/costflow/projectSettlement.ts");
+  for (const kind of ["RELATED_IC_AC", "VAT_INVOICE", "CASH_RECEIPT"]) assert.match(contract, new RegExp(kind));
   assert.match(uploader, /type="file"/);
   assert.match(uploader, /accept=/);
   assert.match(uploader, /min-h-11/);

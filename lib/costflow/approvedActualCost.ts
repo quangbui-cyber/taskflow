@@ -1,6 +1,7 @@
 import "server-only";
 
 import { prisma } from "@/lib/prisma";
+import type { Prisma } from "@prisma/client";
 
 export type ApprovedActualCostLine = {
   projectId: string;
@@ -35,7 +36,7 @@ export class ApprovedActualCostUnavailableError extends Error {
   }
 }
 
-export async function resolveProductionApprovedActualCost(query: ApprovedActualCostQuery) {
+export async function resolveProductionApprovedActualCost(query: ApprovedActualCostQuery, client: Pick<Prisma.TransactionClient, "actualCostLine"> = prisma) {
   const refs = query.lineRefs?.length ? query.lineRefs : query.lineIds.map(stableLineId => ({
     stableLineId,
     versionId: query.versionId ?? "",
@@ -45,7 +46,7 @@ export async function resolveProductionApprovedActualCost(query: ApprovedActualC
   if (!query.projectId || !refs.length || refs.some(ref => !ref.stableLineId || !ref.versionId || !ref.approvalEventId || !ref.approvalAttemptId)) {
     throw new ApprovedActualCostUnavailableError("Thiếu contract AC đã duyệt từ Phase 8.");
   }
-  const rows = await prisma.actualCostLine.findMany({
+  const rows = await client.actualCostLine.findMany({
     where: { projectId: query.projectId, stableLineId: { in: refs.map(ref => ref.stableLineId) } },
     include: {
       versions: {

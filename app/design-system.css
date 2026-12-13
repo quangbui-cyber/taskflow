@@ -71,7 +71,10 @@ textarea.tf-field { resize: vertical; min-height: 104px; }
 .tf-tone-danger { color: var(--danger); background: var(--danger-soft); }
 .tf-ui-alert { padding: var(--space-4); border-radius: var(--radius-panel); font-size: var(--text-body); line-height: var(--line-body); }
 .tf-ui-panel { min-width: 0; padding: var(--space-6); }
-.tf-ui-heading { font-size: var(--text-heading); font-weight: 650; line-height: 1.3; }
+.tf-ui-heading { font-size: var(--text-heading); font-weight: 600; line-height: 1.3; }
+.tf-ui-display { font-size: var(--text-title); font-weight: 600; line-height: 1.2; }
+.tf-ai-tech { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-variant-numeric: tabular-nums; }
+.tf-ai-workspace .tf-button-primary:disabled { border-color: var(--border); background: var(--surface-muted); color: var(--text-secondary); }
 .tf-ui-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--space-2); }
 .tf-ui-empty { padding: var(--space-8); text-align: center; font-size: var(--text-body); }
 .tf-ui-table-scroll { max-width: 100%; overflow-x: auto; border: 1px solid var(--border); border-radius: var(--radius-panel); }
@@ -87,6 +90,7 @@ textarea.tf-field { resize: vertical; min-height: 104px; }
 .tf-ui-table .tf-ui-number { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .tf-ui-dialog { margin: auto; width: min(560px, calc(100% - 32px)); max-height: calc(100dvh - 32px); overflow-y: auto; padding: var(--space-6); border: 1px solid var(--border); border-radius: var(--radius-dialog); background: var(--surface); color: var(--foreground); box-shadow: var(--shadow-md); }
 .tf-ui-dialog::backdrop { background: rgb(17 24 39 / 0.45); }
+.tf-dossier-decision-form > .flex.justify-end { position: sticky; bottom: 0; z-index: 2; padding: 12px; background: var(--surface); border-top: 1px solid var(--border); }
 .tf-ui-dialog-header { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); }
 .tf-ui-gallery { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-6); }
 .tf-ui-gallery > * { min-width: 0; }
@@ -95,10 +99,76 @@ textarea.tf-field { resize: vertical; min-height: 104px; }
 .tf-ui-skip { position: fixed; top: 8px; left: 8px; z-index: 110; transform: translateY(-160%); padding: 12px; background: var(--surface); }
 .tf-ui-skip:focus { transform: none; }
 @media (max-width: 767px) {
+  .tf-ui-display { font-size: 28px; }
   .tf-ui-gallery-grid { grid-template-columns: minmax(0, 1fr); }
   .tf-ui-panel { padding: var(--space-4); }
 }
 @media (pointer: coarse) {
   .tf-button-size-sm, .tf-button-ghost { min-height: 44px; }
   .tf-ui-icon-button { width: 44px; }
+}
+
+.tf-ui-dialog.tf-expense-request-dialog { width: min(1100px, calc(100% - 32px)); }
+
+.tf-ui-dialog.tf-customer-quotation-dialog { width: min(1180px, calc(100% - 32px)); }
+
+/* Phase16 shared patterns; adoption stays with the owning CostFlow panels. */
+.tf-personal-work-rows > li, .tf-costflow-issues li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3); padding-block: var(--space-3); border-bottom: 1px solid var(--border); }
+.tf-personal-work-rows > li > div, .tf-costflow-issues li > div { flex: 1 1 220px; min-width: 0; overflow-wrap: anywhere; }
+.tf-personal-work-rows > li:last-child, .tf-costflow-issues li:last-child { border-bottom: 0; }
+.tf-costflow-issues { padding: var(--space-4); border-radius: var(--radius-panel); background: var(--warning-soft); }
+.tf-costflow-financial-cards > .tf-metric-card { height: 100%; }
+.tf-ui-section-header { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: var(--space-4); }
+.tf-ui-section-header > div { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
+.tf-ui-filter-bar { display: flex; flex-wrap: wrap; align-items: end; gap: var(--space-3); }
+.tf-ui-filter-bar > :not(button) { flex: 1 1 180px; min-width: 0; }
+.tf-ui-disclosure > details { padding: var(--space-4); border: 1px solid var(--border); border-radius: var(--radius-panel); }
+.tf-ui-disclosure summary { cursor: pointer; font-weight: 600; overflow-wrap: anywhere; }
+.tf-ui-disclosure summary[aria-disabled="true"] { cursor: default; color: var(--text-secondary); }
+.tf-ui-disclosure-summary { display: inline-flex; flex-wrap: wrap; gap: var(--space-2); margin-inline-start: var(--space-3); font-weight: 400; }
+.tf-ui-dialog.tf-ui-drawer { position: fixed; inset: 0 0 0 auto; margin: 0; width: min(640px, 100%); max-width: 100%; height: 100dvh; max-height: 100dvh; border-radius: var(--radius-dialog) 0 0 var(--radius-dialog); overscroll-behavior: contain; }
+.tf-ui-term-hint { display: inline-flex; position: relative; vertical-align: middle; margin-inline: var(--space-1); }
+.tf-ui-term-hint > button { width: 28px; min-height: 28px; border: 1px solid var(--border); border-radius: var(--radius-pill); color: var(--text-secondary); background: var(--surface); font-size: var(--text-label); font-weight: 600; cursor: help; }
+.tf-ui-term-tip { position: absolute; top: calc(100% + 8px); left: 0; z-index: 30; width: min(320px, calc(100vw - 16px)); max-height: min(224px, calc(100dvh - 32px)); overflow: auto; padding: var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-control); box-shadow: var(--shadow-md); background: var(--surface); color: var(--foreground); font-size: var(--text-label); font-weight: 400; line-height: 1.5; white-space: normal; overflow-wrap: anywhere; }
+.tf-module-tabs.tf-module-tabs-compact { gap: var(--space-2); border-bottom: 0; flex-wrap: wrap; }
+.tf-module-tabs.tf-module-tabs-compact button { min-height: 44px; max-width: 100%; flex-shrink: 1; padding: var(--space-2) var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-control); white-space: normal; overflow-wrap: anywhere; text-align: left; }
+.tf-module-tabs.tf-module-tabs-compact button[aria-pressed="true"] { background: var(--surface-soft); border-color: var(--primary); color: var(--foreground); }
+.tf-metric-control { width: 100%; text-align: left; cursor: pointer; }
+.tf-metric-control[aria-pressed="true"] { border-color: var(--primary); outline: 1px solid var(--primary); }
+.tf-module-tabs button:disabled, .tf-metric-control:disabled, .tf-ui-term-hint > button:disabled { cursor: default; opacity: 0.55; }
+@media (max-width: 640px) {
+  .tf-ui-dialog.tf-ui-drawer { border-radius: 0; padding: max(var(--space-4), env(safe-area-inset-top)) var(--space-4) max(var(--space-4), env(safe-area-inset-bottom)); }
+}
+@media (pointer: coarse) {
+  .tf-ui-term-hint > button { width: 44px; min-height: 44px; }
+}
+.tf-costflow-tabs-mobile { display: none; }
+@media (max-width: 640px) {
+  .tf-costflow-tabs-desktop, .tf-costflow-settings-link { display: none; }
+  .tf-costflow-tabs-mobile { display: block; }
+}
+.tf-ic-mobile-list { display: none; }
+.tf-ic-mobile-item { min-width: 0; padding: 16px 0; border-bottom: 1px solid var(--border); overflow-wrap: anywhere; }
+@media (max-width: 640px) {
+  .tf-ic-desktop-table { display: none; }
+  .tf-ic-mobile-list { display: block; }
+  .tf-ic-other-actions { max-width: 100%; }
+}
+.tf-ic-focus-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+.tf-ic-focus-amount { font-size: 30px; line-height: 1.3; font-weight: 700; font-variant-numeric: tabular-nums; margin: 4px 0; }
+.tf-ic-compact-list { display: block; }
+@media (min-width: 641px) {
+  .tf-ic-compact-list .tf-ic-mobile-item { display: grid; grid-template-columns: minmax(180px, 1fr) minmax(160px, .6fr) auto; align-items: center; gap: 12px; padding: 14px 0; }
+  .tf-ic-compact-list .tf-ic-mobile-item > * { margin-top: 0; }
+}
+.tf-ic-working-table { display: block; }
+.tf-ic-working-table .tf-ui-table { min-width: 1040px; }
+.tf-ic-working-table td { vertical-align: top; }
+.tf-ic-working-table td:first-child { min-width: 180px; }
+.tf-ic-working-table td:nth-child(3), .tf-ic-working-table td:nth-child(4), .tf-ic-working-table td:nth-child(5), .tf-ic-working-table td:nth-child(6) { white-space: nowrap; }
+@media (min-width: 641px) {
+  .tf-ic-compact-list { display: none; }
+}
+@media (max-width: 640px) {
+  .tf-ic-working-table { display: none; }
 }

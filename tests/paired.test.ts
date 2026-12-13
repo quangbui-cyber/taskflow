@@ -7,6 +7,18 @@ import { projectSales, projectQuotation, quotationReadinessIssues } from "../lib
 import { calculateCost, calculateLineCost } from "../lib/costflow/money";
 import { emptyFinance, type FinanceData } from "../lib/costflow/types";
 
+test("incomplete worksheet keeps the exact subtotal of valid rows", () => {
+  const valid = blankPairedRow("valid");
+  valid.sell = { ...valid.sell, quantity: "2", days: "3", unitPrice: "100", basis: "NET", vatPercent: "8" };
+  const incomplete = blankPairedRow("incomplete");
+  incomplete.sell.unitPrice = "";
+  const result = pricedTotal([valid, incomplete], "sell");
+  assert.equal(result.net, "600");
+  assert.equal(result.gross, "648");
+  assert.equal(result.incomplete, true);
+  assert.equal(incomplete.sell.unitPrice, "");
+});
+
 test("line pricing multiplies quantity by days without changing generic cost inputs", () => {
   assert.equal(calculateLineCost({ quantity: "2", days: "3,5", unitPrice: "100", basis: "NET", vatPercent: "0" }).gross, "700");
   assert.equal(calculateCost({ quantity: "2", unitPrice: "100", basis: "NET", vatPercent: "0" }).gross, "200");

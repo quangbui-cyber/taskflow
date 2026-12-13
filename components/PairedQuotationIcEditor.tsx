@@ -1,5 +1,9 @@
 "use client";
 
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
+import { icSubmissionReadiness } from "@/lib/costflow/icSubmissionReadiness";
+import { useDirtyGuard } from "@/lib/ui/useDirtyGuard";
+
 import { useRouter } from "next/navigation";
 import QuotationTotalsEditor from "./QuotationTotalsEditor";
 import {
@@ -19,7 +23,7 @@ import {
   type DragEvent,
   type ReactNode
 } from "react";
-import type { PairedFinance } from "@/lib/costflow/pairedReadModel";
+import { selectWorksheetRevision, type PairedFinance } from "@/lib/costflow/pairedReadModel";
 import { costFlowAction, type CostFlowActionState } from "@/app/actions/costflow";
 import {
   blankPairedRow,
@@ -72,7 +76,8 @@ export default function PairedQuotationIcEditor({
   embedded = false,
   versionAction,
   targetRevenue,
-  revisionId
+  revisionId,
+  userId
 }: {
   mode?: "quote" | "paired" | "ic";
   finance: PairedFinance;
@@ -83,34 +88,47 @@ export default function PairedQuotationIcEditor({
   versionAction?: ReactNode;
   targetRevenue?: number;
   revisionId?: string;
+  userId?: string;
 }) {
   const router = useRouter();
   const capabilities = WORKSPACE_CAPABILITIES[mode];
+  // Phase 16: IC thuộc hồ sơ đã rút/hủy không còn là đích ngầm định (vẫn mở được khi chỉ định rõ hoặc đang hiệu lực).
+  const releasedRequestIds = new Set(
+    finance.requests
+      .filter(request => ["WITHDRAWN", "CANCELLED"].includes(request.state))
+      .map(request => request.id)
+  );
+  const selectableRevisions = finance.data.revisions.filter(
+    value => value.effective || !releasedRequestIds.has(value.requestId)
+  );
   const quotationMatchedRevisions = source?.id
-    ? finance.data.revisions.filter(value => value.quotationId === source.id)
+    ? selectableRevisions.filter(value => value.quotationId === source.id)
     : [];
   const preferredQuotationRevisionId = (
     quotationMatchedRevisions.find(value => value.effective)
     ?? quotationMatchedRevisions.at(-1)
   )?.id;
-  const revision =
-    mode === "quote"
-      ? undefined
-      : finance.data.revisions.find(
-          r =>
-            r.id ===
-            (revisionId ?? initial?.icRevisionId ??
-              (mode === "ic"
-                ? preferredQuotationRevisionId
-                : (finance.data.workingRevisionId ??
-                    finance.data.revisions.find(value => value.effective)?.id ??
-                    finance.data.revisions.at(-1)?.id)))
-        );
+  const workingRevisionId = selectableRevisions.some(value => value.id === finance.data.workingRevisionId)
+    ? finance.data.workingRevisionId
+    : undefined;
+  const fallbackRevisionId = mode === "ic"
+    ? preferredQuotationRevisionId
+    : (workingRevisionId ??
+        selectableRevisions.find(value => value.effective)?.id ??
+        selectableRevisions.at(-1)?.id);
+  const revision = selectWorksheetRevision(finance.data, finance.requests, {
+    mode, revisionId, draftRevisionId: initial?.icRevisionId ?? fallbackRevisionId, quotationId: source?.id,
+  });
   const request = finance.requests.find(r => r.id === revision?.requestId);
-  const locked = !!revision && (request?.state !== "DRAFT" || revision.effective);
+  // Máy chủ chỉ cho người lập lưu nháp IC; khóa sẵn phần vốn để không sửa rồi mới bị từ chối khi lưu.
+  const heldByOther = !!revision && request?.state === "DRAFT" && !revision.effective && !!userId && !!request.creatorId && request.creatorId !== userId;
+  const locked = !!revision && (request?.state !== "DRAFT" || revision.effective || heldByOther);
+  const draftHolderName = request?.creatorName ?? finance.users?.find(person => person.id === request?.creatorId)?.name;
   const [rows, setRows] = useState<PairedRow[]>(() =>
     hydratePairedEditorDefaults(normalizePairedRows(initial?.rows ?? pairedFromLegacy(source, revision)))
   );
+  const [finalizeConfirmOpen, setFinalizeConfirmOpen] = useState(false);
+  const [savedAt, setSavedAt] = useState(initial?.updatedAt ?? "");
   const [draftId, setDraftId] = useState(initial?.id ?? "");
   const [version, setVersion] = useState(finance.version);
   const [title, setTitle] = useState(initial?.title ?? source?.title ?? finance.project.name);
@@ -220,17 +238,8 @@ export default function PairedQuotationIcEditor({
         row.buy.evidenceReason
     ) || globalIds.length > 0;
 
-  useEffect(() => {
-    if (!dirty) return;
-    const warn = (event: BeforeUnloadEvent) => {
-      event.preventDefault();
-      event.returnValue = "";
-    };
-    window.addEventListener("beforeunload", warn);
-    return () => window.removeEventListener("beforeunload", warn);
-  }, [dirty]);
-
   const wrapper = useRef<HTMLElement>(null);
+  useDirtyGuard(wrapper, !locked, () => dirty);
   const focusRow = useRef<string | null>(null);
   const detailBuySection = useRef<HTMLElement>(null);
 
@@ -387,6 +396,7 @@ export default function PairedQuotationIcEditor({
   }, [mode, rows, totalLayout, totalLines]);
 
   const { buyTotal, displayedTotals, itemSaleTotal, saleTotal } = pricing;
+  const icReadiness = useMemo(() => icSubmissionReadiness(rows, parameterConfig, files.map(file => file.id)), [rows, parameterConfig, files]);
   const marginReady = !saleTotal.incomplete && !buyTotal.incomplete;
   const estimatedMargin = subtract(exact(saleTotal.rawNet), exact(buyTotal.rawNet));
   const marginPercent =
@@ -621,7 +631,16 @@ export default function PairedQuotationIcEditor({
             }));
             setSavedSnapshot(JSON.stringify(saved));
           }
-          if (result.draftId) setDraftId(result.draftId);
+          if (result.draftId) {
+            setDraftId(result.draftId);
+            if (!embedded) {
+              const url = new URL(window.location.href);
+              url.searchParams.set("draftId", result.draftId);
+              url.searchParams.delete("start");
+              window.history.replaceState(window.history.state, "", url);
+            }
+          }
+          if (result.savedAt) setSavedAt(result.savedAt);
           if (result.version !== undefined) setVersion(result.version);
           if (result.quotationId) setQuotationId(result.quotationId);
           setLastSavedAt(
@@ -658,8 +677,7 @@ export default function PairedQuotationIcEditor({
   const requestFinalize = () => {
     if (readinessIssues.length) setPreflightOpen(true);
     else {
-      if (typeof window !== "undefined" && !window.confirm("Bạn có chắc chắn muốn chốt phiên bản báo giá này? Sau khi chốt, phiên bản báo giá sẽ trở thành chính thức.")) return;
-      save("FINALIZE_PAIRED_QUOTATION", mode === "paired" && !locked ? "BOTH" : "QUOTE");
+      setFinalizeConfirmOpen(true);
     }
   };
 
@@ -742,9 +760,14 @@ export default function PairedQuotationIcEditor({
         </Alert>
       )}
 
-      {locked && (
+      {heldByOther && (
+        <Alert tone="warning" title={`IC-R${revision?.number ?? ""} đang là bản nháp của ${draftHolderName ?? "người khác"} · chỉ đọc phần vốn`}>
+          Chỉ người lập được sửa, gửi duyệt hoặc hủy bản nháp IC này. Liên hệ {draftHolderName ?? "người lập"} để gửi duyệt, hoặc hủy nháp tại tab Hồ sơ & Trình duyệt nếu không dùng nữa.
+        </Alert>
+      )}
+      {locked && !heldByOther && (
         <Alert title="IC đã gửi · chỉ đọc phần vốn">
-          Bạn vẫn có thể sửa báo giá. Rút hồ sơ tại tab Trình duyệt hoặc lập revision để sửa IC.
+          Bạn vẫn có thể sửa báo giá. Rút hồ sơ tại tab Trình duyệt hoặc lập phiên bản điều chỉnh để sửa IC.
         </Alert>
       )}
       {hasLegacyDeepRows && (
@@ -753,10 +776,10 @@ export default function PairedQuotationIcEditor({
         </Alert>
       )}
 
-      {locked && revision && (
+      {locked && !heldByOther && revision && (
         <details className="tf-paired-revision">
           <summary>Điều chỉnh IC đã gửi</summary>
-          <ActionForm finance={{ ...finance, version }} command="COPY_IC" label="Tạo revision IC điều chỉnh" onSuccess={onClose}>
+          <ActionForm finance={{ ...finance, version }} command="COPY_IC" label="Tạo phiên bản IC điều chỉnh" onSuccess={onClose}>
             <input type="hidden" name="sourceRevisionId" value={revision.id} />
             {draftId && <input type="hidden" name="pairedDraftId" value={draftId} />}
             <input type="hidden" name="title" value={"IC — " + title} />
@@ -774,7 +797,7 @@ export default function PairedQuotationIcEditor({
         {!locked && revision && mode !== "quote" && (
           dirty ? (
             <Alert tone="warning" title="Lưu thay đổi trước khi tách hoặc gộp dòng">
-              Tách/gộp cập nhật revision trực tiếp trên máy chủ. Lưu Worksheet trước để không ghi đè dữ liệu đang chỉnh.
+              Tách/gộp cập nhật phiên bản trực tiếp trên máy chủ. Lưu Worksheet trước để không ghi đè dữ liệu đang chỉnh.
             </Alert>
           ) : (
             <IcLineTransform finance={{ ...finance, version }} revision={revision} />
@@ -852,7 +875,29 @@ export default function PairedQuotationIcEditor({
         )}
       </fieldset>
 
+      {mode !== "quote" && !locked && <section className="tf-panel" aria-label="Điều kiện gửi IC">
+        <h3 className="font-semibold">Trước khi gửi IC</h3>
+        <p className="tf-ui-help">Bạn vẫn lưu nháp được. Khi gửi, máy chủ kiểm tra lại phiên bản, người lập, dữ liệu và minh chứng.</p>
+        <ul className="mt-3 space-y-2 text-sm">
+          {!icReadiness.count && <li>Cần ít nhất một dòng chi phí.</li>}
+          {icReadiness.incomplete.map((name, index) => <li key={`data-${index}`}>Bổ sung nội dung, số lượng, số ngày, giá vốn và VAT: {name}.</li>)}
+          {icReadiness.missingFiles.map((name, index) => <li key={`file-${index}`}>Thêm file minh chứng: {name}. Lý do chưa có file chỉ dùng khi lưu nháp.</li>)}
+          {!!icReadiness.invalidFiles && <li>{icReadiness.invalidFiles} file cần tải lại hoặc đối chiếu với project hiện tại.</li>}
+          {icReadiness.parameterIssues.map((message, index) => <li key={`parameter-${index}`}>{message}</li>)}
+          {!draftId && <li>Lưu nháp để tạo hồ sơ IC trước khi gửi.</li>}
+          {dirty && <li>Lưu thay đổi đang nhập trước khi mở hồ sơ để gửi.</li>}
+          {finance.icSubmissionSetup ? <>
+            {!finance.icSubmissionSetup.managerReady && <li>Cần Admin bổ sung Quản lý trực tiếp đang hoạt động cho bạn.</li>}
+            {!finance.icSubmissionSetup.accountantReady && <li>Cần Admin phân công Kế toán đang hoạt động.</li>}
+            {!finance.icSubmissionSetup.ceoReady && <li>Cần Admin phân công CEO đang hoạt động.</li>}
+          </> : <li>Chưa tải được phân công duyệt. Kiểm tra trong hồ sơ trước khi gửi.</li>}
+          <li>Nhập lý do hoặc tóm tắt thay đổi tại hồ sơ IC khi gửi duyệt.</li>
+        </ul>
+        {revision && !dirty && <a className="tf-link mt-3 inline-block" href={`/projects/${finance.project.id}/costflow?tab=approvals#request-${revision.requestId}`}>Mở hồ sơ IC để kiểm tra và gửi</a>}
+      </section>}
+
       <WorksheetSaveBar
+        savedAt={savedAt}
         mode={mode}
         locked={locked}
         saleTotal={saleTotal}
@@ -1069,7 +1114,7 @@ export default function PairedQuotationIcEditor({
         }}
       />
 
-      <Dialog open={preview} onClose={() => setPreview(false)} title="Báo giá khách nhìn thấy">
+      <Dialog open={preview} onClose={() => setPreview(false)} title="Báo giá khách nhìn thấy" className="tf-customer-quotation-dialog">
         <CustomerQuotationView
           project={finance.project.name}
           quotation={projectSales(
@@ -1112,6 +1157,7 @@ export default function PairedQuotationIcEditor({
         )}
         . Giá đã nhập được giữ.
       </Dialog>
+      <ConfirmDialog open={finalizeConfirmOpen} onClose={() => setFinalizeConfirmOpen(false)} title="Chốt phiên bản báo giá" confirmLabel="Chốt phiên bản báo giá" pending={pending} consequences={["Báo giá được lưu thành phiên bản phát hành để tra cứu và xuất cho khách.", "Thao tác này không gửi duyệt IC, không ghi nhận chi tiền hoặc đóng tài chính."]} onConfirm={() => { setFinalizeConfirmOpen(false); save("FINALIZE_PAIRED_QUOTATION", mode === "paired" && !locked ? "BOTH" : "QUOTE"); }} />
     </section>
   );
 }

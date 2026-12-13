@@ -1,8 +1,9 @@
 "use client";
 
-import type { RefObject } from "react";
+import { useState, type RefObject } from "react";
 import { Paperclip, ArrowUp, ArrowDown, ChevronLeft, ChevronRight } from "lucide-react";
 import { Drawer } from "@/components/costflow/ui/Drawer";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { Button } from "@/components/ui/Button";
 import { Input, Select, Textarea } from "@/components/ui/Field";
 import { formatPriceInput, ungroupPriceInput } from "@/lib/costflow/inputFormat";
@@ -71,6 +72,7 @@ export default function WorksheetDetailDrawer({
   onModeChangePrompt,
   onError
 }: WorksheetDetailDrawerProps) {
+  const [removeFromQuote, setRemoveFromQuote] = useState<string | null>(null);
   if (!open || !detail) return null;
 
   const outlineEntry = outlineById.get(detail.itemId);
@@ -92,7 +94,7 @@ export default function WorksheetDetailDrawer({
   const sellSummary = detail.rowType === "ITEM" ? groupAmount(rows, detail, "sell") : null;
   const buySummary = detail.rowType === "ITEM" ? groupAmount(rows, detail, "buy") : null;
 
-  return (
+  return (<>
     <Drawer
       open={open}
       onClose={onClose}
@@ -453,9 +455,7 @@ export default function WorksheetDetailDrawer({
                 variant="secondary"
                 size="sm"
                 onClick={() => {
-                  if (typeof window !== "undefined" && !window.confirm("Bạn có chắc chắn muốn bỏ dòng này khỏi báo giá?")) return;
-                  onRemoveFromQuote(detail.itemId);
-                  onClose();
+                  setRemoveFromQuote(detail.itemId);
                 }}
               >
                 Bỏ khỏi báo giá
@@ -479,5 +479,6 @@ export default function WorksheetDetailDrawer({
         )}
       </fieldset>
     </Drawer>
-  );
+    <ConfirmDialog open={removeFromQuote !== null} onClose={() => setRemoveFromQuote(null)} title="Bỏ dòng khỏi báo giá" confirmLabel="Bỏ khỏi báo giá" pending={pending} consequences={["Dòng được bỏ khỏi phần bán trong nội dung đang sửa; hồ sơ đã lưu chưa thay đổi.", "Kiểm tra rồi lưu nháp để ghi nhận thay đổi."]} onConfirm={() => { if (removeFromQuote) onRemoveFromQuote(removeFromQuote); setRemoveFromQuote(null); onClose(); }} />
+  </>);
 }

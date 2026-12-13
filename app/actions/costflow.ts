@@ -15,7 +15,7 @@ import { executeSettlementCommand, isSettlementCommand } from "@/lib/costflow/se
 import { addSupplierBankAccount, archiveSupplierBankAccount, createSupplier, publishSupplierBankVersion, publishSupplierLegalVersion, setPrimarySupplierBankAccount, verifySupplierTuple } from "@/lib/costflow/supplierService";
 import { createVendorPaymentDossier } from "@/lib/costflow/vendorPaymentService";
 
-export type CostFlowActionState = { error?: string; success?: string; requestId?: string; closeRequestId?: string; financialCloseState?: "OPEN" | "CLOSED"; revisionId?: string; quotationId?: string; draftId?: string; beneficiaryId?: string; cashId?: string; customerAcceptanceId?: string; customerAcceptanceVersion?: number; settlementVersion?: number; idempotent?: boolean; savedScopes?: string[]; version?: number; lineErrors?: { lineId: string; message: string }[] };
+export type CostFlowActionState = { savedAt?: string; error?: string; success?: string; requestId?: string; closeRequestId?: string; financialCloseState?: "OPEN" | "CLOSED"; revisionId?: string; quotationId?: string; draftId?: string; beneficiaryId?: string; cashId?: string; customerAcceptanceId?: string; customerAcceptanceVersion?: number; settlementVersion?: number; idempotent?: boolean; savedScopes?: string[]; version?: number; lineErrors?: { lineId: string; message: string }[] };
 
 export type ActualCostActionState = { error?: string; success?: string; lineId?: string; version?: number };
 export type SupplierActionState = { error?: string; success?: string; supplierId?: string; bankAccountId?: string; version?: number };
@@ -55,12 +55,20 @@ export async function vendorPaymentAction(_previous: VendorPaymentActionState, f
     const files = (await Promise.all([readVendorInvoiceUpload(form.get("invoiceXml")), readVendorInvoiceUpload(form.get("invoicePdf"))])).filter((file): file is NonNullable<typeof file> => !!file);
     const result = await createVendorPaymentDossier(actor, {
       projectId,
+      expectedVersion: Number(form.get("version")),
+      supplierVersionId: supplierText(form, "supplierVersionId"),
+      bankVersionId: supplierText(form, "bankVersionId"),
       title: supplierText(form, "title"),
       recipientKey: supplierText(form, "recipientKey"),
       invoice: { invoiceNumber: supplierText(form, "invoiceNumber"), symbol: supplierText(form, "symbol"), issuedAt: supplierText(form, "issuedAt"), sellerTaxCode: supplierText(form, "sellerTaxCode"), netAmount: supplierText(form, "netAmount"), vatAmount: supplierText(form, "vatAmount"), grossAmount: supplierText(form, "grossAmount") },
       files,
       selections: parsed.map(item => ({ stableLineId: String(item.stableLineId ?? ""), versionId: String(item.versionId ?? ""), approvalId: String(item.approvalId ?? ""), approvalAttemptId: String(item.approvalAttemptId ?? ""), amount: String(item.amount ?? "") })),
       idempotencyKey: supplierText(form, "idempotencyKey"),
+      parentRequestId: supplierText(form, "parentRequestId") || undefined,
+      sourceVersion: Number(form.get("sourceVersion")),
+      explanation: supplierText(form, "explanation"),
+      retainSourceFiles: form.get("sourceFileMode") === "RETAIN",
+      confirmSourceChange: form.get("sourceChangeConfirmed") === "yes",
       signatureData: form.get("signatureData"),
       signaturePin: form.get("signaturePin"),
     });

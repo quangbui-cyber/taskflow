@@ -1,7 +1,7 @@
 import { Prisma } from "@prisma/client";
 import { getCurrentUser, getMembership } from "@/lib/auth";
 import { buildSettlementExportWorkbook, resolveSealedExportProjection, type SettlementExportFamily } from "@/lib/costflow/export";
-import { finalizeSettlementExportArtifact, reserveSettlementExportArtifact } from "@/lib/costflow/settlementSecurity";
+import { finalizeSettlementExportArtifact, readFinalizedSettlementExportArtifact, reserveSettlementExportArtifact } from "@/lib/costflow/settlementSecurity";
 import { prisma } from "@/lib/prisma";
 
 export const runtime = "nodejs";
@@ -39,8 +39,12 @@ export async function GET(request: Request, context: { params: Promise<{ id: str
   try {
     const result = await prisma.$transaction(async tx => {
       const resolved = await resolveSealedExportProjection(tx, { projectId, family, sourceKind, sourceId, sourceVersion });
-      const output = await buildSettlementExportWorkbook(resolved.projection);
       const reservation = await reserveSettlementExportArtifact(tx, { sourceProjection: resolved.sourceProjection, format: "XLSX", createdById: actor.id });
+      if (reservation.audit.artifactStatus === "FINALIZED") {
+        const retained = await readFinalizedSettlementExportArtifact(tx, reservation.audit.id);
+        return { output: { fileName: `${type}-v${sourceVersion}.xlsx` }, finalized: retained.audit, canonicalHash: resolved.sourceProjection.projectionHash };
+      }
+      const output = await buildSettlementExportWorkbook(resolved.projection);
       const finalized = await finalizeSettlementExportArtifact(tx, { auditId: reservation.audit.id, reservationToken: reservation.reservationToken, bytes: output.bytes });
       // Structured SettlementExportAudit identity includes approvedSnapshotId and optional dossierVersionId from the exact seal.
       return { output, finalized, canonicalHash: resolved.sourceProjection.projectionHash };

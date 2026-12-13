@@ -5,6 +5,7 @@ import { useState } from "react";
 import { calculateQuotationTotals, normalizeQuotationTotalLayout, normalizeQuotationTotals, type QuotationTotalLayoutRow, type QuotationTotalLine, type TotalReference } from "@/lib/costflow/quotationTotals";
 import { displayMoney, type CalculatedCost } from "@/lib/costflow/money";
 import { Button, IconButton } from "./ui/Button";
+import { ConfirmDialog } from "./ui/ConfirmDialog";
 import { Dialog } from "./ui/Dialog";
 import { Input, Select } from "./ui/Field";
 
@@ -50,6 +51,7 @@ export default function QuotationTotalsEditor({ title = "Phí và phần tính t
   title?: string;
   lines: QuotationTotalLine[]; layout: QuotationTotalLayoutRow[]; onChange: (lines: QuotationTotalLine[]) => void; onLayoutChange: (layout: QuotationTotalLayoutRow[]) => void; items: CalculatedCost & { incomplete?: boolean }; readOnly?: boolean; expanded?: boolean; onExpandedChange?: (expanded: boolean) => void;
 }) {
+  const [removeId, setRemoveId] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [draft, setDraft] = useState<QuotationTotalLine | null>(null);
   const [systemDetailId, setSystemDetailId] = useState<SystemTotalId | null>(null);
@@ -181,8 +183,7 @@ export default function QuotationTotalsEditor({ title = "Phí và phần tính t
                     variant="ghost"
                     aria-label={`Xóa ${row.label}`}
                     onClick={() => {
-                      if (typeof window !== "undefined" && !window.confirm(`Bạn có chắc chắn muốn xóa dòng "${row.label}"?`)) return;
-                      apply(lines.filter(line => line.id !== row.id));
+                      setRemoveId(row.id);
                     }}
                   >
                     <Trash2 size={16} aria-hidden="true" />
@@ -238,5 +239,6 @@ export default function QuotationTotalsEditor({ title = "Phí và phần tính t
         </dl>
       </div>}
     </Dialog>
+    <ConfirmDialog open={removeId !== null} onClose={() => setRemoveId(null)} title="Xóa dòng tính tổng" confirmLabel="Xóa dòng" danger consequences={["Dòng bổ sung này sẽ được bỏ khỏi cấu hình đang sửa. Tổng xem trước được tính lại; hồ sơ đã lưu chưa thay đổi."]} onConfirm={() => { apply(lines.filter(line => line.id !== removeId)); setRemoveId(null); }} />
   </section>;
 }

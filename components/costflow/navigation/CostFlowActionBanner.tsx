@@ -16,14 +16,27 @@ import {
 import type { CostFlowTabId, Finance } from "@/components/CostFlowPanel";
 import { StatusPill, type StatusTone } from "@/components/costflow/ui/StatusPill";
 import { Button } from "@/components/ui/Button";
+import { Badge } from "@/components/ui/Presentation";
 
-type Props = {
+export type CostFlowIssue = { id: string; title: string; description: string; action: { label: string; href: string } };
+
+type NextActionProps = {
   finance: Finance;
   user: { id: string; role: string };
   onSelectTab: (tab: CostFlowTabId) => void;
+  /** @deprecated Creation now opens the paired Báo giá & IC workspace via worksheetHref. */
   onOpenCreateQuotation?: () => void;
   worksheetHref?: string;
 };
+
+/**
+ * Two modes:
+ * - with `finance`: the next-action strip for the current user, followed by any project issues
+ * - with only `issues`: project readiness issues, distinct from the actor's assigned personal-work count
+ */
+type Props =
+  | (NextActionProps & { issues?: CostFlowIssue[] })
+  | { issues: CostFlowIssue[]; finance?: undefined };
 
 type ActionBannerData = {
   tone: "brand" | "warning" | "danger" | "info" | "success" | "muted";
@@ -43,13 +56,32 @@ type ActionBannerData = {
   };
 };
 
-export default function CostFlowActionBanner({
+export default function CostFlowActionBanner(props: Props) {
+  if (!props.finance) return <CostFlowIssueList issues={props.issues} className="mt-5" />;
+  return <>
+    <NextActionStrip {...props} />
+    <CostFlowIssueList issues={props.issues ?? []} />
+  </>;
+}
+
+/** Project readiness is distinct from the actor's assigned personal-work count. */
+function CostFlowIssueList({ issues, className = "" }: { issues: CostFlowIssue[]; className?: string }) {
+  if (!issues.length) return null;
+  return <section className={`tf-costflow-issues ${className}`.trim()} aria-label="Cần xử lý cho dự án">
+    <h3 className="text-sm font-semibold">Cần xử lý cho dự án <Badge tone="warning">{issues.length}</Badge></h3>
+    <ul className="mt-2 space-y-3">{issues.map(issue => <li key={issue.id}>
+      <div><p className="text-sm font-semibold">{issue.title}</p><p className="tf-ui-help mt-1">{issue.description}</p></div>
+      <a className="tf-link" href={issue.action.href}>{issue.action.label}</a>
+    </li>)}</ul>
+  </section>;
+}
+
+function NextActionStrip({
   finance,
   user,
   onSelectTab,
-  onOpenCreateQuotation,
   worksheetHref,
-}: Props) {
+}: NextActionProps) {
   const { data, requests, fullAccess } = finance;
   const quotations = useMemo(() => data.quotations ?? [], [data.quotations]);
   const latestQuotation = quotations.at(-1);
@@ -116,10 +148,10 @@ export default function CostFlowActionBanner({
         title: "Bước 1: Khởi tạo Báo giá đầu tiên cho dự án",
         description: "Tạo cấu trúc hạng mục và đơn giá bán làm căn cứ lập dự toán giá vốn (IC).",
         icon: Sparkles,
-        primaryAction: canCreate && onOpenCreateQuotation
+        primaryAction: canCreate && worksheetHref
           ? {
-              label: "Tạo báo giá mới",
-              onClick: onOpenCreateQuotation,
+              label: "Tạo Báo giá & IC",
+              href: worksheetHref,
             }
           : {
               label: "Mở Báo giá & Scope",
@@ -248,7 +280,6 @@ export default function CostFlowActionBanner({
     myReturnedRequests.length,
     quotations.length,
     canCreate,
-    onOpenCreateQuotation,
     onSelectTab,
     effectiveRevision,
     requests,

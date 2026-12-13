@@ -1,5 +1,13 @@
 import type { ApprovedActualCostLine } from "./approvedActualCost";
 
+export function directionalCashProgress(input: { kind: string; refundDue: string; amount: string; paidIn: string; paidOut: string }) {
+  const direction = input.kind === "REIMBURSEMENT" && BigInt(input.refundDue) > BigInt(0) ? "IN" as const : "OUT" as const;
+  const paid = BigInt(direction === "IN" ? input.paidIn : input.paidOut);
+  const total = BigInt(input.amount);
+  if (paid < BigInt(0) || total < BigInt(0) || paid > total) throw new Error("Tiến độ tiền không khớp nghĩa vụ; cần đối soát trước khi tiếp tục.");
+  return { direction, paidAmount: paid.toString(), remainingAmount: (total - paid).toString(), progress: paid === total ? "DA_CHI_DU" as const : paid === BigInt(0) ? "CHUA_CHI" as const : "DANG_CHI_MOT_PHAN" as const };
+}
+
 export function approvedActualSettlementRoute(lines: ApprovedActualCostLine[]) {
   if (!lines.length) throw new Error("Cần AC đã duyệt để xác định đường settlement.");
   const sources = new Set(lines.map(line => line.fundingSource));

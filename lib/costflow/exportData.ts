@@ -5,7 +5,7 @@ import type { RequestPayload } from "./types";
 import type { ApprovalStep } from "@/lib/workflow/approval";
 import { readOwnSignatureAsset } from "@/lib/workflow/signatureAssets";
 import type { DetailedFinanceLine, WorkflowPrintDocument } from "@/components/WorkflowPrintView";
-import { approvedSnapshotPrintDocument } from "@/lib/workflow/printDocument";
+import { ApprovedPrintUnavailableError, approvedSnapshotPrintDocument } from "@/lib/workflow/printDocument";
 import { requiresDigitalSignature } from "@/lib/workflow/signing";
 
 function authoritativePaymentLines<T extends { stableKey: string }>(lines: readonly T[]) {
@@ -110,7 +110,7 @@ export async function getCostFlowPrintDocument(
       where: { requestId: request.id },
       orderBy: { version: "desc" },
     });
-    if (!snapshot) return null;
+    if (!snapshot) throw new ApprovedPrintUnavailableError("MISSING");
     const baseDoc = await approvedSnapshotPrintDocument(snapshot);
     return {
       ...baseDoc,
@@ -167,6 +167,7 @@ export async function getCostFlowPrintDocument(
     detailedLines,
     signatures,
     isDraft: !isApproved,
+    printTemplateVersion: 2,
     requestId: request.id,
     projectId,
     module: "COSTFLOW",

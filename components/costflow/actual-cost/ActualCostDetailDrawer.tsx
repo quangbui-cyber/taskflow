@@ -1,4 +1,5 @@
 "use client";
+import { AC_EVIDENCE_LABELS } from "@/lib/costflow/labels";
 
 import { startTransition, useActionState, useEffect, useMemo, useState } from "react";
 import { actualCostAction, type ActualCostActionState } from "@/app/actions/costflow";
@@ -9,7 +10,9 @@ import { Alert, Badge } from "@/components/ui/Presentation";
 import { displayMoney } from "@/lib/costflow/money";
 import type { ActualCostReadLine } from "@/lib/costflow/actualCostReadModel";
 import type { ActualCostFundingAllocation, ActualCostFundingSource, ActualCostInternalStatus } from "@/lib/costflow/actualCost";
-import { FileText, Trash2, X } from "lucide-react";
+import { Drawer } from "@/components/ui/Drawer";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
+import { FileText, Trash2 } from "lucide-react";
 
 const FUNDING_OPTIONS: [ActualCostFundingSource, string][] = [
   ["EMPLOYEE_ADVANCE", "Tạm ứng nhân sự"],
@@ -194,38 +197,11 @@ function ActualCostDetailDrawerContent({
     });
   };
 
+  const [deleteOpen, setDeleteOpen] = useState(false);
   const isLocked = line?.lockedByApplications ?? false;
 
   return (
-    <div className="fixed inset-0 z-50 flex justify-end bg-black/40 backdrop-blur-xs transition-opacity" role="dialog" aria-modal="true" aria-labelledby="ac-drawer-title">
-      <div className="flex h-full w-full max-w-2xl flex-col bg-[var(--surface)] shadow-2xl overflow-y-auto">
-        {/* Drawer Header */}
-        <div className="flex items-center justify-between border-b border-[var(--border)] px-6 py-4 bg-[var(--surface-soft)]">
-          <div>
-            <div className="flex items-center gap-2">
-              <h2 id="ac-drawer-title" className="text-base font-bold text-[var(--foreground)]">
-                {line ? "Chi tiết & Chỉnh sửa dòng AC" : "Thêm khoản chi thực tế mới"}
-              </h2>
-              {line?.reviewState && (
-                <Badge tone={line.reviewState === "approved" ? "success" : line.reviewState === "returned" ? "warning" : "info"}>
-                  {line.reviewState === "approved" ? "Đã Duyệt AC" : line.reviewState === "returned" ? "Trả lại để sửa" : "Chờ Duyệt AC"}
-                </Badge>
-              )}
-            </div>
-            <p className="text-xs text-[var(--text-secondary)] mt-0.5">
-              Cơ chế cùng nhập · Account có quyền sửa trực tiếp trước khi gửi DD duyệt toàn bảng.
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="rounded-lg p-1.5 text-[var(--text-secondary)] hover:bg-[var(--surface)] hover:text-[var(--foreground)]"
-            aria-label="Đóng panel"
-          >
-            <X size={18} />
-          </button>
-        </div>
-
+    <Drawer open onClose={onClose} closeDisabled={savePending || deletePending || uploadBusy} title={line ? "Chi tiết & Chỉnh sửa dòng AC" : "Thêm khoản chi thực tế mới"}>
         {/* Lock warning if applied to payment requests */}
         {isLocked && (
           <div className="p-4 bg-[var(--warning-soft)] border-b border-[var(--warning)]">
@@ -543,7 +519,7 @@ function ActualCostDetailDrawerContent({
                         <FileText size={14} className="shrink-0 text-[var(--primary)]" />
                         <span className="font-medium truncate">{ev.name}</span>
                       </div>
-                      <Badge tone="neutral">{ev.kind}</Badge>
+                      <Badge tone="neutral">{AC_EVIDENCE_LABELS[ev.kind] ?? "Tài liệu khác"}</Badge>
                     </label>
                   );
                 })}
@@ -603,17 +579,7 @@ function ActualCostDetailDrawerContent({
                   type="button"
                   variant="secondary"
                   size="sm"
-                  onClick={() => {
-                    if (window.confirm(`Bạn có chắc muốn xóa dòng "${description}" khỏi Bảng AC?`)) {
-                      const fd = new FormData();
-                      fd.set("projectId", finance.project.id);
-                      fd.set("actualCostCommand", "DELETE_LINE");
-                      fd.set("lineId", line.id);
-                      fd.set("sheetRevisionId", finance.actualCosts?.sheet?.revisionId ?? "");
-                      fd.set("sheetMutationVersion", String(finance.actualCosts?.sheet?.mutationVersion ?? 0));
-                      startTransition(() => deleteAction(fd));
-                    }
-                  }}
+                  onClick={() => setDeleteOpen(true)}
                   loading={deletePending}
                   className="text-red-600 hover:text-red-700 hover:bg-red-50 dark:hover:bg-red-950/20"
                 >
@@ -624,7 +590,7 @@ function ActualCostDetailDrawerContent({
             </div>
 
             <div className="flex items-center gap-2">
-              <Button type="button" variant="secondary" size="sm" onClick={onClose}>
+              <Button type="button" variant="secondary" size="sm" disabled={savePending || deletePending || uploadBusy} onClick={onClose}>
                 Hủy
               </Button>
               {canEdit && !isLocked && (
@@ -635,7 +601,15 @@ function ActualCostDetailDrawerContent({
             </div>
           </div>
         </form>
-      </div>
-    </div>
+      <ConfirmDialog open={deleteOpen} onClose={() => setDeleteOpen(false)} title="Loại khỏi bản nháp AC" confirmLabel="Loại khỏi bản nháp" danger pending={deletePending} error={deleteState.error}
+        consequences={[`Loại dòng “${description}” khỏi bản nháp đang sửa.`, "Máy chủ kiểm tra lại phiên bản và liên kết sử dụng trước khi xử lý."]} onConfirm={() => {
+          if (!line) return;
+          const fd = new FormData();
+          fd.set("projectId", finance.project.id); fd.set("actualCostCommand", "DELETE_LINE"); fd.set("lineId", line.id);
+          fd.set("sheetRevisionId", finance.actualCosts?.sheet?.revisionId ?? "");
+          fd.set("sheetMutationVersion", String(finance.actualCosts?.sheet?.mutationVersion ?? 0));
+          startTransition(() => deleteAction(fd));
+        }} />
+    </Drawer>
   );
 }

@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { Plus, Download, PenTool, FileText, CheckCircle2, ShieldCheck, Sparkles } from "lucide-react";
+import { Plus, Download, PenTool, CheckCircle2, Sparkles } from "lucide-react";
 import Brand from "@/components/Brand";
 import { useInteraction } from "@/components/InteractionProvider";
 import { Button, IconButton } from "@/components/ui/Button";
@@ -10,7 +10,8 @@ import { Input, Select, Textarea } from "@/components/ui/Field";
 import { Alert, Badge, EmptyState, Panel, Table, type Tone } from "@/components/ui/Presentation";
 import { Dialog } from "@/components/ui/Dialog";
 import { SignaturePad } from "@/components/SignaturePad";
-import { WorkflowPrintView, type WorkflowPrintDocument } from "@/components/WorkflowPrintView";
+import { WorkflowPrintView } from "@/components/WorkflowPrintView";
+import CostFlowFoundationExamples from "./CostFlowFoundationExamples";
 
 const tones: Tone[] = ["neutral", "info", "success", "warning", "danger"];
 const colors = [
@@ -22,7 +23,7 @@ export default function DesignSystemGallery() {
   const [dialogOpen, setDialogOpen] = useState(false);
   const [sigPadOpen, setSigPadOpen] = useState(false);
   const [capturedSig, setCapturedSig] = useState<string | null>(null);
-  const [capturedPin, setCapturedPin] = useState<string | null>(null);
+  const [, setCapturedPin] = useState<string | null>(null);
   const [demoKind, setDemoKind] = useState<"PROPOSAL_ADVANCE" | "PROPOSAL_ADVANCE_SETTLEMENT">("PROPOSAL_ADVANCE");
   const [name, setName] = useState("");
   const [submitted, setSubmitted] = useState(false);
@@ -43,6 +44,7 @@ export default function DesignSystemGallery() {
         <a href="#tokens">Nền tảng</a><a href="#buttons">Thao tác</a>
         <a href="#fields">Biểu mẫu</a><a href="#status">Trạng thái</a><a href="#table">Bảng dữ liệu</a>
         <a href="#signing">Ký số & In A4 (WF-04)</a>
+        <a href="#costflow-foundation">Tương tác CostFlow</a>
       </nav>
       <section id="tokens" aria-labelledby="tokens-title">
         <Panel>
@@ -242,6 +244,7 @@ export default function DesignSystemGallery() {
         </Panel>
       </section>
 
+      <CostFlowFoundationExamples />
       <Panel><EmptyState title="Chưa có chứng từ" description="Khi có chứng từ, danh sách và phiên bản sẽ xuất hiện tại đây." action={<Button variant="secondary" onClick={() => notify({ message: "Ví dụ empty state; không tải file lên", tone: "info" })}>Xem thao tác mẫu</Button>} /></Panel>
       <footer className="tf-ui-help">UI Foundation v1 · Các mẫu không ghi dữ liệu nghiệp vụ.</footer>
     </main>

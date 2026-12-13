@@ -553,6 +553,7 @@ export default async function ProjectPage({
               showFinance={hasFinanceTab}
               memberCount={members.length}
               fileCount={project.files.length}
+              showAi
               end={
                 activeTab === "tasks" && eventDate && timeline ? (
                   <span className="hidden shrink-0 text-xs text-zinc-500 sm:inline">

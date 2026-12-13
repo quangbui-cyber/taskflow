@@ -135,7 +135,7 @@ export default function PublicVerificationCard({
           </button>
         </div>
         <p className="mt-4 text-xs leading-relaxed text-[var(--text-secondary)]">
-          Kết quả dựa trên snapshot bất biến, mã băm chống sửa đổi và HMAC của đơn vị phát hành nội bộ. Đây không phải chứng thư hay chữ ký số CA.
+          Kết quả đối chiếu với phiên bản hồ sơ do Creative Station lưu. Đây là xác nhận nội bộ. Đây không phải chứng thư hay chữ ký số CA.
         </p>
       </section>
     </main>

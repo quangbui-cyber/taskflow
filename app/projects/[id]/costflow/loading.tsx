@@ -1,6 +1,7 @@
 export default function CostFlowLoading() {
   return (
-    <div className="flex min-h-screen bg-zinc-50" role="status" aria-label="Đang tải tài chính dự án">
+    <div className="flex min-h-screen bg-zinc-50" role="status" aria-live="polite" aria-busy="true" aria-label="Đang tải tài chính dự án">
+      <span className="sr-only">Đang tải CostFlow…</span>
       {/* Sidebar placeholder on desktop */}
       <aside className="hidden w-64 shrink-0 border-r border-zinc-200 bg-white lg:block">
         <div className="space-y-4 p-4">

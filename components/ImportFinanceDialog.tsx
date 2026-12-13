@@ -1,8 +1,9 @@
 "use client";
 
 import { useRef, useState } from "react";
+import { Dialog } from "@/components/ui/Dialog";
 import { useRouter } from "next/navigation";
-import { AlertTriangle, FileSpreadsheet, Info, Upload, X, XCircle } from "lucide-react";
+import { AlertTriangle, FileSpreadsheet, Info, Upload, XCircle } from "lucide-react";
 import { useInteraction } from "@/components/InteractionProvider";
 import { costAmount, formatMargin, formatVndNumber, sellAmount } from "@/lib/financeCalc";
 import { financeHeaderRows } from "@/lib/financeHeader";
@@ -178,28 +179,7 @@ export default function ImportFinanceDialog({
       </button>
 
       {open && (
-        <div
-          className="tf-overlay-enter fixed inset-0 z-40 flex items-start justify-center overflow-y-auto bg-zinc-950/35 p-4 backdrop-blur-[2px] sm:p-8"
-          onClick={close}
-        >
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="import-finance-title"
-            onClick={(event) => event.stopPropagation()}
-            className="tf-modal-enter my-auto w-full max-w-4xl space-y-5 rounded-[10px] border border-zinc-200 bg-white p-6 shadow-xl"
-          >
-            <div className="flex items-start justify-between gap-4">
-              <div>
-                <h2 id="import-finance-title" className="text-lg font-semibold">
-                  Nhập IC từ file Excel
-                </h2>
-              </div>
-              <button type="button" onClick={close} className="tf-icon-button !h-9 !min-h-9 !w-9" aria-label="Đóng">
-                <X size={17} aria-hidden="true" />
-              </button>
-            </div>
-
+        <Dialog open={open} onClose={close} title="Nhập IC từ file Excel" className="tf-dialog-wide" lockScroll closeDisabled={pending}>
             <label className="flex cursor-pointer flex-col items-center gap-2 rounded-[8px] border-2 border-dashed border-brand-300 bg-brand-50/40 px-4 py-6 text-center">
               <Upload size={24} className="text-brand-700" aria-hidden="true" />
               <span className="text-sm font-semibold">
@@ -372,8 +352,7 @@ export default function ImportFinanceDialog({
                 </div>
               </div>
             )}
-          </div>
-        </div>
+        </Dialog>
       )}
     </>
   );

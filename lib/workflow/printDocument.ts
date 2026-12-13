@@ -6,12 +6,19 @@ import type { WorkflowPrintDocument } from "@/components/WorkflowPrintView";
 import { computeApprovedProjectionSha256, verifyApprovedProjectionAttestation, type WorkflowApprovedProjection } from "./approvedSnapshot";
 import { absolutePublicVerificationUrl, deriveAuthorizedPublicTokenForSnapshot } from "./publicVerification";
 
+export class ApprovedPrintUnavailableError extends Error {
+  constructor(public readonly reason: "HASH" | "ATTESTATION" | "MISSING") {
+    super(reason === "MISSING" ? "Hồ sơ này chưa có bản duyệt bất biến để in." : reason === "HASH" ? "Nội dung bản duyệt không khớp mã băm đã lưu." : "Chưa xác thực được nguồn phát hành của bản duyệt bằng khóa hiện tại.");
+    this.name = "ApprovedPrintUnavailableError";
+  }
+}
+
 export async function approvedSnapshotPrintDocument(snapshot: WorkflowApprovedSnapshot): Promise<WorkflowPrintDocument> {
   const projection = snapshot.projection as unknown as WorkflowApprovedProjection;
   const digest = computeApprovedProjectionSha256(projection);
-  if (digest !== snapshot.projectionSha256) throw new Error("Snapshot in không còn khớp mã băm đã duyệt.");
+  if (digest !== snapshot.projectionSha256) throw new ApprovedPrintUnavailableError("HASH");
   if (snapshot.attestationKeyId !== "v1" || !verifyApprovedProjectionAttestation(projection, { keyId: "v1", algorithm: "HMAC-SHA256", value: snapshot.attestation })) {
-    throw new Error("Không xác thực được nguồn phát hành snapshot.");
+    throw new ApprovedPrintUnavailableError("ATTESTATION");
   }
   const evidenceConfirmed =
     (snapshot.mode === "DIGITAL" && snapshot.evidenceState === "DIGITAL_CONFIRMED") ||
@@ -33,5 +40,6 @@ export async function approvedSnapshotPrintDocument(snapshot: WorkflowApprovedSn
     signingMode: snapshot.mode as "DIGITAL" | "PHYSICAL",
     qrDataUrl,
     isDraft: false,
+    printTemplateVersion: projection.printTemplateVersion ?? 1,
   };
 }

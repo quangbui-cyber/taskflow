@@ -12,7 +12,7 @@ export default function QuotationTemplateProposalButton({ projectId, quotationId
   const [state, action, pending] = useActionState(proposeQuotationTemplateAction, {});
   return <>
     <Button variant="secondary" size="sm" onClick={() => setOpen(true)}>Đề xuất làm template</Button>
-    <Dialog open={open} onClose={() => setOpen(false)} title="Đề xuất template báo giá" description="Admin sẽ duyệt đúng snapshot của bản báo giá đã chốt này.">
+    <Dialog open={open} onClose={() => setOpen(false)} title="Đề xuất template báo giá" description="Quản trị viên sẽ xem xét đúng phiên bản báo giá đã chốt này.">
       <form action={action} className="space-y-4">
         <input type="hidden" name="projectId" value={projectId} />
         <input type="hidden" name="quotationId" value={quotationId} />

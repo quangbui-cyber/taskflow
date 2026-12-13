@@ -39,7 +39,7 @@ test("actual cost UI: server action receives identifiers and raw inputs only", (
 test("actual cost UI: comparison table keeps mixed units separate and totals VND only", () => {
   const table = source("components/costflow/actual-cost/ActualCostSheetView.tsx");
   const editor = source("components/costflow/actual-cost/ActualCostDetailDrawer.tsx");
-  for (const label of ["SL", "Ngày", "Đơn giá", "Thành tiền", "Vượt ngân sách", "NET:", "VAT:", "GROSS"]) {
+  for (const label of ["SL", "Ngày", "Đơn giá", "Thành tiền", "Vượt ngân sách", "Trước VAT:", "VAT:", "Gồm VAT"]) {
     assert.match(table, new RegExp(label));
   }
   assert.doesNotMatch(table, /Tổng số lượng|totalQuantity/);
@@ -101,8 +101,9 @@ test("customer accounting UI labels AR, AC, margin and cash axes separately at m
   const liquidation = source("components/costflow/customer/CustomerLiquidationPanel.tsx");
   const acceptance = source("components/costflow/customer/CustomerAcceptanceExport.tsx");
   const css = source("app/modules.css");
-  for (const label of ["Doanh thu Net thanh lý", "Đã thu từ khách", "Khách còn nợ", "AC Net phát sinh", "Margin thực tế"]) assert.match(liquidation, new RegExp(label));
-  assert.match(liquidation, /AR cash-in · gross, không phải tiền chi/);
+  for (const label of ["Doanh thu · Trước VAT", "Đã thu từ khách · Gồm VAT", "Khách còn nợ · Gồm VAT", "AC phát sinh · Trước VAT", "Lợi nhuận dự kiến · Trước VAT"]) assert.match(liquidation, new RegExp(label));
+  assert.match(liquidation, /displayFinancialMetric\(summary\?\.receivable\)/);
+  assert.doesNotMatch(liquidation, /displayMoney\(accounting\.receivable\.outstandingGross\)/);
   assert.match(liquidation, /Chế độ chỉ đọc/);
   assert.match(acceptance, /Mặc định không chọn/);
   assert.match(acceptance, /snapshotId=/);
@@ -139,7 +140,7 @@ test("costflow visual polish hides redundant captions and keeps accessible table
   assert.match(presentation, /aria-label=\{caption\}/);
   assert.match(overview, /caption="Các hồ sơ cập nhật gần đây" hideCaption className="tf-overview-request-table"/);
   assert.match(costflowCss, /\.tf-overview-request-table thead th \{[\s\S]*background: var\(--cf-surface-subtle\)/);
-  assert.match(internal, /Internal Cost & Ngân sách dự toán/);
+  assert.match(internal, /IC & Ngân sách dự toán/);
   assert.doesNotMatch(internal, /<Layers3 size=\{22\}/);
   assert.doesNotMatch(internal, /Các dòng hạng mục IC-R\{visibleRevision\.number\}/);
   assert.match(internal, /caption=\{`Các dòng chi phí và NCC[^`]+`\} hideCaption/);

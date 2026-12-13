@@ -10,6 +10,15 @@ import {
   validateActualCostDecision,
 } from "../lib/costflow/actualCost";
 
+test("budget comparison uses before-VAT costs when VAT rates differ", () => {
+  const ic = calculateActualCost({ quantity: "1", days: "1", unitPrice: "600000", basis: "NET", vatPercent: "8" }).cost;
+  const ac = calculateActualCost({ quantity: "1", days: "1", unitPrice: "620000", basis: "NET", vatPercent: "0" }).cost;
+  const result = actualCostVariance(ic, [ac]);
+  assert.equal(result.variance.net, "20000");
+  assert.equal(result.variance.gross, "-28000");
+  assert.equal(result.status, "OVER_BUDGET");
+});
+
 test("actual cost: evidence warnings are explicit and independent from approval", () => {
   assert.deepEqual(actualCostEvidenceWarnings([]), ["MISSING_ACCEPTANCE_HANDOVER", "MISSING_VAT_INVOICE", "MISSING_PAYMENT_PROOF"]);
   assert.deepEqual(actualCostEvidenceWarnings(["VAT_INVOICE", "PAYMENT_PROOF"]), ["MISSING_ACCEPTANCE_HANDOVER"]);

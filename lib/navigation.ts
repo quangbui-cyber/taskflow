@@ -11,6 +11,7 @@ export type ActiveSection =
   | "documents"
   | "projects"
   | "workload"
+  | "ai"
   | "suppliers"
   | "mail"
   | "team"
@@ -93,6 +94,7 @@ export const HUBS: Hub[] = [
     sections: [
       { key: "projects", label: "Danh sách dự án", href: "/projects" },
       { key: "workload", label: "Điều phối", href: "/workload", visible: (flags) => !!flags.showWorkload },
+      { key: "ai", label: "Tra cứu nội bộ", href: "/ai" },
       {
         key: "suppliers",
         label: "Danh bạ NCC",

@@ -56,6 +56,7 @@ export default function CostFlowWorksheet({
       initial={initial}
       source={source}
       revisionId={revisionId}
+      userId={userId}
       onClose={() => router.push(closeHref)}
     />
   );

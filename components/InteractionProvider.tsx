@@ -11,6 +11,7 @@ import {
   type ReactNode,
 } from "react";
 import { AlertCircle, CheckCircle2, Info, X } from "lucide-react";
+import { DiscardChangesHost } from "./DiscardChangesHost";
 
 type ToastTone = "success" | "error" | "info";
 
@@ -96,6 +97,7 @@ export default function InteractionProvider({ children }: { children: ReactNode 
   return (
     <InteractionContext.Provider value={value}>
       {children}
+      <DiscardChangesHost />
       <div
         className="pointer-events-none fixed inset-x-3 bottom-4 z-[100] flex flex-col items-center gap-2 sm:inset-x-auto sm:bottom-5 sm:right-5 sm:items-end"
         aria-live="polite"

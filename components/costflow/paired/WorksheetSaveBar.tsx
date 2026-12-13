@@ -1,15 +1,17 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { CheckCircle2, ChevronDown, X } from "lucide-react";
 import { Button } from "@/components/ui/Button";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { Alert } from "@/components/ui/Presentation";
 import { displayMoney, source as moneySource } from "@/lib/costflow/money";
 import { workspaceSaveLabel, type PairedSaveScope } from "@/lib/costflow/workspaceFlow";
 import type { CostFlowActionState } from "@/app/actions/costflow";
 
 export interface WorksheetSaveBarProps {
+  savedAt?: string;
   mode: "quote" | "paired" | "ic";
   locked: boolean;
   saleTotal: { gross: string; incomplete: boolean; net: string; rawNet: string };
@@ -35,6 +37,7 @@ export interface WorksheetSaveBarProps {
 }
 
 export default function WorksheetSaveBar({
+  savedAt,
   mode,
   locked,
   saleTotal,
@@ -58,7 +61,10 @@ export default function WorksheetSaveBar({
   onStartPairedFromQuote,
   onDismissSuccess
 }: WorksheetSaveBarProps) {
+  const [quoteOnlyConfirmOpen, setQuoteOnlyConfirmOpen] = useState(false);
   const [saveMenuOpen, setSaveMenuOpen] = useState(false);
+  const [quoteActionsOpen, setQuoteActionsOpen] = useState(false);
+  const quoteActionsTrigger = useRef<HTMLButtonElement>(null);
   const defaultScope: PairedSaveScope = mode === "quote" || locked ? "QUOTE" : mode === "ic" ? "IC" : "BOTH";
 
   useEffect(() => {
@@ -71,24 +77,22 @@ export default function WorksheetSaveBar({
 
   const runSave = (scope: PairedSaveScope) => {
     setSaveMenuOpen(false);
-    if (
-      scope === "QUOTE" && mode === "paired" && hasBuyInputs && typeof window !== "undefined" &&
-      !window.confirm("Lần lưu này chỉ lưu Báo giá. Dữ liệu Giá vốn và minh chứng đang nhập sẽ không được lưu. Tiếp tục?")
-    ) return;
+    if (scope === "QUOTE" && mode === "paired" && hasBuyInputs) { setQuoteOnlyConfirmOpen(true); return; }
     onSave(scope);
   };
 
   return (
     <div className="tf-paired-save-bar">
+      {savedAt && <p className="tf-ui-help">Lưu gần nhất: <time dateTime={savedAt}>{new Date(savedAt).toLocaleString("vi-VN", {timeZone:"Asia/Ho_Chi_Minh"})}</time></p>}
       <div className="tf-paired-totals">
         {mode !== "ic" && (
-          <span title={`Báo giá sau VAT: ${saleTotal.incomplete ? "Chưa đủ dữ liệu" : displayMoney(saleTotal.gross)}`}>
-            Báo giá · sau VAT <strong>{saleTotal.incomplete ? "Chưa đủ dữ liệu" : displayMoney(saleTotal.gross)}</strong>
+          <span title={`Báo giá Gồm VAT: ${displayMoney(saleTotal.gross)}${saleTotal.incomplete ? " · Tạm tính" : ""}`}>
+            Báo giá · Gồm VAT <strong>{`${displayMoney(saleTotal.gross)}${saleTotal.incomplete ? " · Tạm tính" : ""}`}</strong>
           </span>
         )}
         {mode !== "quote" && (
-          <span title={`IC sau VAT: ${buyTotal.incomplete ? "Chưa đủ dữ liệu" : displayMoney(buyTotal.gross)}`}>
-            IC · sau VAT <strong>{buyTotal.incomplete ? "Chưa đủ dữ liệu" : displayMoney(buyTotal.gross)}</strong>
+          <span title={`IC Gồm VAT: ${displayMoney(buyTotal.gross)}${buyTotal.incomplete ? " · Tạm tính" : ""}`}>
+            IC · Gồm VAT <strong>{`${displayMoney(buyTotal.gross)}${buyTotal.incomplete ? " · Tạm tính" : ""}`}</strong>
           </span>
         )}
         {mode === "paired" && (
@@ -143,7 +147,7 @@ export default function WorksheetSaveBar({
               </div>
             </div>
           ) : (
-            <Button size="sm" onClick={() => runSave(defaultScope)} loading={pending} loadingLabel="Đang lưu…">
+            <Button size="sm" onClick={() => runSave(defaultScope)} loading={pending} loadingLabel="Đang lưu…" disabled={mode === "ic" && locked} title={mode === "ic" && locked ? "IC đang chỉ đọc, không có gì để lưu ở trang này." : undefined}>
               {workspaceSaveLabel(mode, defaultScope)}
             </Button>
           )}
@@ -151,11 +155,15 @@ export default function WorksheetSaveBar({
             <Button variant="secondary" size="sm" disabled={pending || dirty} onClick={onStartPairedFromQuote}>Thêm IC song song</Button>
           )}
           {!embedded && capabilities.finalizeQuotation && (
-            <Button variant="secondary" size="sm" disabled={pending} onClick={onFinalize}>Chốt phiên bản báo giá</Button>
+            <div onKeyDown={event => { if (event.key === "Escape") { event.stopPropagation(); setQuoteActionsOpen(false); quoteActionsTrigger.current?.focus(); } }}>
+              <Button ref={quoteActionsTrigger} variant="secondary" size="sm" disabled={pending} aria-expanded={quoteActionsOpen} onClick={() => setQuoteActionsOpen(open => !open)}>Thao tác báo giá</Button>
+              {quoteActionsOpen && <div role="group" aria-label="Thao tác báo giá"><Button variant="secondary" size="sm" disabled={pending} onClick={() => { setQuoteActionsOpen(false); onFinalize(); }}>Chốt phiên bản báo giá</Button></div>}
+            </div>
           )}
         </div>
       </div>
 
+      <ConfirmDialog open={quoteOnlyConfirmOpen} onClose={() => setQuoteOnlyConfirmOpen(false)} title="Chỉ lưu Báo giá" confirmLabel="Chỉ lưu Báo giá" pending={pending} consequences={["Lần này chỉ lưu dữ liệu bán và Báo giá.", "Giá vốn và minh chứng IC đang nhập không nằm trong lần lưu này. Lưu Báo giá & IC để lưu cả hai phần."]} onConfirm={() => { setQuoteOnlyConfirmOpen(false); onSave("QUOTE"); }} />
       {state.error && <Alert tone="danger" title={state.error} />}
       {state.success && (
         <div className="tf-paired-save-toast" role="status" aria-live="polite">
@@ -168,10 +176,10 @@ export default function WorksheetSaveBar({
                   className="text-[#2563eb] hover:underline"
                   href={`/projects/${projectId}/costflow?tab=ic&revisionId=${encodeURIComponent(state.revisionId)}`}
                 >
-                  Mở Internal Cost
+                  Mở IC
                 </Link>
                 {state.requestId && (
-                  <Link className="text-[#2563eb] hover:underline" href={`/workflow#request-${state.requestId}`}>
+                  <Link className="text-[#2563eb] hover:underline" href={`/projects/${projectId}/costflow?tab=approvals#request-${state.requestId}`}>
                     Mở hồ sơ IC
                   </Link>
                 )}

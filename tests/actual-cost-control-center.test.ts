@@ -8,6 +8,18 @@ const occurrence = (id: string, recipientKey: string, fundingSource: string, gro
   id, stableLineId: id, sourceKind, description: id, recipientKey, fundingSource, quantity: "1", days: "1", unitPrice: gross, unit: "gói", cost: cost(gross), reviewState: "approved", missingEvidenceWarnings: [], evidenceKinds: ["VAT_INVOICE"], lockedByApplications: true, applicationRequestIds: [`request-${id}`],
 });
 
+test("worksheet budget status uses before-VAT comparison with mixed VAT", () => {
+  const capabilities = resolveActualCostCapabilities({ actorId: "admin", actorRole: "ADMIN", isProjectMember: false, isDd: false, accountantId: "accountant", operationUserIds: [] });
+  const ic = { ...cost("600000"), rawVat: "48000/1", rawGross: "648000/1", vat: "48000", gross: "648000" };
+  const center = buildActualCostControlCenter({
+    actorId: "admin", capabilities, occurrences: [occurrence("ac", "USER:staff", "EMPLOYEE_OUT_OF_POCKET", "620000")],
+    comparisons: [{ key: "ic", sourceKind: "IC_LINKED", description: "IC", unit: "gói", ic: { quantity: "1", days: "1", unitPrice: "600000", cost: ic }, actualLineIds: ["ac"], actual: cost("620000"), variance: cost("20000"), status: "OVER_BUDGET" }],
+    payments: [], milestones: [], recipientNames: {},
+  });
+  assert.equal(center.worksheet.groups[0].status, "OVER_BUDGET");
+  assert.equal(center.worksheet.groups[0].variance.net, "20000");
+});
+
 test("capabilities keep Project Operations separate from DD and accounting authority", () => {
   const operation = resolveActualCostCapabilities({ actorId: "ops", actorRole: "USER", isProjectMember: true, isDd: false, accountantId: "accountant", operationUserIds: ["ops"] });
   assert.deepEqual(operation.lenses, ["SELF", "VENDORS"]);

@@ -28,7 +28,7 @@ export function PaymentRequestPreview({ title, milestone, explanation, revisionL
         <p className="font-semibold text-[var(--foreground)]">{title?.trim() || "Hồ sơ chưa có tên"}</p>
         <p className="tf-ui-help">{revisionLabel || "Chưa xác định revision IC"} · Một mốc chung: {milestone.trim() || "Chưa nhập"}</p>
       </div>
-      <Badge tone={serverProjection ? "success" : "info"}>{serverProjection ? "Dữ liệu đã lưu trên server" : "Bản xem trước sẽ được server tính lại"}</Badge>
+      <Badge tone={serverProjection ? "success" : "info"}>{serverProjection ? "Dữ liệu đã lưu trên máy chủ" : "Bản xem trước sẽ được máy chủ tính lại"}</Badge>
     </div>
     {!lines.length ? <Alert title="Chưa có khoản đề nghị">Thêm ít nhất một khoản để gửi duyệt.</Alert> : <><div className="tf-payment-preview-table"><Table caption="Các khoản trong đề nghị tạm ứng" hideCaption>
       <thead><tr><th scope="col">Khoản</th><th scope="col">Người nhận</th><th scope="col">IC nguồn</th><th scope="col" className="text-right">Số tiền</th></tr></thead>
@@ -50,9 +50,9 @@ export function PaymentRequestPreview({ title, milestone, explanation, revisionL
     {!!recipientTotals.size && <div className="flex flex-wrap gap-2" aria-label="Tổng theo người nhận">
       {[...recipientTotals].map(([key, amount]) => <Badge key={key} tone="neutral">{lines.find(line => line.recipientKey === key)?.recipientLabel ?? key}: {displayMoney(amount.toString())}</Badge>)}
     </div>}
-    <Alert tone="info" title="Giải trình và tài liệu trong snapshot">
+    <Alert tone="info" title="Giải trình và bộ tài liệu của hồ sơ">
       <p>{explanation?.trim() || "Chưa có giải trình chung."}</p>
-      <p className="mt-1">Tài liệu được ghi theo manifest bất biến khi server nhận hồ sơ; tài liệu riêng lẻ không phải bằng chứng AC đã duyệt.</p>
+      <p className="mt-1">Bộ tài liệu được lưu theo đúng lần gửi hồ sơ. Kiểm tra trạng thái duyệt AC riêng với tài liệu đính kèm.</p>
     </Alert>
   </div>;
 }

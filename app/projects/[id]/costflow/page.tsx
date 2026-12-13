@@ -7,6 +7,7 @@ import CostFlowWorkspace from "@/components/costflow-next/CostFlowWorkspace";
 import ModuleShell, { loadSidebarProjects } from "@/components/ModuleShell";
 import ProjectTabNav from "@/components/ProjectTabNav";
 import { prisma } from "@/lib/prisma";
+import { requireAiProjectRead } from "@/lib/ai/access/resolveAiReadScope";
 import { financeEnabled, workloadEnabled } from "@/lib/features";
 import { projectStatusColor } from "@/lib/types";
 
@@ -22,15 +23,17 @@ export default async function CostFlowPage({
     searchParams,
     requireUser(),
   ]);
-  const [finance, project, sidebarProjects] = await Promise.all([
+  const [finance, project, sidebarProjects, aiReadable] = await Promise.all([
     loadFinance(id, user),
     prisma.project.findUnique({
       where: { id },
       select: { name: true, status: true, category: true, _count: { select: { members: true, files: true } } },
     }),
     loadSidebarProjects(user.id),
+    requireAiProjectRead(user.id, id).then(() => true, () => false),
   ]);
   if (!finance || !project) notFound();
+  const showAi = finance.fullAccess && aiReadable;
   return (
     <ModuleShell user={user} projectId={id} projects={sidebarProjects}>
       <header className="border-b border-zinc-200 bg-white px-4 pt-3 sm:px-6">
@@ -46,6 +49,7 @@ export default async function CostFlowPage({
             showFinance={financeEnabled() && project.category === "CLIENT"}
             memberCount={project._count.members}
             fileCount={project._count.files}
+            showAi={showAi}
           />
         </div>
       </header>

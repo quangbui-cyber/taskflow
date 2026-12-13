@@ -1,8 +1,11 @@
 "use client";
 
+import { useBoundSignature } from "@/lib/ui/useBoundSignature";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { useMemo, useState } from "react";
 import { ArrowDown, ArrowUp, Copy, Plus, Trash2, CheckCircle2, PenTool, ShieldCheck } from "lucide-react";
 import ActionForm from "@/components/CostFlowActionForm";
+import { confirmDiscardChanges } from "@/lib/ui/useDirtyGuard";
 import { Button, IconButton } from "@/components/ui/Button";
 import { Input, Select, Textarea } from "@/components/ui/Field";
 import { Dialog } from "@/components/ui/Dialog";
@@ -12,7 +15,7 @@ import type { Finance } from "@/components/CostFlowPanel";
 import { PaymentRequestPreview, type PaymentPreviewLine } from "./PaymentRequestPreview";
 import { VendorInvoiceEditor } from "./VendorInvoiceEditor";
 
-type EditableLine = { stableKey: string; description: string; amount: string; lineId: string; recipientKey: string };
+type EditableLine = { stableKey: string; description: string; amount: string; lineId: string; recipientKey: string; revisionId?: string; evidenceIds?: string[] };
 
 const newLine = (): EditableLine => ({
   stableKey: crypto.randomUUID(),
@@ -24,9 +27,9 @@ const newLine = (): EditableLine => ({
 
 type SavedDossier = NonNullable<Finance["paymentDossiers"]>[number];
 
-export function PaymentRequestEditor({ finance, onCreated, draft, initialScheduleMilestoneId = "" }:
-  { finance: Finance; onCreated: () => void; draft?: SavedDossier; initialScheduleMilestoneId?: string }) {
-  const revision = finance.data.revisions.find(item => item.effective);
+export function PaymentRequestEditor({ finance, onCreated, draft, initialScheduleMilestoneId = "", showEntryChoice = true }:
+  { finance: Finance; onCreated: () => void; draft?: SavedDossier; initialScheduleMilestoneId?: string; showEntryChoice?: boolean }) {
+  const revision = draft ? finance.data.revisions.find(item => item.id === draft.lines[0]?.icRevisionId) : finance.data.revisions.find(item => item.effective);
   const [entryMode, setEntryMode] = useState<"ADVANCE" | "VENDOR_PAYMENT">("ADVANCE");
   const scheduleMilestone = initialScheduleMilestoneId
     ? finance.data.vendorPaymentMilestones?.find(item => item.id === initialScheduleMilestoneId && item.revisionId === revision?.id)
@@ -39,10 +42,8 @@ export function PaymentRequestEditor({ finance, onCreated, draft, initialSchedul
   const [expectedSettlementDate, setExpectedSettlementDate] = useState(draftRequest?.payload.expectedSettlementDate ?? "");
   const [previewOpen, setPreviewOpen] = useState(false);
   const [signPadOpen, setSignPadOpen] = useState(false);
-  const [signatureData, setSignatureData] = useState<string | null>(null);
-  const [signaturePin, setSignaturePin] = useState<string | null>(null);
   const [lines, setLines] = useState<EditableLine[]>(() => {
-    if (draft?.lines.length) return draft.lines.map(line => ({ stableKey: line.stableKey, description: line.description, amount: line.amount, lineId: line.icLineId, recipientKey: line.recipientKey }));
+    if (draft?.lines.length) return draft.lines.map(line => ({ stableKey: line.stableKey, description: line.description, amount: line.amount, lineId: line.icLineId, recipientKey: line.recipientKey, revisionId: line.icRevisionId, evidenceIds: line.evidenceManifest.flatMap(doc => doc.id ? [doc.id] : []) }));
     if (scheduleMilestone?.lineAllocations?.length) return scheduleMilestone.lineAllocations.map(allocation => ({
       stableKey: crypto.randomUUID(),
       description: revision?.lines.find(line => line.id === allocation.lineId)?.description ?? scheduleMilestone.title,
@@ -69,11 +70,14 @@ export function PaymentRequestEditor({ finance, onCreated, draft, initialSchedul
     stableKey: line.stableKey,
     description: line.description,
     amount: line.amount,
-    revisionId: revision?.id ?? "",
+    revisionId: line.revisionId ?? revision?.id ?? "",
     lineId: line.lineId,
     recipientKey: line.recipientKey,
-    evidenceIds: [],
+    supplierVersionId: draft?.supplierSnapshots.find(snapshot => snapshot.recipientKey === line.recipientKey)?.frozenSupplierVersionId ?? finance.suppliers.find(supplier => supplier.accounts.some(account => account.recipientKey === line.recipientKey))?.version.id,
+    bankVersionId: draft?.supplierSnapshots.find(snapshot => snapshot.recipientKey === line.recipientKey)?.frozenBankVersionId ?? finance.suppliers.flatMap(supplier => supplier.accounts).find(account => account.recipientKey === line.recipientKey)?.bankVersionId,
+    evidenceIds: line.evidenceIds ?? [],
   }));
+  const { signatureData, signaturePin, invalidated, sign, clear } = useBoundSignature(JSON.stringify({ title, milestone, explanation, expectedSettlementDate, submittedLines, suppliers: finance.suppliers.map(supplier => [supplier.version.id, supplier.accounts.map(account => account.bankVersionId)]) }));
   const previewLines: PaymentPreviewLine[] = lines.map(line => ({
     ...line,
     sourceLabel: revision?.lines.find(source => source.id === line.lineId)?.description ?? "",
@@ -86,23 +90,25 @@ export function PaymentRequestEditor({ finance, onCreated, draft, initialSchedul
     ...current.slice(index + 1),
   ]);
   const [validationError, setValidationError] = useState<string | null>(null);
+  const [removeKey, setRemoveKey] = useState<string | null>(null);
   const remove = (stableKey: string) => {
     const target = lines.find(item => item.stableKey === stableKey);
     if (target && (target.description.trim() || target.amount.trim())) {
-      if (typeof window !== "undefined" && !window.confirm("Bạn có chắc chắn muốn xóa khoản này không?")) return;
+      setRemoveKey(stableKey); return;
     }
     setLines(current => current.filter(item => item.stableKey !== stableKey));
   };
 
+  if (draft?.supplierSnapshots.some(snapshot => snapshot.currentSupplierVersionId !== snapshot.frozenSupplierVersionId || snapshot.currentBankVersionId !== snapshot.frozenBankVersionId)) return <Alert tone="warning" title="NCC hoặc tài khoản của hồ sơ nguồn đã đổi phiên bản">Cần đối soát thông tin trước khi trình lại; hệ thống không tự thay nguồn người nhận.</Alert>;
   if (!draft && entryMode === "VENDOR_PAYMENT") return <VendorInvoiceEditor finance={finance} onCreated={onCreated} onBack={() => setEntryMode("ADVANCE")} />;
-  if (!revision) return <Alert tone="warning" title="Chưa có IC hiệu lực">Đề nghị tạm ứng đa khoản chỉ được lập từ một IC đang có hiệu lực ngân sách.</Alert>;
+  if (!revision || !revision.effective || (draft && draft.lines.some(line => line.icRevisionId !== revision.id))) return <Alert tone="warning" title="Chưa có IC hiệu lực">IC nguồn của hồ sơ không còn phù hợp để gửi. Đối chiếu và chọn lại nguồn rõ ràng trước khi lập hồ sơ; hệ thống không tự đổi sang IC mới.</Alert>;
   return <Panel className="space-y-5">
-    {!draft && <div className="flex flex-wrap gap-2" aria-label="Chọn loại hồ sơ chi"><Button size="sm" variant="primary">ĐNTU trước AC</Button><Button size="sm" variant="secondary" onClick={() => setEntryMode("VENDOR_PAYMENT")}>ĐNTT sau AC</Button></div>}
+    {!draft && showEntryChoice && <div className="flex flex-wrap gap-2" aria-label="Chọn loại hồ sơ chi"><Button size="sm" variant="primary">ĐNTU trước AC</Button><Button size="sm" variant="secondary" onClick={async () => { if ((await confirmDiscardChanges())) setEntryMode("VENDOR_PAYMENT"); }}>ĐNTT sau AC</Button></div>}
     <div>
       <h3 className="font-bold text-base text-[var(--foreground)]">{draft ? "Sửa và gửi lại ĐNTU" : "Đề nghị tạm ứng đa khoản"}</h3>
-      <p className="tf-ui-help">Một hồ sơ có thể gồm nhiều NCC/nhân viên. Từng khoản giữ nguồn IC riêng; tổng hiển thị chỉ là xem trước và được server tính lại. Bản đã gửi trước đó không bị sửa.</p>
+      <p className="tf-ui-help">Một hồ sơ có thể gồm nhiều NCC/nhân viên. Từng khoản giữ nguồn IC riêng; tổng hiển thị chỉ là xem trước và được máy chủ tính lại. Bản đã gửi trước đó không bị sửa.</p>
     </div>
-    <ActionForm finance={finance} command={draft ? "RESUBMIT_PAYMENT_DOSSIER" : "CREATE_PAYMENT_DOSSIER"} requestId={draft?.requestId} label={draft ? "Gửi lại toàn bộ ĐNTU" : "Gửi duyệt ĐNTU đa khoản"} showSubmit={false} onSuccess={onCreated}>
+    <ActionForm confirmationPreview={finance.paymentSubmissionPreview} finance={finance} command={draft ? "RESUBMIT_PAYMENT_DOSSIER" : "CREATE_PAYMENT_DOSSIER"} requestId={draft?.requestId} label={draft ? "Gửi lại toàn bộ ĐNTU" : "Gửi duyệt ĐNTU đa khoản"} showSubmit={false} onSensitiveReset={clear} onSuccess={onCreated}>
       <input type="hidden" name="kind" value="ADVANCE" />
       <input type="hidden" name="scheduleMilestoneId" value={scheduleMilestone?.id ?? ""} />
       <input type="hidden" name="lines" value={JSON.stringify(submittedLines)} />
@@ -113,7 +119,7 @@ export function PaymentRequestEditor({ finance, onCreated, draft, initialSchedul
         <Input name="title" label="Tên hồ sơ" value={title} onChange={event => setTitle(event.target.value)} required placeholder="Ví dụ: Tạm ứng chuẩn bị sự kiện" />
         <Input name="milestone" label="Mốc hồ sơ chung" value={milestone} onChange={event => setMilestone(event.target.value)} required placeholder="Ví dụ: Đợt chuẩn bị và đặt cọc" />
       </div>
-      <Textarea name="explanation" label="Giải trình chung" value={explanation} onChange={event => setExplanation(event.target.value)} hint="Bắt buộc khi tổng một nguồn vượt số tham chiếu IC; không tự tạo revision IC." />
+      <Textarea name="explanation" label="Giải trình chung" value={explanation} onChange={event => setExplanation(event.target.value)} hint="Bắt buộc khi tổng một nguồn vượt số tham chiếu IC; không tự tạo phiên bản IC." />
       <Input name="expectedSettlementDate" type="date" label="Hạn hoàn ứng dự kiến" value={expectedSettlementDate} onChange={event => setExpectedSettlementDate(event.target.value)} required hint="Quá hạn sẽ hiển thị cảnh báo vàng; không tự động chặn hồ sơ tạm ứng mới có giải trình." />
       <div className="tf-payment-line-editor space-y-3">
         <div className="tf-payment-line-table" aria-label="Bảng nhập các khoản đề nghị trên desktop">
@@ -162,10 +168,10 @@ export function PaymentRequestEditor({ finance, onCreated, draft, initialSchedul
         </div>
         <div className="flex flex-wrap gap-2">
           <Button variant="secondary" size="sm" onClick={() => setLines(current => [...current, newLine()])}><Plus size={15} className="mr-1" aria-hidden="true" />Thêm khoản</Button>
-          <Button variant="secondary" size="sm" onClick={() => setPreviewOpen(true)}>Xem trước snapshot gửi duyệt</Button>
+          <Button variant="secondary" size="sm" onClick={() => setPreviewOpen(true)}>Xem trước hồ sơ gửi duyệt</Button>
         </div>
 
-        {/* Khối Ký số người lập hồ sơ */}
+        {/* Khối Ký xác nhận nội bộ hồ sơ */}
         <div className="pt-2">
           {signatureData ? (
             <div className="flex flex-wrap items-center justify-between gap-3 p-3.5 rounded-xl border border-[var(--success-border,#bbf7d0)] bg-[var(--success-soft,#f0fdf4)]">
@@ -177,9 +183,9 @@ export function PaymentRequestEditor({ finance, onCreated, draft, initialSchedul
                 <div>
                   <p className="text-xs font-semibold text-[var(--success,#15803d)] flex items-center gap-1.5">
                     <CheckCircle2 size={14} className="text-[var(--success,#16a34a)]" aria-hidden="true" />
-                    Đã ký số người đề nghị (E-Sign sẵn sàng)
+                    Đã nhập chữ ký, chờ gửi duyệt
                   </p>
-                  <p className="text-xs text-[var(--text-secondary)]">Mã PIN xác thực: •••••• · Khóa toàn vẹn phiên gửi</p>
+                  <p className="text-xs text-[var(--text-secondary)]">PIN sẽ được máy chủ kiểm tra khi gửi</p>
                 </div>
               </div>
               <Button variant="ghost" size="sm" type="button" onClick={() => setSignPadOpen(true)}>
@@ -192,10 +198,10 @@ export function PaymentRequestEditor({ finance, onCreated, draft, initialSchedul
               <div className="space-y-0.5">
                 <p className="text-xs font-semibold text-[var(--warning,#b45309)] flex items-center gap-1.5">
                   <ShieldCheck size={14} className="text-[var(--warning,#d97706)]" aria-hidden="true" />
-                  Yêu cầu ký số người lập hồ sơ
+                  Cần ký xác nhận nội bộ
                 </p>
                 <p className="text-xs text-[var(--text-secondary)]">
-                  Toàn bộ chứng từ chi bắt buộc ký số và nhập mã PIN 6 số trước khi gửi duyệt.
+                  Nhập chữ ký và PIN 6 số trước khi gửi duyệt hồ sơ chi.
                 </p>
               </div>
               <Button
@@ -204,7 +210,7 @@ export function PaymentRequestEditor({ finance, onCreated, draft, initialSchedul
                 type="button"
                 onClick={() => {
                   if (!title.trim() || !milestone.trim() || !lines.length || !lines[0].description) {
-                    setValidationError("Vui lòng nhập Tên hồ sơ, Mốc chung và ít nhất 1 khoản chi trước khi ký số.");
+                    setValidationError("Vui lòng nhập Tên hồ sơ, Mốc chung và ít nhất 1 khoản chi trước khi ký xác nhận nội bộ.");
                     return;
                   }
                   setValidationError(null);
@@ -212,14 +218,16 @@ export function PaymentRequestEditor({ finance, onCreated, draft, initialSchedul
                 }}
               >
                 <PenTool size={13} className="mr-1" aria-hidden="true" />
-                Ký số người lập
+                Ký xác nhận nội bộ
               </Button>
             </div>
           )}
         </div>
 
+        {invalidated && <Alert tone="warning" title="Đã sửa sau khi ký, cần ký lại" />}
+        {!signatureData && <p className="tf-ui-help">Nhập đủ tên hồ sơ, mốc, người nhận, số tiền, dòng IC và hạn hoàn ứng, sau đó ký xác nhận nội bộ để gửi.</p>}
         {validationError && (
-          <Alert tone="danger" title="Chưa đủ thông tin ký số">
+          <Alert tone="danger" title="Chưa đủ thông tin để ký">
             {validationError}
           </Alert>
         )}
@@ -238,18 +246,18 @@ export function PaymentRequestEditor({ finance, onCreated, draft, initialSchedul
         </div>
       </div>
     </ActionForm>
-    <Dialog open={previewOpen} onClose={() => setPreviewOpen(false)} title="Xem trước hồ sơ gửi duyệt" description="Đây là projection từ dữ liệu đang nhập; server sẽ chuẩn hóa và tính lại trước khi lưu snapshot bất biến.">
+    <ConfirmDialog open={removeKey !== null} onClose={() => setRemoveKey(null)} title="Xóa khoản đang nhập" confirmLabel="Xóa khoản" danger consequences={["Khoản này sẽ được bỏ khỏi nội dung đang nhập; hồ sơ đã lưu chưa thay đổi."]} onConfirm={() => { setLines(current => current.filter(line => line.stableKey !== removeKey)); setRemoveKey(null); }} />
+    <Dialog open={previewOpen} onClose={() => setPreviewOpen(false)} title="Xem trước hồ sơ gửi duyệt" description="Đây là bản xem trước. Hệ thống sẽ kiểm tra và tính lại số tiền khi bạn gửi hồ sơ.">
       <PaymentRequestPreview title={title} milestone={milestone} explanation={explanation} revisionLabel={`IC-R${revision.number}`} lines={previewLines} />
     </Dialog>
     <SignaturePad
       open={signPadOpen}
       onClose={() => setSignPadOpen(false)}
       onConfirm={(dataUrl, pin) => {
-        setSignatureData(dataUrl);
-        setSignaturePin(pin ?? "");
+        sign(dataUrl, pin ?? "");
         setSignPadOpen(false);
       }}
-      title="Ký số người đề nghị — Đề nghị tạm ứng đa khoản"
+      title="Ký xác nhận nội bộ người đề nghị — Đề nghị tạm ứng đa khoản"
     />
   </Panel>;
 }

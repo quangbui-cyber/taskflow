@@ -61,21 +61,21 @@ export function PaymentRequestReview({ finance, request, dossier, user }: { fina
   const invoice = request.payload && "invoice" in request.payload && request.payload.invoice && typeof request.payload.invoice === "object" ? request.payload.invoice as Record<string, unknown> : null;
   const revisionIds = [...new Set(dossier.lines.map(line => line.icRevisionId))];
   return <section className="tf-payment-review space-y-4" aria-label="Chi tiết ĐNTU đa khoản">
-    <div><h3 className="font-bold text-[var(--foreground)]">{dossier.title}</h3><p className="tf-ui-help">Snapshot server bất biến · IC {revisionIds.join(", ")}</p></div>
+    <div><h3 className="font-bold text-[var(--foreground)]">{dossier.title}</h3><p className="tf-ui-help">Nội dung hồ sơ tại thời điểm gửi · IC {revisionIds.join(", ")}</p></div>
     <div className="grid gap-3 sm:grid-cols-2">
       <div className="rounded-lg border border-[var(--border)] bg-[var(--surface-soft)] p-3"><p className="text-xs text-[var(--text-secondary)]">Mốc hồ sơ chung</p><p className="mt-1 font-semibold">{dossier.milestone}</p></div>
-      <div className="rounded-lg border border-[var(--border)] bg-[var(--surface-soft)] p-3"><p className="text-xs text-[var(--text-secondary)]">Tổng server</p><p className="mt-1 text-lg font-bold tabular-nums text-[var(--success)]">{displayMoney(dossier.totalAmount)}</p></div>
+      <div className="rounded-lg border border-[var(--border)] bg-[var(--surface-soft)] p-3"><p className="text-xs text-[var(--text-secondary)]">Tổng đề nghị</p><p className="mt-1 text-lg font-bold tabular-nums text-[var(--success)]">{displayMoney(dossier.totalAmount)}</p></div>
     </div>
     {request.kind === "VENDOR_PAYMENT" && invoice && <section className="rounded-xl border border-[var(--info)] bg-[var(--info-soft)] p-3 space-y-2 text-sm">
       <h4 className="font-semibold">ĐNTT → Hóa đơn VAT → AC đã duyệt → IC</h4>
-      <p>Hóa đơn {String(invoice.symbol ?? "")} / {String(invoice.invoiceNumber ?? "")} · MST {String(invoice.sellerTaxCode ?? "")} · gross {displayMoney(String(invoice.grossAmount ?? "0"))}</p>
+      <p>Hóa đơn {String(invoice.symbol ?? "")} / {String(invoice.invoiceNumber ?? "")} · MST {String(invoice.sellerTaxCode ?? "")} · Gồm VAT {displayMoney(String(invoice.grossAmount ?? "0"))}</p>
       <ul className="space-y-2">{actualCostManifest.map((raw, index) => {
         const item = raw && typeof raw === "object" ? raw as Record<string, unknown> : {};
         const evidenceIds = Array.isArray(item.icEvidenceIds) ? item.icEvidenceIds.map(String) : [];
         return <li key={String(item.actualCostVersionId ?? index)} className="rounded-lg bg-[var(--surface)] p-2">
-          <p>AC {String(item.actualCostVersionId ?? "")} · approval {String(item.approvalId ?? "")} → IC {String(item.icRevisionId ?? "phát sinh")}/{String(item.icLineId ?? "ngoài IC")}</p>
+          <p>{finance.actualCosts?.lines.find(line => line.versionId === item.actualCostVersionId)?.description ?? `Khoản AC đã duyệt ${index + 1}`} · Nguồn IC đã lưu</p><details className="mt-1 text-xs"><summary>Mã nguồn đối chiếu</summary><p className="break-all">Phiên bản AC: {String(item.actualCostVersionId ?? "")} · Lần duyệt: {String(item.approvalId ?? "")} · IC: {String(item.icRevisionId ?? "Ngoài IC")}/{String(item.icLineId ?? "")}</p></details>
           <p className="mt-1 text-xs font-semibold text-[var(--text-secondary)]">Minh chứng IC (lịch sử, không kế thừa)</p>
-          <ul className="text-xs">{evidenceIds.length ? evidenceIds.map(id => { const evidence = finance.evidence.find(file => file.id === id); return <li key={id}>{evidence ? <Link className="tf-link" href={`/api/projects/${finance.project.id}/costflow/evidence/${id}`}>{evidence.name}</Link> : id}</li>; }) : <li>Không có file IC liên kết.</li>}</ul>
+          <ul className="text-xs">{evidenceIds.length ? evidenceIds.map(id => { const evidence = finance.evidence.find(file => file.id === id); return <li key={id}>{evidence ? <Link className="tf-link" href={`/api/projects/${finance.project.id}/costflow/evidence/${id}`}>{evidence.name}</Link> : "Tài liệu nguồn chưa khả dụng"}</li>; }) : <li>Không có file IC liên kết.</li>}</ul>
         </li>;
       })}</ul>
     </section>}
@@ -98,7 +98,7 @@ export function PaymentRequestReview({ finance, request, dossier, user }: { fina
         {canVerify && supplierSnapshot.verificationStatus !== "VERIFIED" && <SupplierVerificationForm projectId={finance.project.id} snapshot={supplierSnapshot} />}
         {lines.map(line => <article key={line.id} className="rounded-lg bg-[var(--surface-soft)] p-3 space-y-2">
           <div className="flex flex-wrap items-start justify-between gap-2"><div><p className="text-xs text-[var(--text-secondary)]">Khoản {line.position + 1} · IC {line.icRevisionId}/{line.icLineId}</p><p className="font-medium">{line.description}</p></div><strong className="tabular-nums">{displayMoney(line.amount)}</strong></div>
-          {line.evidenceManifest.length > 0 && <div className="tf-payment-review-document-links text-xs"><p className="font-semibold text-[var(--text-secondary)]">Tài liệu trong snapshot:</p><ul className="mt-1 space-y-1">{line.evidenceManifest.map((document, index) => <li key={document.id ?? document.invoiceFileId ?? `${line.id}:${index}`}>
+          {line.evidenceManifest.length > 0 && <div className="tf-payment-review-document-links text-xs"><p className="font-semibold text-[var(--text-secondary)]">Tài liệu của lần gửi:</p><ul className="mt-1 space-y-1">{line.evidenceManifest.map((document, index) => <li key={document.id ?? document.invoiceFileId ?? `${line.id}:${index}`}>
             {document.id ? <span className="flex flex-wrap gap-2"><Link className="tf-link" href={`/api/projects/${finance.project.id}/costflow/evidence/${document.id}`}>Tải {document.name}</Link><Link className="tf-link" href={`/api/projects/${finance.project.id}/costflow/evidence/${document.id}/preview`} target="_blank" rel="noreferrer">Xem trước</Link></span> : document.invoiceId && document.invoiceFileId ? <span className="flex flex-wrap gap-2"><Link className="tf-link" href={`/api/projects/${finance.project.id}/costflow/invoices/${document.invoiceId}/files/${document.invoiceFileId}`}>Tải {document.name}</Link>{(document.format === "PDF" || document.kind === "VAT_PDF") && <Link className="tf-link" href={`/api/projects/${finance.project.id}/costflow/invoices/${document.invoiceId}/files/${document.invoiceFileId}?preview=1`} target="_blank" rel="noreferrer">Xem trước PDF</Link>}</span> : <span>{document.name} · không có link được phép</span>}
           </li>)}</ul></div>}
           <PaymentLineDiscussion finance={finance} requestId={request.id} lineId={line.id} discussions={dossier.discussions.filter(discussion => discussion.lineId === line.id)} />

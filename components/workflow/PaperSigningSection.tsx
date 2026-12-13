@@ -18,8 +18,10 @@ type Batch = {
   returnedReason: string | null;
   createdAt: string;
   files: { id: string; name: string; size: number; sha256: string }[];
-  transitions: { id: string; action: string; reason: string; createdAt: string }[];
+  transitions: { id: string; actorId?: string; action: string; reason: string; createdAt: string }[];
 };
+
+const PAPER_ACTION_LABELS: Record<string, string> = { UPLOAD_SIGNED: "Đã tải bản ký", REUPLOAD_SIGNED: "Đã tải lại bản ký", RETURN_SIGNED: "Đã trả lại để bổ sung", CONFIRM_SIGNED: "Đã xác nhận bản ký" };
 
 const BATCH_STATUS_LABELS: Record<string, string> = {
   CHO_KY: "Chờ ký giấy",
@@ -82,12 +84,14 @@ export default function PaperSigningSection({
   creator,
   manager,
   batches,
+  users = [],
 }: {
   requestId: string;
   version: number;
   creator: boolean;
   manager: boolean;
   batches: Batch[];
+  users?: { id: string; name: string }[];
 }) {
   const active = batches.find((batch) =>
     ["PENDING", "RETURNED", "CONFIRMED"].includes(batch.status)
@@ -122,7 +126,7 @@ export default function PaperSigningSection({
             accept="application/pdf,image/jpeg,image/png"
             multiple
             required
-            hint="Tối đa 10 file, 4 MiB/file và 20 MiB/batch."
+            hint="Mỗi lần tải tối đa 10 tệp; mỗi tệp tối đa 4 MiB, tổng tối đa 20 MiB."
           />
           <Input
             name="keeper"
@@ -177,7 +181,7 @@ export default function PaperSigningSection({
         <div className="mt-5">
           <EmptyState
             title="Chưa có bản scan ký giấy nào được tải lên"
-            description="Người lập cần in phiếu đề nghị, lấy chữ ký sống và tải tệp PDF hoặc ảnh chụp bản ký lên hệ thống."
+            description="Người lập cần in phiếu đề nghị, lấy chữ ký xác nhận nội bộng và tải tệp PDF hoặc ảnh chụp bản ký lên hệ thống."
           />
         </div>
       ) : (
@@ -209,7 +213,7 @@ export default function PaperSigningSection({
                 <ol className="mt-2 text-xs text-zinc-500">
                   {batch.transitions.map((item) => (
                     <li key={item.id}>
-                      {item.action} ·{" "}
+                      {PAPER_ACTION_LABELS[item.action] ?? "Sự kiện bản ký"} · {users.find(person => person.id === item.actorId)?.name ?? "Người xử lý"} ·{" "}
                       {new Date(item.createdAt).toLocaleString("vi-VN")}
                       {item.reason ? ` · ${item.reason}` : ""}
                     </li>

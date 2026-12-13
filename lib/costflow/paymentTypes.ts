@@ -3,6 +3,13 @@ export type PaymentDirection = "OUT" | "IN";
 export type PaymentChannel = "BANK_TRANSFER" | "CASH" | "OTHER" | "LEGACY";
 export type PaymentRecipientType = "EMPLOYEE" | "VENDOR";
 
+export type PaymentActualSource = {
+  stableLineId: string; versionId: string; version: number; approvalId: string; approvalAttemptId: string;
+  description: string; recipientKey: string; fundingSource: string; amount: string; approved: boolean;
+  originalRequestedAmount: string; vendorInvoiceAppliedAmount: string;
+  icRevisionId?: string | null; icLineId?: string | null;
+};
+
 export type PaymentIcSourceInput = {
   projectId: string;
   revisionId: string;

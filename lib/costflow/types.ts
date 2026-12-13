@@ -2,12 +2,23 @@ import type { QuotationTotalLayoutRow, QuotationTotalLine } from "./quotationTot
 import type { CalculatedCost, CostInput, LinePricingInput } from "./money";
 import type { ParameterBinding, QuotationParameterSnapshot } from "./quotationParameters";
 
+export type PersonalWorkGroup = "BLOCKING" | "RETURNED" | "NEW" | "WAITING";
+export type PersonalWorkItem = {
+  id: string;
+  kind: "SETUP" | "DECISION" | "SETTLEMENT_DECISION" | "DRAFT" | "RETURNED" | "CASH" | "AC_REVIEW" | "AC_PREPARE" | "CLOSE_DECISION" | "LIQUIDATION" | "WAITING";
+  group: PersonalWorkGroup;
+  title: string;
+  reason: string;
+  action: { label: string; href: string };
+};
+export type PersonalWork = { items: PersonalWorkItem[]; counts: Record<PersonalWorkGroup, number>; actionableCount: number; waitingCount: number };
+
 export type IcLine = LinePricingInput & { id: string; description: string; unit: string; cost: CalculatedCost | null; parameterBinding?: ParameterBinding; quotationId?: string; quotationLineId?: string; originLines?: { revisionId: string; lineId: string }[]; vendorId?: string; itemId?: string; evidenceIds?: string[]; evidenceReason?: string; internalNotes?: string };
 export type PairedSide = LinePricingInput & { unit: string; notes: string; parameterBinding?: ParameterBinding };
 export type PairedRow = { itemId: string; parentItemId: string | null; rowType: "GROUP" | "ITEM"; description: string; name: string; pricingMode: "PACKAGE" | "DETAIL"; showChildren: boolean; showGroupSubtotal: boolean; packageChildDisplay: "CONTENT" | "QUANTITY"; saleRemoved?: boolean; quotationLineId?: string; icLineId?: string; sell: PairedSide; buy: PairedSide & { vendorId: string; evidenceIds: string[]; evidenceReason: string } };
 export type QuotationReuseKind = "TEMPLATE" | "HISTORICAL_QUOTATION";
 export type QuotationReuseDraftSource = { kind: QuotationReuseKind; label: string; sourceDate: string };
-export type PairedDraft = { linePricingSchemaVersion?: 2; workspaceMode?: "quote" | "paired" | "ic"; parameterConfig?: QuotationParameterSnapshot; totalLines?: QuotationTotalLine[]; totalLayout?: QuotationTotalLayoutRow[]; id: string; version: number; createdBy: string; title: string; clientId: string; customer: string; notes: string; rows: PairedRow[]; sourceQuotationId?: string; sourceQuoteDraftId?: string; latestQuotationId?: string; icRevisionId?: string; globalEvidenceIds: string[]; reuseSource?: QuotationReuseDraftSource };
+export type PairedDraft = { createdAt?: string; updatedAt?: string; linePricingSchemaVersion?: 2; workspaceMode?: "quote" | "paired" | "ic"; parameterConfig?: QuotationParameterSnapshot; totalLines?: QuotationTotalLine[]; totalLayout?: QuotationTotalLayoutRow[]; id: string; version: number; createdBy: string; title: string; clientId: string; customer: string; notes: string; rows: PairedRow[]; sourceQuotationId?: string; sourceQuoteDraftId?: string; latestQuotationId?: string; icRevisionId?: string; globalEvidenceIds: string[]; reuseSource?: QuotationReuseDraftSource };
 export type IcEvidenceSupplement = { evidenceHashes?: Record<string,string>; operationId: string; requestId: string; requestVersion: number; lineId: string; evidenceIds: string[]; reason: string; actorId: string; createdAt: string };
 export type QuotationLine = LinePricingInput & { id: string; description: string; unit: string; cost: CalculatedCost; parentQuotationLineId?: string };
 export type Quotation = { linePricingSchemaVersion?: 2; parameterConfig?: QuotationParameterSnapshot; totalLines?: QuotationTotalLine[]; totalLayout?: QuotationTotalLayoutRow[]; id: string; number: number; parentId: string | null; title: string; customer: string; notes: string; lines: QuotationLine[]; poIds: string[]; briefIds?: string[]; evidenceIds: string[]; createdBy: string; createdAt: string; salesRows?: Omit<PairedRow, "buy" | "icLineId">[] };
@@ -82,7 +93,7 @@ export type FinanceData = {
   excelIntakeReceipts?: ExcelIntakeReceipt[];
 };
 export type CashRow = { id: string; requestId: string; recipientKey: string; direction: string; amount: string; reference: string; evidenceId: string; channel?: string; occurredAt?: string | Date; normalizedAllocations?: { requestLineId: string; amount: string; direction: string }[] };
-export type RequestPayload = { revisionId?: string; sheetRevisionId?: string; sheetVersion?: number; manifestHash?: string; totalGross?: string; totalLines?: number; missingEvidenceExplanation?: string; overBudgetExplanation?: string; note?: string; recipientKey?: string; amount?: string; beneficiaryVersion?: number; beneficiaryProofId?: string; beneficiaryProofSha256?: string; explanation?: string; expectedSettlementDate?: string; targetRequestId?: string; expenseIds?: string[]; evidenceIds?: string[]; actual?: string; actualGross?: string; advance?: string; advanceLineIds?: string[]; additional?: string; refund?: string; reconciliation?: string; lines?: IcLine[]; beneficiary?: { name: string; bank: string; account: string }; expenseRevision?: { previousVersion: number; proposed: Expense }; resubmission?: { sourceRequestId: string; sourceAttemptId: string; response: string } };
+export type RequestPayload = { beneficiaryProofId?: string; beneficiaryProofSha256?: string; revisionId?: string; sheetRevisionId?: string; sheetVersion?: number; manifestHash?: string; totalGross?: string; totalLines?: number; missingEvidenceExplanation?: string; overBudgetExplanation?: string; note?: string; recipientKey?: string; amount?: string; beneficiaryVersion?: number; explanation?: string; expectedSettlementDate?: string; targetRequestId?: string; expenseIds?: string[]; evidenceIds?: string[]; actual?: string; actualGross?: string; advance?: string; advanceLineIds?: string[]; advanceApplicationIds?: string[]; selectedAdvanceSources?: import("./paymentResubmission").SelectedAdvanceReference[]; replacement?: import("./paymentReplacement").PaymentReplacementHistory; additional?: string; refund?: string; reconciliation?: string; lines?: IcLine[]; beneficiary?: { name: string; bank: string; account: string }; expenseRevision?: { previousVersion: number; proposed: Expense }; resubmission?: { sourceRequestId: string; sourceAttemptId: string; response: string } };
 export function emptyFinance(): FinanceData {
   return { config: { accountantId: "", ceoId: "", managerId: "", operationUserIds: [] }, closed: false, revisions: [], beneficiaries: [], expenses: [], pos: [], quotations: [], briefs: [], vendorPaymentMilestones: [] };
 }

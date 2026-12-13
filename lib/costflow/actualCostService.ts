@@ -822,21 +822,21 @@ export async function executeActualCostCommand(
         && !command.missingEvidenceExplanation?.trim()) {
         throw new Error("Bảng AC còn thiếu chứng từ. Hãy nhập giải trình để Phó Giám đốc xem xét.");
       }
-      const icGroups = new Map<string, { icGross: bigint; actualGross: bigint }>();
+      const icGroups = new Map<string, { icNet: bigint; actualNet: bigint }>();
       for (const version of versions) {
         if (version.line.sourceKind !== "IC_LINKED") continue;
         const snapshot = version.sourceSnapshot && typeof version.sourceSnapshot === "object"
           ? version.sourceSnapshot as Record<string, unknown> : {};
         const cost = snapshot.cost && typeof snapshot.cost === "object" ? snapshot.cost as Record<string, unknown> : {};
-        const gross = String(cost.gross ?? "");
-        if (!/^\d+$/.test(gross)) throw new Error(`Dòng "${version.description}" thiếu số tiền Bản IC dùng để so sánh.`);
+        const net = String(cost.net ?? "");
+        if (!/^\d+$/.test(net)) throw new Error(`Dòng "${version.description}" thiếu số tiền trước VAT của Bản IC dùng để so sánh.`);
         const key = `${version.line.icRevisionId}:${version.line.icLineId}`;
-        const group = icGroups.get(key) ?? { icGross: BigInt(gross), actualGross: BigInt(0) };
-        group.actualGross += BigInt(version.amount);
+        const group = icGroups.get(key) ?? { icNet: BigInt(net), actualNet: BigInt(0) };
+        group.actualNet += BigInt(calculateActualCost({ ...version, basis: version.basis === "NET" ? "NET" : "GROSS" }).cost.net);
         icGroups.set(key, group);
       }
-      if ([...icGroups.values()].some(group => group.actualGross > group.icGross) && !command.overBudgetExplanation?.trim()) {
-        throw new Error("Bảng AC có hạng mục vượt Bản IC. Hãy nhập giải trình để Phó Giám đốc xem xét.");
+      if ([...icGroups.values()].some(group => group.actualNet > group.icNet) && !command.overBudgetExplanation?.trim()) {
+        throw new Error("Bảng AC có hạng mục vượt Bản IC trước VAT. Hãy nhập giải trình để Phó Giám đốc xem xét.");
       }
 
       const totalGross = versions.reduce((sum, version) => sum + BigInt(version.amount || "0"), BigInt(0));

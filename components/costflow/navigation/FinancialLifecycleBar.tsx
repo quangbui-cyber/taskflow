@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import {
   Calculator,
   Check,
@@ -12,8 +12,8 @@ import {
   Receipt,
 } from "lucide-react";
 import type { CostFlowTabId, Finance } from "@/components/CostFlowPanel";
-import { completeIcLines } from "@/lib/costflow/budgetDraft";
-import { displayMoney, totals } from "@/lib/costflow/money";
+import { STATE_LABELS } from "@/lib/costflow/labels";
+import { displayMoney } from "@/lib/costflow/money";
 import { projectQuotation } from "@/lib/costflow/quotationProjection";
 
 type Props = {
@@ -42,6 +42,7 @@ export default function FinancialLifecycleBar({
   activeTab,
   onSelectTab,
 }: Props) {
+  const lifecycleBarRef = useRef<HTMLElement>(null);
   const data = finance.data;
   const requests = finance.requests;
   const quotations = useMemo(() => finance.data.quotations ?? [], [finance.data.quotations]);
@@ -59,14 +60,11 @@ export default function FinancialLifecycleBar({
     }
   }, [latestQuotation]);
 
-  const effectiveIcNet = useMemo(() => {
-    if (!effectiveRevision) return null;
-    try {
-      return totals(completeIcLines(effectiveRevision.lines).map(line => line.cost)).net;
-    } catch {
-      return null;
-    }
-  }, [effectiveRevision]);
+  const effectiveIcNet = finance.financialSummary?.ic.value ?? null;
+  const requestSummary = useMemo(() => Object.entries(STATE_LABELS).flatMap(([state, label]) => {
+    const count = requests.filter(request => request.state === state).length;
+    return count ? [`${count} ${label.toLocaleLowerCase("vi-VN")}`] : [];
+  }).join(" · "), [requests]);
 
   const pendingRequests = useMemo(
     () => requests.filter(r => r.state === "SUBMITTED").length,
@@ -116,7 +114,7 @@ export default function FinancialLifecycleBar({
         isCompleted: quotations.length > 0,
         isCurrentProjectStage: currentProjectStageIndex === 1,
         summaryText: latestQuotation
-          ? `BG-${latestQuotation.number}${latestQuotationGross ? ` · ${displayMoney(latestQuotationGross)}` : ""}`
+          ? `BG-${latestQuotation.number}${latestQuotationGross ? ` · ${displayMoney(latestQuotationGross)} gồm VAT` : ""}`
           : "Chưa có báo giá",
       },
       {
@@ -127,7 +125,7 @@ export default function FinancialLifecycleBar({
         isCompleted: !!effectiveRevision,
         isCurrentProjectStage: currentProjectStageIndex === 2,
         summaryText: effectiveRevision
-          ? `IC-R${effectiveRevision.number} · ${effectiveIcNet ? displayMoney(effectiveIcNet) : "Đã duyệt"}`
+          ? `IC-R${effectiveRevision.number} · ${effectiveIcNet !== null ? `${displayMoney(effectiveIcNet)} trước VAT` : "Chưa đủ dữ liệu"}`
           : quotations.length > 0
             ? "Cần lập dự toán"
             : "Chờ báo giá",
@@ -137,14 +135,14 @@ export default function FinancialLifecycleBar({
         stepNumber: 3,
         label: "Hồ sơ & Trình duyệt",
         icon: FileCheck,
-        isCompleted: requests.some(r => r.state === "APPROVED") || finance.cash.length > 0,
+        isCompleted: requests.some(r => r.state === "APPROVED"),
         isCurrentProjectStage: currentProjectStageIndex === 3,
         summaryText: myActionCount > 0
           ? `${myActionCount} hồ sơ chờ bạn duyệt`
           : pendingRequests > 0
             ? `${pendingRequests} hồ sơ đang duyệt`
             : requests.length > 0
-              ? `${requests.length} hồ sơ`
+              ? requestSummary
               : "Chưa có hồ sơ",
         count: approvalsBadge,
         countUrgent: myActionCount > 0,
@@ -184,7 +182,7 @@ export default function FinancialLifecycleBar({
     effectiveRevision,
     effectiveIcNet,
     requests,
-    finance.cash.length,
+    requestSummary,
     pendingRequests,
     myActionCount,
     actualCostLines,
@@ -194,8 +192,33 @@ export default function FinancialLifecycleBar({
     currentProjectStageIndex,
   ]);
 
+  useEffect(() => {
+    const scroller = lifecycleBarRef.current;
+    const stageId = stages.some(stage => stage.id === activeTab)
+      ? activeTab
+      : stages.find(stage => stage.isCurrentProjectStage)?.id;
+    const selected = stageId
+      ? scroller?.querySelector<HTMLButtonElement>(`[data-stage-id="${stageId}"]`)
+      : null;
+    if (!scroller || !selected) return;
+
+    // Measure against the scroller itself so the result does not depend on offsetParent.
+    const selectedStart = selected.getBoundingClientRect().left
+      - scroller.getBoundingClientRect().left
+      + scroller.scrollLeft;
+    const selectedEnd = selectedStart + selected.offsetWidth;
+    const visibleStart = scroller.scrollLeft;
+    const visibleEnd = visibleStart + scroller.clientWidth;
+    if (selectedStart >= visibleStart && selectedEnd <= visibleEnd) return;
+
+    scroller.scrollTo({
+      left: Math.max(0, selectedStart - (scroller.clientWidth - selected.offsetWidth) / 2),
+      behavior: "auto",
+    });
+  }, [activeTab, stages]);
+
   return (
-    <nav className="cf-lifecycle-nav" aria-label="Tiến trình và điều hướng tài chính">
+    <nav ref={lifecycleBarRef} className="cf-lifecycle-nav" aria-label="Tiến trình và điều hướng tài chính">
       <ol className="tf-lifecycle-steps">
         {stages.map((stage, idx) => {
           const isSelected = activeTab === stage.id;
@@ -207,6 +230,7 @@ export default function FinancialLifecycleBar({
               <button
                 type="button"
                 onClick={() => onSelectTab(stage.id)}
+                data-stage-id={stage.id}
                 title={stage.summaryText}
                 aria-current={isSelected ? "step" : undefined}
                 className={`cf-lifecycle-tab ${isSelected ? "is-active" : ""}`}

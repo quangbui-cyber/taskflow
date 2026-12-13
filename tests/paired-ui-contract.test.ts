@@ -42,7 +42,7 @@ test("paired UI contract: WorksheetDetailDrawer and Editor enforce destructive g
   const editor = source("components/PairedQuotationIcEditor.tsx");
 
   // Confirmation guard before removing from quote
-  assert.match(drawer, /window\.confirm\("Bạn có chắc chắn muốn bỏ dòng này khỏi báo giá\?"\)/);
+  assert.match(drawer, /<ConfirmDialog[\s\S]*title="Bỏ dòng khỏi báo giá"/);
   assert.match(drawer, /onRequestDelete\(detail\.itemId\)/);
   assert.match(drawer, />\s*Xóa hẳn\s*<\/Button>/);
   assert.match(editor, /title="Xóa hẳn hạng mục\?"/);
@@ -61,7 +61,7 @@ test("paired UI contract: WorksheetDetailDrawer and Editor enforce destructive g
   assert.match(drawer, /<Paperclip[^>]*aria-hidden="true"/);
 
   // Finalize confirmation guard in Editor
-  assert.match(editor, /window\.confirm\("Bạn có chắc chắn muốn chốt phiên bản báo giá này\?/);
+  assert.match(editor, /<ConfirmDialog[\s\S]*title="Chốt phiên bản báo giá"/);
 });
 
 test("paired UI contract: CustomerQuotationView applies tabular numbers and table caption", () => {
@@ -118,7 +118,7 @@ test("paired UI contract: QuotationSettingsDrawer and QuotationTotalsEditor enfo
   assert.match(settings, /tabular-nums/);
 
   // QuotationTotalsEditor delete guard
-  assert.match(totals, /window\.confirm\(`Bạn có chắc chắn muốn xóa dòng/);
+  assert.match(totals, /<ConfirmDialog[\s\S]*title="Xóa dòng tính tổng"/);
 
   // WorksheetHeader and WorksheetSaveBar clean copy
   assert.doesNotMatch(header, /Chốt phiên bản BG/);
@@ -154,7 +154,8 @@ test("paired UI contract: successful saves use a non-blocking floating toast ins
   assert.match(saveBar, /className="tf-paired-save-toast"/);
   assert.match(saveBar, /role="status"/);
   assert.match(saveBar, /onClick=\{onDismissSuccess\}/);
-  assert.match(saveBar, /Mở Internal Cost/);
+  assert.match(saveBar, /Mở IC/);
+  assert.match(saveBar, /costflow\?tab=approvals#request-/);
   assert.match(saveBar, /Mở hồ sơ IC/);
   assert.doesNotMatch(saveBar, /<Alert tone="success"/);
 });
@@ -171,9 +172,35 @@ test("scope quotation drafts expose an owner-scoped delete confirmation", () => 
   assert.match(service, /deleteOwnedQuotationDraft\(data, requireValue\(text\(form, "draftId"\), "bản nháp"\), actor\.id\)/);
 });
 
+test("IC drafts expose a creator-only discard confirmation without weakening normal withdrawal", () => {
+  const panel = source("components/ApprovalRequestsPanel.tsx");
+  const editor = source("components/PairedQuotationIcEditor.tsx");
+  const dialog = source("components/ui/Dialog.tsx");
+  const service = source("lib/costflow/service.ts");
+
+  assert.match(panel, /request\.state === "DRAFT" && isCreator/);
+  assert.match(panel, /command="DISCARD_IC_DRAFT"/);
+  assert.match(panel, /Hủy bản nháp IC/);
+  assert.match(panel, /name="reason" label="Lý do hủy bản nháp" required/);
+  assert.match(editor, /hủy nháp tại tab Hồ sơ & Trình duyệt/);
+  assert.match(service, /case "DISCARD_IC_DRAFT"/);
+  assert.match(service, /request\.creatorId !== actor\.id/);
+  assert.match(service, /request\.state !== "DRAFT"/);
+  assert.match(service, /workflowApprovalEvent\.findFirst/);
+  assert.match(service, /revision\.effective/);
+  assert.match(service, /action: "WITHDRAW"/);
+  assert.match(service, /delete draft\.icRevisionId/);
+  assert.match(dialog, /event\.stopPropagation\(\)/);
+  assert.match(dialog, /openDialogs\.at\(-1\) !== event\.currentTarget/);
+  assert.match(dialog, /requestAnimationFrame\(\(\) => opener\?\.focus\(\)\)/);
+});
+
 test("paired UI contract: supplier reference files are optional pending accountant verification", () => {
   const editor = source("components/PairedQuotationIcEditor.tsx");
-  assert.match(editor, /File tham chiếu NCC đã có \(không bắt buộc\)/);
-  assert.match(editor, /Hoặc tải file tham chiếu mới \(không bắt buộc\)/);
+  // Inline supplier creation from IC replaced the read-only help text; verification files stay optional in SupplierEditor.
+  const supplierEditor = source("components/costflow/suppliers/SupplierEditor.tsx");
+  assert.match(editor, /<SupplierEditor\s+embedded/);
+  assert.match(editor, /buy: \{ \.\.\.row\.buy, vendorId: supplier\.id \}/);
+  assert.match(supplierEditor, /File xác minh không bắt buộc/);
   assert.doesNotMatch(editor, /Dùng tài liệu đã có trong project|tài liệu căn cứ mới/);
 });

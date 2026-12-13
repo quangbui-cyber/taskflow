@@ -24,11 +24,11 @@ test("payment UI: preview is an explicit dialog and remains server-authoritative
   const preview = source("components/costflow/payments/PaymentRequestPreview.tsx");
 
   assert.match(editor, /<Dialog[\s\S]*Xem trước hồ sơ gửi duyệt/);
-  assert.match(editor, /server sẽ chuẩn hóa và tính lại trước khi lưu snapshot bất biến/);
+  assert.match(editor, /Hệ thống sẽ kiểm tra và tính lại số tiền khi bạn gửi hồ sơ/);
   assert.match(preview, /Một mốc chung/);
   assert.match(preview, /Tổng đề nghị/);
   assert.match(preview, /Tổng theo người nhận/);
-  assert.match(preview, /tài liệu riêng lẻ không phải bằng chứng AC đã duyệt/);
+  assert.match(preview, /Kiểm tra trạng thái duyệt AC riêng với tài liệu đính kèm/);
   assert.doesNotMatch(editor, /lineMilestone|milestoneByLine|Mốc khoản/i);
 });
 
@@ -36,13 +36,13 @@ test("payment UI: cash and post-AC meanings stay separate and fail closed", () =
   const cash = source("components/costflow/payments/CashConfirmationEditor.tsx");
   const settlement = source("components/costflow/payments/AdvanceSettlementAllocator.tsx");
 
-  assert.match(cash, /Gross tạm ứng OUT/);
+  assert.match(cash, /Tạm ứng gồm VAT/);
   assert.match(cash, /một người nhận/);
-  assert.match(cash, /Hoàn IN, chi thêm OUT, net cash, approved actual và đóng tài chính/);
+  assert.match(cash, /Tiền hoàn trả, tiền chi thêm, chi phí đã duyệt và đóng tài chính/);
   assert.match(settlement, /AC đã duyệt/);
   assert.match(settlement, /Hoàn IN hoặc chi thêm OUT đúng phần chênh lệch/);
   assert.match(settlement, /duyệt hồ sơ và cash vẫn là các trục riêng/);
-  assert.match(settlement, /không FIFO/);
+  assert.match(settlement, /Chọn khoản tạm ứng/);
   assert.doesNotMatch(settlement, /command=/);
 });
 
@@ -63,7 +63,7 @@ test("payment UI: reviewer exposes immutable facts and Project-scoped evidence r
   const review = source("components/costflow/payments/PaymentRequestReview.tsx");
   const discussion = source("components/costflow/payments/PaymentLineDiscussion.tsx");
 
-  for (const fact of ["Snapshot server bất biến", "Mốc hồ sơ chung", "Tổng server", "Tài liệu trong snapshot", "Thay đổi so với bản nguồn", "Giải trình của hồ sơ"]) {
+  for (const fact of ["Nội dung hồ sơ tại thời điểm gửi", "Mốc hồ sơ chung", "Tổng đề nghị", "Tài liệu của lần gửi", "Thay đổi so với bản nguồn", "Giải trình của hồ sơ"]) {
     assert.match(review, new RegExp(fact));
   }
   assert.match(review, /\/api\/projects\/\$\{finance\.project\.id\}\/costflow\/evidence\/\$\{document\.id\}/);
@@ -78,7 +78,7 @@ test("payment UI: ledger has complete desktop and mobile state axes", () => {
 
   assert.match(ledger, /tf-payment-ledger-table/);
   assert.match(ledger, /tf-payment-ledger-cards/);
-  for (const fact of ["Duyệt:", "Tiền:", "Xác minh NCC:", "Đóng tài chính:", "Gross tạm ứng OUT", "Hoàn IN", "Chi thêm OUT", "Nguồn AC"]) {
+  for (const fact of ["Duyệt:", "Tiền:", "Xác minh NCC:", "Đóng tài chính:", "Tạm ứng đã chi · Gồm VAT", "Hoàn IN", "Chi thêm OUT", "Nguồn AC"]) {
     assert.match(ledger, new RegExp(fact));
   }
   assert.match(ledger, /evidence\/\$\{link\.id\}\/preview/);
@@ -95,6 +95,8 @@ test("payment UI: workspace keeps shared approval and money surfaces distinct", 
   assert.match(workspace, /SettlementPanel/);
   assert.match(`${workspace}\n${lifecycle}`, /Hồ sơ & Trình duyệt/);
   assert.match(`${workspace}\n${lifecycle}`, /Quyết toán & Thu chi/);
+  assert.match(source("lib/costflow/navigation.ts"), /Hồ sơ & Trình duyệt/);
+  assert.match(source("lib/costflow/navigation.ts"), /Tiền & Quyết toán/);
   assert.match(approval, /AdvanceSettlementAllocator/);
   assert.doesNotMatch(approval, /duyệt ngoại lệ/i);
   assert.doesNotMatch(`${workspace}\n${approval}`, /PAY-06/);
@@ -114,8 +116,11 @@ test("IC approval modal leads with financial review, coverage and compact respon
   const css = source("app/modules.css");
 
   assert.match(approval, /IcApprovalReviewDashboard/);
-  assert.match(approval, /tf-approval-sticky-actionbar/);
-  assert.match(approval, /request-decision-/);
+  const decisions = source("components/costflow/review/DossierDecisionPanel.tsx");
+  assert.match(approval, /DossierDecisionPanel/);
+  assert.match(decisions, /request-decision-/);
+  assert.match(decisions, /confirmationPreview=\{preview\}/);
+  assert.match(source("app/design-system.css"), /\.tf-dossier-decision-form[^\n]*position: sticky/);
   for (const fact of ["Báo giá Net", "Tổng IC Net", "Biên dự kiến", "Minh chứng file", "Nhà cung cấp"]) {
     assert.match(review, new RegExp(fact));
   }

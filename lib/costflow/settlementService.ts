@@ -3,7 +3,7 @@ import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import type { ProjectUpload } from "@/lib/projectFiles";
 import { recordApprovalEvent } from "@/lib/workflow/approvalEvents";
-import { buildProjectSettlementDraft, type ProjectSettlementDraftInput, type SettlementEvidenceRef } from "./projectSettlement";
+import { buildProjectSettlementDraft, settlementEvidenceRequirements as evidenceRequirements, type ProjectSettlementDraftInput, type SettlementEvidenceRef } from "./projectSettlement";
 import { add, compare, decimal, exact } from "./money";
 import { sealExportSourceProjection } from "./exportSourceProjection";
 
@@ -102,10 +102,19 @@ function assertExpectedVersion(record: SettlementLifecycle, expectedVersion: num
   }
 }
 
+const MISSING_STEP_LABELS: Record<(typeof REQUIRED_ROLES)[number], string> = {
+  MANAGER: "Quản lý (lấy theo Quản lý trực tiếp của Project Owner)",
+  ACCOUNTANT: "Kế toán (tab Phân công)",
+  CEO: "CEO (tab Phân công)",
+};
+
 function assertSteps(steps: SettlementApprovalStep[]) {
-  if (steps.length !== REQUIRED_ROLES.length
-    || steps.some((step, index) => step.role !== REQUIRED_ROLES[index] || !step.assigneeId.trim())) {
-    throw new SettlementDomainError("Chuỗi duyệt quyết toán phải là Manager -> Accountant -> CEO và đủ người được phân công.");
+  if (steps.length !== REQUIRED_ROLES.length || steps.some((step, index) => step.role !== REQUIRED_ROLES[index])) {
+    throw new SettlementDomainError("Chuỗi duyệt quyết toán phải gồm Quản lý, Kế toán rồi CEO theo đúng thứ tự.");
+  }
+  const missing = REQUIRED_ROLES.filter((_, index) => !steps[index].assigneeId.trim());
+  if (missing.length) {
+    throw new SettlementDomainError(`Chưa tạo được hồ sơ quyết toán vì thiếu người duyệt: ${missing.map(role => MISSING_STEP_LABELS[role]).join(", ")}.`);
   }
 }
 
@@ -667,13 +676,6 @@ function storedPayload(value: Prisma.JsonValue): StoredSettlementPayload {
   return settlement as unknown as StoredSettlementPayload;
 }
 
-function evidenceRequirements(kind: string): SettlementEvidenceRef["satisfies"] {
-  if (["PAYMENT_PROOF", "BANK_RECEIPT", "CASH_RECEIPT"].includes(kind)) return ["DISBURSEMENT_PROOF"];
-  if (["VAT_INVOICE", "INVOICE", "ACCEPTANCE_HANDOVER", "FIELD_PHOTO_REPORT"].includes(kind)) return ["EXPENSE_EVIDENCE"];
-  if (kind === "RELATED_IC_AC") return ["RELATED_IC_AC"];
-  return [];
-}
-
 async function projectApprovalSteps(tx: Prisma.TransactionClient, projectId: string) {
   const project = await tx.project.findUnique({
     where: { id: projectId },
@@ -763,7 +765,7 @@ async function deriveSourcesForCreate(tx: Prisma.TransactionClient, projectId: s
 
   const allocations = await tx.costFlowCashAllocation.findMany({
     where: { projectId, direction: "OUT" },
-    include: { cash: true, requestLine: { include: { advanceApplications: true } } },
+    include: { cash: true, requestLine: { include: { advanceApplications: { where: { state: "ACTIVE" } } } } },
     orderBy: { createdAt: "asc" },
   });
   const evidenceIds = [...new Set(allocations.map(item => item.cash.evidenceId))];
@@ -1186,7 +1188,7 @@ async function projectionFromStoredSources(tx: Prisma.TransactionClient, project
   if (applications.length !== manifest.actualCosts.length) throw new SettlementDomainError("Nguồn AC của snapshot không còn đầy đủ.");
   const actualCostLines = applications.map(application => {
     const source = manifest.actualCosts.find(item => item.applicationId === application.id)!;
-    if (application.line.currentVersion !== application.version.version || application.versionId !== source.versionId || application.approvalId !== source.approvalId || application.approval.action !== "APPROVED") throw new SettlementDomainError("Producer tuple AC đã stale hoặc không khớp snapshot.");
+    if (application.line.currentVersion !== application.version.version || application.versionId !== source.versionId || application.approvalId !== source.approvalId || application.approval.action !== "APPROVED") throw new SettlementDomainError("AC đã thay đổi. Tải lại và kiểm tra phiên bản AC được duyệt trước khi tiếp tục.");
     return { projectId, recipientKey: application.recipientKey, recipientType: application.recipientKey.startsWith("VENDOR:") ? "VENDOR" as const : "EMPLOYEE" as const, recipientName: application.recipientKey, stableLineId: application.line.stableLineId, versionId: application.versionId, approvalEventId: application.approvalId, approvalAttemptId: application.approval.attemptId, currentApprovalTuple: { versionId: application.versionId, approvalEventId: application.approvalId, approvalAttemptId: application.approval.attemptId }, approvalState: "APPROVED" as const, rawGross: application.version.rawAmount, relatedIcAcReferences: application.line.icLineId ? [{ id: application.line.icLineId, kind: "IC_LINE" as const }] : [], evidence: application.version.evidenceLinks.flatMap(link => { const satisfies = evidenceRequirements(link.kind); return satisfies.length ? [{ id: link.evidence.id, sha256: link.evidence.sha256, origin: "INHERITED" as const, satisfies }] : []; }) };
   });
   const allocations = await tx.costFlowCashAllocation.findMany({ where: { projectId, id: { in: manifest.advanceAllocations.map(item => item.cashAllocationId) } }, include: { cash: true, requestLine: { include: { advanceApplications: true } } } });

@@ -11,7 +11,10 @@
     "start": "TZ=Asia/Ho_Chi_Minh next start",
     "lint": "eslint",
     "test:costflow": "node scripts/test-costflow.mjs",
-    "test": "TZ=Asia/Ho_Chi_Minh node --import tsx --test tests/*.test.ts",
+    "test:ai-smoke": "node --conditions=react-server --import tsx --test tests/ai-provider-smoke.test.ts",
+    "test:ai-evals": "node --conditions=react-server --import tsx scripts/ai-evals/run.ts",
+    "test:ai-evals:provider": "node --conditions=react-server --import tsx scripts/ai-evals/provider.ts",
+    "test": "cross-env TZ=Asia/Ho_Chi_Minh node scripts/test-costflow.mjs --unit",
     "postinstall": "prisma generate",
     "seed": "prisma db seed",
     "seed:quotation-templates": "tsx scripts/seed-quotation-templates.ts"
@@ -20,6 +23,8 @@
     "seed": "tsx prisma/seed.ts"
   },
   "dependencies": {
+    "@arizeai/openinference-instrumentation-openai": "4.4.2",
+    "@arizeai/phoenix-otel": "2.3.0",
     "@ffmpeg-installer/ffmpeg": "1.1.0",
     "@hello-pangea/dnd": "^18.0.1",
     "@neondatabase/serverless": "1.2.0",
@@ -38,6 +43,7 @@
     "lucide-react": "^1.24.0",
     "next": "16.4.6",
     "nodemailer": "^10.2.1",
+    "openai": "7.45.0",
     "pdf-parse": "^2.4.5",
     "pdfjs-dist": "^5.4.296",
     "pg": "^8.23.1",
@@ -48,9 +54,13 @@
     "react-dom": "19.2.4",
     "server-only": "^0.0.1",
     "unpdf": "^1.8.1",
-    "web-push": "^3.6.7"
+    "web-push": "^3.6.7",
+    "zod": "4.6.7"
   },
   "devDependencies": {
+    "@arizeai/phoenix-client": "7.16.2",
+    "@arizeai/phoenix-evals": "2.7.0",
+    "@llamaindex/openai": "^0.4.23",
     "@tailwindcss/postcss": "^4",
     "@types/node": "^20",
     "@types/nodemailer": "^8.0.2",
@@ -61,6 +71,8 @@
     "cross-env": "^10.1.0",
     "eslint": "^9",
     "eslint-config-next": "16.4.6",
+    "llamaindex": "^0.12.1",
+    "promptfoo": "0.125.1",
     "tailwindcss": "^4",
     "tsx": "^4.23.0",
     "typescript": "^5"

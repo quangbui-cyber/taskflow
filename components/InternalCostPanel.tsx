@@ -4,11 +4,9 @@ import Link from "next/link";
 import { useState, useMemo } from "react";
 import {
   Layers3,
-  ShieldCheck,
   Plus,
   ArrowRight,
   History,
-  ExternalLink,
   FileSpreadsheet,
   Clock,
   Info,
@@ -20,7 +18,9 @@ import {
   X,
   Sparkles,
 } from "lucide-react";
+import IcMobileList from "@/components/costflow/ic/IcMobileList";
 import type { Finance } from "@/components/CostFlowPanel";
+import { Collapsible } from "@/components/ui/Collapsible";
 import { Button } from "@/components/ui/Button";
 import { Select, Textarea } from "@/components/ui/Field";
 import { Alert, Badge, EmptyState, Panel, Table } from "@/components/ui/Presentation";
@@ -33,10 +33,8 @@ import EditIcLineModal from "@/components/EditIcLineModal";
 import IcEvidencePanel from "@/components/IcEvidencePanel";
 import { workingIcRevision } from "@/lib/costflow/budgetRevisions";
 import { icStatusProjection, effectiveBaseline } from "@/lib/costflow/icEffectiveness";
-import { calculateCost, calculateMargin, displayMoney, totals, type CalculatedCost } from "@/lib/costflow/money";
-import { completeIcLines } from "@/lib/costflow/budgetDraft";
+import { calculateLineCost, calculateMargin, displayMoney, displayPercent, totals, type CalculatedCost } from "@/lib/costflow/money";
 import { matchIcLineToQuotation } from "@/lib/costflow/budgetQuotation";
-import { currentPurchaseOrders } from "@/lib/costflow/budgetSources";
 import type { IcLine, IcRevision } from "@/lib/costflow/types";
 import { SupplierEditor } from "@/components/costflow/suppliers/SupplierEditor";
 
@@ -218,11 +216,12 @@ export default function InternalCostPanel({
       let effectiveCost = line.cost;
       if (!effectiveCost && effectiveQty && line.unitPrice?.trim()) {
         try {
-          effectiveCost = calculateCost({
+          effectiveCost = calculateLineCost({
             quantity: effectiveQty,
+            days: line.days,
             unitPrice: line.unitPrice,
             basis: line.basis || "NET",
-            vatPercent: line.vatPercent || "8",
+            vatPercent: line.vatPercent,
           });
         } catch {
           effectiveCost = null;
@@ -245,90 +244,18 @@ export default function InternalCostPanel({
     return resolvedLines.filter(l => l.isAutoQty || l.isAutoUnit).length;
   }, [resolvedLines]);
 
-  // Calculate totals for visible revision using resolvedLines
-  const visibleTotals = useMemo(() => {
-    if (!visibleRevision) return null;
-    const validCosts = resolvedLines.flatMap(l => (l.cost ? [l.cost] : []));
-    return totals(validCosts);
-  }, [visibleRevision, resolvedLines]);
-
-  // Calculate totals for effective baseline
-  const effectiveTotals = useMemo(() => {
-    if (!effective) return null;
-    try {
-      const completeLines = completeIcLines(effective.lines);
-      const validCosts = completeLines.flatMap(l => (l.cost ? [l.cost] : []));
-      return totals(validCosts);
-    } catch {
-      const validCosts = effective.lines.flatMap(l => (l.cost ? [l.cost] : []));
-      return totals(validCosts);
-    }
-  }, [effective]);
-
-  // Revenue from PO or latest quotation
-  const revenueTotal = useMemo(() => {
-    const validPos = currentPurchaseOrders(finance.data.pos);
-    const poNetTotal = validPos.reduce((acc, p) => acc + (parseFloat(p.net) || 0), 0);
-    if (poNetTotal > 0) return poNetTotal;
-    if (latestQuotation?.lines?.length) {
-      const quoteCosts = latestQuotation.lines.map(l => {
-        try {
-          return calculateCost({
-            quantity: l.quantity,
-            unitPrice: l.unitPrice,
-            basis: "NET",
-            vatPercent: l.vatPercent || "8"
-          });
-        } catch {
-          return null;
-        }
-      }).filter(Boolean);
-      const qTotals = totals(quoteCosts.filter((cost): cost is CalculatedCost => cost !== null));
-      return parseFloat(qTotals.net) || 0;
-    }
-    return 0;
-  }, [finance.data.pos, latestQuotation]);
-
-  // Projected margin for effective baseline
-  const effectiveMargin = useMemo(() => {
-    if (!effectiveTotals || revenueTotal <= 0) return null;
-    const costNetNum = parseFloat(effectiveTotals.net) || 0;
-    const marginAmount = revenueTotal - costNetNum;
-    const marginPercent = ((marginAmount / revenueTotal) * 100).toFixed(1);
-    return { amount: Math.round(marginAmount).toString(), percent: marginPercent };
-  }, [effectiveTotals, revenueTotal]);
-
-  // Vendor statistics for visible revision
-  const vendorStats = useMemo(() => {
-    if (!visibleRevision) return { uniqueVendors: 0, assignedLines: 0, evidenceCount: 0, totalLines: 0 };
-    const vendorIds = new Set<string>();
-    let assigned = 0;
-    let evidenceCount = 0;
-
-    visibleRevision.lines.forEach(l => {
-      if (l.vendorId) {
-        vendorIds.add(l.vendorId);
-        assigned++;
-      }
-      if ((l.evidenceIds && l.evidenceIds.length > 0) || l.evidenceReason) {
-        evidenceCount++;
-      }
-    });
-
-    return {
-      uniqueVendors: vendorIds.size,
-      assignedLines: assigned,
-      evidenceCount,
-      totalLines: visibleRevision.lines.length,
-    };
-  }, [visibleRevision]);
-
-  // Cash disbursed to vendors
-  const disbursedTotal = useMemo(() => {
-    return finance.cash
-      .filter(c => c.direction === "OUT")
-      .reduce((sum, c) => sum + (parseFloat(c.amount) || 0), 0);
-  }, [finance.cash]);
+  // Saved revision totals come from the server; matched line margins below
+  // remain separate worksheet estimates rather than incurred-AC profit.
+  const effectiveMargin = finance.financialSummary?.budgetEstimate;
+  const budgetSummary = visibleRevision ? finance.financialSummary?.budgets[visibleRevision.id] : undefined;
+  const visibleTotals = budgetSummary?.amount ?? null;
+  const vendorStats = {
+    uniqueVendors: budgetSummary?.suppliers ?? 0,
+    assignedLines: budgetSummary?.assignedLines ?? 0,
+    evidenceCount: budgetSummary?.evidenceLines ?? 0,
+    totalLines: budgetSummary?.totalLines ?? 0,
+  };
+  const disbursedTotal = finance.financialSummary?.cash.outGross;
 
   // Map each line to its calculated margin against matched quotation line
   const lineMargins = useMemo(() => {
@@ -486,52 +413,8 @@ export default function InternalCostPanel({
 
   return (
     <div className="space-y-6">
-      {/* 1. TOP TOOLBAR & QUICK ACTIONS */}
-      <div className="tf-module-toolbar flex flex-wrap items-center justify-between gap-4 pb-3 border-b border-[var(--border)]">
-        <div>
-          <h2 className="text-xl font-bold tracking-tight text-[var(--foreground)]">
-            Internal Cost & Ngân sách dự toán
-          </h2>
-          <p className="text-sm text-[var(--text-secondary)] mt-0.5">
-            Xác định giá vốn hạng mục, chỉ định Nhà Cung Cấp (NCC) và lập kế hoạch dòng tiền tạm ứng.
-          </p>
-        </div>
-
-        {canCreate && !finance.data.closed && (
-          <div className="flex flex-wrap items-center gap-2">
-            <Link className="tf-button-primary text-sm flex items-center gap-1.5" href={pairedHref}>
-              <FileSpreadsheet size={15} aria-hidden="true" />
-              Soạn Báo giá & IC
-              <ArrowRight size={14} aria-hidden="true" />
-            </Link>
-
-            {latestQuotation && (
-              <Link
-                className="tf-button-secondary text-sm flex items-center gap-1.5"
-                href={`/projects/${finance.project.id}/costflow/quotations/${latestQuotation.id}/ic`}
-              >
-                <span>IC từ BG-{latestQuotation.number}</span>
-              </Link>
-            )}
-
-            <Link
-              className="tf-button-secondary text-sm flex items-center gap-1.5"
-              href={working ? worksheetHref(working) : effective ? worksheetHref(effective) : pairedHref}
-            >
-              <Plus size={15} className="mr-1" aria-hidden="true" />
-              {working ? `Tiếp tục IC-R${working.number}` : effective ? `Tạo revision từ IC-R${effective.number}` : "Tạo IC độc lập"}
-            </Link>
-          </div>
-        )}
-      </div>
-
       {/* 2. WARNING / WORKING REVISION ALERTS */}
       {workingError && <Alert tone="danger" title={workingError} />}
-      {working && (
-        <Alert tone="info" title={`Đang xử lý revision IC-R${working.number}`}>
-          Project đang có một revision trong vòng xử lý ({STATE[visibleRequest?.state ?? "DRAFT"]}). Bản đã gửi cần rút ở tab Trình duyệt nếu muốn chỉnh sửa.
-        </Alert>
-      )}
 
       {/* 3. DRAFTS IN PROGRESS (IF ANY) */}
       {internalDrafts.length > 0 && (
@@ -545,7 +428,7 @@ export default function InternalCostPanel({
             <span className="text-xs text-[var(--text-secondary)] font-normal">Chi tiết bản nháp ▾</span>
           </summary>
           <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3 mt-3 pt-3 border-t border-[var(--border)]">
-            {internalDrafts.map(draft => {
+            {internalDrafts.map((draft, draftIndex) => {
               const isIcMode = draft.workspaceMode === "ic";
               const targetHref = `/projects/${finance.project.id}/costflow/${
                 isIcMode && draft.sourceQuotationId
@@ -568,7 +451,8 @@ export default function InternalCostPanel({
                       {draft.title || "Chưa đặt tên"}
                     </p>
                     <p className="text-xs text-[var(--text-secondary)] mt-0.5">
-                      Phiên bản v{draft.version} · {users.get(draft.createdBy) ?? "Người lập"}
+                      Bản {draftIndex + 1} · v{draft.version} · {draft.rows.length} hạng mục · {users.get(draft.createdBy) ?? "Người lập"}
+                      <span className="block">{draft.updatedAt ? `Lưu lần cuối: ${new Intl.DateTimeFormat("vi-VN", { dateStyle: "short", timeStyle: "short", timeZone: "Asia/Ho_Chi_Minh" }).format(new Date(draft.updatedAt))}` : "Bản cũ chưa có thời điểm lưu"}</span>
                     </p>
                   </div>
                   <Link className="tf-button-secondary text-xs shrink-0" href={targetHref}>
@@ -582,160 +466,33 @@ export default function InternalCostPanel({
         </details>
       )}
 
-      {/* 4. HERO EXECUTIVE CARD & 4 KPI METRICS */}
-      <div className="rounded-xl border border-[var(--border-strong)] bg-[var(--surface-soft)] p-4 sm:p-5 shadow-sm">
-        <div className="flex flex-wrap items-start justify-between gap-4 border-b border-[var(--border)] pb-4">
-          <div className="flex items-center gap-3">
-            <div className="rounded-xl bg-[#587216] p-2.5 text-white shadow-sm">
-              <ShieldCheck size={24} aria-hidden="true" />
-            </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <span className="text-xs font-bold uppercase tracking-wider text-[#587216]">
-                  Ngân sách IC được phép sử dụng
-                </span>
-                {effective ? (
-                  <Badge tone="success">Baseline hiệu lực</Badge>
-                ) : (
-                  <Badge tone="warning">Chưa có IC được duyệt</Badge>
-                )}
-                {visibleRevision && visibleRevision.id !== effective?.id && (
-                  <Badge tone="info">Đang xem IC-R{visibleRevision.number}</Badge>
-                )}
-              </div>
-              <h3 className="mt-0.5 text-lg font-bold text-[var(--foreground)]">
-                {effective
-                  ? `IC-R${effective.number} · Dự toán ngân sách dự án`
-                  : working
-                    ? `IC-R${working.number} chưa được Quản lý duyệt`
-                    : "Chưa có IC được Quản lý duyệt"}
-              </h3>
-            </div>
+      <Panel className="tf-ic-focus-summary">
+        <div className="tf-ic-focus-heading">
+          <div>
+            <h2 className="font-semibold">IC & Ngân sách dự toán</h2>
+            <p className="tf-ui-help mt-1">{visibleRevision ? `Đang xem IC-R${visibleRevision.number} · ${visibleRevision.lines.length} hạng mục` : "Chưa có bản dự toán IC"}</p>
+            {visibleStatus && <div className="mt-2 flex flex-wrap gap-2"><Badge>{visibleStatus.approvalLabel}</Badge><Badge tone={visibleRevision?.effective ? "success" : "neutral"}>{visibleStatus.budgetLabel}</Badge></div>}
           </div>
-
-          <div className="flex items-center gap-2">
-            {effective && (
-              <Button
-                variant="secondary"
-                size="sm"
-                onClick={() => setSelectedRevisionId(effective.id)}
-              >
-                Xem Baseline IC-R{effective.number}
-              </Button>
-            )}
-            {visibleRequest && (
-              <Button
-                variant="secondary"
-                size="sm"
-                onClick={() => onOpenApproval(visibleRequest.id)}
-                className="text-xs"
-              >
-                <ExternalLink size={13} className="mr-1" />
-                Hồ sơ trình duyệt
-              </Button>
-            )}
-            {canCreate && !finance.data.closed && effective && (
-              <Link className="tf-button-primary text-sm flex items-center gap-1" href={worksheetHref(effective)}>
-                <Plus size={14} className="mr-1" aria-hidden="true" />
-                Tạo Revision mới
-              </Link>
-            )}
-          </div>
+        <div className="tf-ic-focus-total">
+          <p className="tf-ui-help">Tổng dự toán · Trước VAT</p>
+          <p className="tf-ic-focus-amount">{visibleTotals ? displayMoney(visibleTotals.net) : "Chưa đủ dữ liệu"}</p>
+          {visibleTotals && <p className="tf-ui-help">Gồm VAT: {displayMoney(visibleTotals.gross)}{budgetSummary && !budgetSummary.complete ? " · Tạm tính, còn dòng thiếu dữ liệu" : ""}</p>}
         </div>
-
-        {/* KPI METRICS (SUMMARY STRIP) */}
-        {visibleTotals ? (
-          <div className="tf-summary-strip mt-3">
-            <div className="tf-summary-item">
-              <span className="tf-summary-label">Tổng dự toán Gross</span>
-              <span className="tf-summary-value text-[#587216]">{displayMoney(visibleTotals.gross)}</span>
-              <span className="tf-summary-hint">Net: {displayMoney(visibleTotals.net)} ({visibleRevision?.lines.length ?? 0} dòng)</span>
-            </div>
-            <div className="tf-summary-item">
-              <span className="tf-summary-label">Dự toán Margin</span>
-              <span className="tf-summary-value text-[var(--success)]">{effectiveMargin ? `${effectiveMargin.percent}%` : "—"}</span>
-              <span className="tf-summary-hint">{effectiveMargin ? `Lợi nhuận ~ ${displayMoney(effectiveMargin.amount)}` : "Cần doanh thu PO/BG"}</span>
-            </div>
-            <div className="tf-summary-item">
-              <span className="tf-summary-label">Đã giải ngân / Tạm ứng</span>
-              <span className="tf-summary-value">{displayMoney(String(disbursedTotal))}</span>
-              <span className="tf-summary-hint">
-                {visibleTotals && parseFloat(visibleTotals.gross) > 0
-                  ? `${((disbursedTotal / parseFloat(visibleTotals.gross)) * 100).toFixed(1)}% ngân sách IC`
-                  : "Thực chi sổ quỹ"}
-              </span>
-            </div>
-            <div className="tf-summary-item">
-              <span className="tf-summary-label">Tiến độ NCC & Bằng chứng</span>
-              <span className="tf-summary-value text-[var(--info)]">{vendorStats.uniqueVendors} Nhà Cung Cấp</span>
-              <span className="tf-summary-hint">{vendorStats.evidenceCount}/{vendorStats.totalLines} dòng đủ báo giá NCC</span>
-            </div>
-          </div>
-        ) : (
-          <div className="pt-3 text-sm text-[var(--text-secondary)]">
-            <p>
-              Chưa có phiên bản IC nào được tạo. Vui lòng bấm <strong>Soạn Báo giá & IC</strong> để bắt đầu dự toán.
-            </p>
-          </div>
-        )}
-      </div>
-
-      {/* 5. SUB-VIEW SWITCHER (TÁI CẤU TRÚC: CHẤM DỨT TRANG CUỘN DÀI) */}
-      {visibleRevision && (
-        <div className="flex flex-wrap border-b border-[var(--border)] gap-2 sm:gap-6 text-sm font-semibold">
-          <button
-            type="button"
-            onClick={() => setActiveSubView("items")}
-            className={`pb-3 transition-colors relative flex items-center gap-1.5 ${
-              activeSubView === "items"
-                ? "text-[#587216] border-b-2 border-[#587216] font-bold"
-                : "text-[var(--text-secondary)] hover:text-[var(--foreground)]"
-            }`}
-          >
-            <Layers3 size={16} aria-hidden="true" />
-            <span>Bảng Hạng Mục & NCC ({visibleRevision.lines.length})</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveSubView("vendors")}
-            className={`pb-3 transition-colors relative flex items-center gap-1.5 ${
-              activeSubView === "vendors"
-                ? "text-[#587216] border-b-2 border-[#587216] font-bold"
-                : "text-[var(--text-secondary)] hover:text-[var(--foreground)]"
-            }`}
-          >
-            <Building2 size={16} aria-hidden="true" />
-            <span>Chi phí theo NCC ({vendorStats.uniqueVendors})</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveSubView("schedule")}
-            className={`pb-3 transition-colors relative flex items-center gap-1.5 ${
-              activeSubView === "schedule"
-                ? "text-[#587216] border-b-2 border-[#587216] font-bold"
-                : "text-[var(--text-secondary)] hover:text-[var(--foreground)]"
-            }`}
-          >
-            <Building2 size={16} aria-hidden="true" />
-            <span>Lịch Thanh Toán NCC & Tạm Ứng ({vendorStats.uniqueVendors} NCC)</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveSubView("revisions")}
-            className={`pb-3 transition-colors relative flex items-center gap-1.5 ${
-              activeSubView === "revisions"
-                ? "text-[#587216] border-b-2 border-[#587216] font-bold"
-                : "text-[var(--text-secondary)] hover:text-[var(--foreground)]"
-            }`}
-          >
-            <History size={16} aria-hidden="true" />
-            <span>So Sánh & Lịch Sử Revisions ({revisions.length})</span>
-          </button>
         </div>
-      )}
+        {canCreate && !finance.data.closed && !finance.users.find(person => person.id === user.id)?.managerId && <p className="mt-3 text-sm" role="status">Bạn vẫn lưu nháp được; cần bổ sung Quản lý trực tiếp trước khi gửi. {user.role === "ADMIN" && <Link className="tf-link" href="/admin?tab=users">Bổ sung phân công</Link>}</p>}
+        {effective && effective.id !== visibleRevision?.id && <p className="tf-ui-help mt-3">Ngân sách có hiệu lực vẫn là IC-R{effective.number}{finance.financialSummary?.budgets[effective.id]?.amount ? ` · ${displayMoney(finance.financialSummary.budgets[effective.id].amount!.net)} trước VAT` : ""}. <button className="tf-link" type="button" onClick={() => setSelectedRevisionId(effective.id)}>Xem bản có hiệu lực</button></p>}
+        {finance.icEntryAction?.notice && visibleRevision?.effective !== true && <p className="tf-ui-help mt-3">{finance.icEntryAction.notice}</p>}
+        {visibleRequest && <button className="tf-link mt-3 inline-block" type="button" onClick={() => onOpenApproval(visibleRequest.id)}>Xem hồ sơ và quá trình duyệt</button>}
+        <div className="mt-4 grid gap-3 border-t border-[var(--border)] pt-3 text-sm sm:grid-cols-2">
+          <div><span className="tf-ui-help block">Doanh thu − IC · Trước VAT</span><strong>{effectiveMargin ? displayMoney(effectiveMargin.net) : "Chưa đủ dữ liệu"}{effectiveMargin?.percent != null ? ` · ${displayPercent(effectiveMargin.percent)}` : ""}</strong><span className="tf-ui-help block">Ước tính theo IC có hiệu lực</span></div>
+          <div><span className="tf-ui-help block">Đã chi toàn dự án · Gồm VAT</span><strong>{disbursedTotal != null ? displayMoney(disbursedTotal) : "Chưa đủ dữ liệu"}</strong><span className="tf-ui-help block">Giao dịch tiền, không phải AC</span></div>
+        </div>
+      </Panel>
+
+      {visibleRevision && <div className="flex flex-wrap gap-2" role="group" aria-label="Nội dung IC">
+        {(["items", "vendors", "schedule", "revisions"] as const).map(view => <Button key={view} variant="secondary" size="sm" aria-pressed={activeSubView === view} onClick={() => setActiveSubView(view)}>{view === "items" ? `Hạng mục (${visibleRevision.lines.length})` : view === "vendors" ? `Theo NCC (${vendorStats.uniqueVendors})` : view === "schedule" ? "Lịch thanh toán & tạm ứng" : `Lịch sử & so sánh (${revisions.length})`}</Button>)}
+      </div>}
+      {activeSubView !== "items" && <Button variant="secondary" size="sm" onClick={() => setActiveSubView("items")}>Quay lại hạng mục IC</Button>}
 
       {/* 6. CONTENT OF SUB-VIEWS */}
       {visibleRevision && (
@@ -743,7 +500,8 @@ export default function InternalCostPanel({
           {/* ═══════════ SUB-VIEW 1: BẢNG HẠNG MỤC & NHÀ CUNG CẤP ═══════════ */}
           {activeSubView === "items" && (
             <Panel id={`ic-revision-${visibleRevision.id}`} className="space-y-4">
-              <div className="flex flex-wrap items-center justify-end gap-3 pb-3 border-b border-[var(--border)]">
+              <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-[var(--border)]">
+              <h3 className="font-semibold">Hạng mục IC <span className="tf-ui-help">({visibleRevision.lines.length})</span></h3>
                 <div className="flex flex-wrap items-center justify-end gap-2.5">
                   <div className="relative w-full sm:w-64">
                     <Search
@@ -775,7 +533,7 @@ export default function InternalCostPanel({
                   {isEditableDraft ? (
                     <>
                       <Button
-                        variant="primary"
+                        variant="secondary"
                         size="sm"
                         onClick={() => setEditingLine(null)}
                         className="text-xs flex items-center gap-1"
@@ -792,18 +550,7 @@ export default function InternalCostPanel({
                         Mở Worksheet song song
                       </Link>
                     </>
-                  ) : (
-                    canCreate && !finance.data.closed && (
-                      <Link
-                        className="tf-button-primary text-xs flex items-center gap-1"
-                        href={worksheetHref(visibleRevision)}
-                        title="Tạo Revision mới kế thừa từ bản này để điều chỉnh số liệu"
-                      >
-                        <Plus size={14} />
-                        Tạo Revision điều chỉnh
-                      </Link>
-                    )
-                  )}
+                  ) : null}
                 </div>
               </div>
 
@@ -814,6 +561,66 @@ export default function InternalCostPanel({
                 editable={isEditableDraft}
               />
 
+              {/* AUTO-SYNC INHERITANCE NOTICE */}
+              {autoInheritedCount > 0 && (
+                <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 rounded-lg bg-blue-50/80 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-900 text-xs text-blue-900 dark:text-blue-200">
+                  <div className="flex items-center gap-2">
+                    <Sparkles size={15} className="text-blue-600 shrink-0" />
+                    <span>
+                      Hệ thống đã <strong>tự động chuyển Số lượng & Đơn vị tính</strong> từ Báo giá song song sang <strong>{autoInheritedCount} dòng IC</strong> đang để trống.
+                    </span>
+                  </div>
+                  <span className="text-[11px] text-blue-700 dark:text-blue-300 font-mono bg-blue-100/70 dark:bg-blue-900/50 px-2 py-0.5 rounded">
+                    Thẻ [BG] = Kế thừa tự động
+                  </span>
+                </div>
+              )}
+
+              {isEditableDraft && selectedLines.length > 0 && (
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[var(--border)] bg-[var(--surface-soft)] px-3 py-2.5">
+                  <div className="text-xs text-[var(--text-secondary)]">
+                    Đã chọn <strong className="text-[var(--foreground)]">{selectedLines.length}</strong> dòng
+                    {selectedLines.length > 0 && filteredLines.length !== visibleRevision.lines.length
+                      ? " (giữ lựa chọn khi đổi bộ lọc)"
+                      : ""}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      size="sm"
+                      disabled={selectedLines.length === 0}
+                      onClick={() => setBulkVendorOpen(true)}
+                    >
+                      <Building2 size={14} aria-hidden="true" />
+                      Gắn NCC hàng loạt
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      size="sm"
+                      disabled={selectedLines.length === 0}
+                      onClick={() => {
+                        setBulkEvidenceIds([]);
+                        setBulkEvidenceReason("");
+                        setBulkEvidenceOpen(true);
+                      }}
+                    >
+                      <Paperclip size={14} aria-hidden="true" />
+                      Gắn Minh chứng hàng loạt
+                    </Button>
+                    {selectedLines.length > 0 && (
+                      <Button type="button" variant="ghost" size="sm" onClick={clearBulkSelection}>
+                        <X size={14} aria-hidden="true" />
+                        Bỏ chọn
+                      </Button>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {/* COMPACT TABLE WITH PARALLEL QUOTATION & LIVE MARGIN */}
+              <Collapsible defaultOpen title="Lọc và đối chiếu báo giá" summary={<span>{filteredLines.length}/{visibleRevision.lines.length} hạng mục{quotationFilter !== "ALL" || activeVendorFilter !== "ALL" ? " · Đang lọc" : ""}</span>}>
               {/* PARALLEL QUOTATION LINK FILTER PILLS */}
               <div className="flex flex-wrap items-center justify-between gap-3 p-2.5 rounded-lg bg-[var(--surface-soft)] border border-[var(--border)] text-xs">
                 <Select
@@ -874,7 +681,7 @@ export default function InternalCostPanel({
                           : "text-amber-700 hover:text-amber-900"
                       }`}
                     >
-                      Margin mỏng / Lỗ ({filterCounts.lowMargin})
+                      Biên dự toán thấp / Âm ({filterCounts.lowMargin})
                     </button>
                   )}
                 </div>
@@ -886,65 +693,10 @@ export default function InternalCostPanel({
                 )}
               </div>
 
-              {/* AUTO-SYNC INHERITANCE NOTICE */}
-              {autoInheritedCount > 0 && (
-                <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 rounded-lg bg-blue-50/80 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-900 text-xs text-blue-900 dark:text-blue-200">
-                  <div className="flex items-center gap-2">
-                    <Sparkles size={15} className="text-blue-600 shrink-0" />
-                    <span>
-                      Hệ thống đã <strong>tự động chuyển Số lượng & Đơn vị tính</strong> từ Báo giá song song sang <strong>{autoInheritedCount} dòng IC</strong> đang để trống.
-                    </span>
-                  </div>
-                  <span className="text-[11px] text-blue-700 dark:text-blue-300 font-mono bg-blue-100/70 dark:bg-blue-900/50 px-2 py-0.5 rounded">
-                    Thẻ [BG] = Kế thừa tự động
-                  </span>
-                </div>
-              )}
+              </Collapsible>
 
-              {isEditableDraft && (
-                <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[var(--border)] bg-[var(--surface-soft)] px-3 py-2.5">
-                  <div className="text-xs text-[var(--text-secondary)]">
-                    Đã chọn <strong className="text-[var(--foreground)]">{selectedLines.length}</strong> dòng
-                    {selectedLines.length > 0 && filteredLines.length !== visibleRevision.lines.length
-                      ? " (giữ lựa chọn khi đổi bộ lọc)"
-                      : ""}
-                  </div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <Button
-                      type="button"
-                      variant="secondary"
-                      size="sm"
-                      disabled={selectedLines.length === 0}
-                      onClick={() => setBulkVendorOpen(true)}
-                    >
-                      <Building2 size={14} aria-hidden="true" />
-                      Gắn NCC hàng loạt
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="secondary"
-                      size="sm"
-                      disabled={selectedLines.length === 0}
-                      onClick={() => {
-                        setBulkEvidenceIds([]);
-                        setBulkEvidenceReason("");
-                        setBulkEvidenceOpen(true);
-                      }}
-                    >
-                      <Paperclip size={14} aria-hidden="true" />
-                      Gắn Minh chứng hàng loạt
-                    </Button>
-                    {selectedLines.length > 0 && (
-                      <Button type="button" variant="ghost" size="sm" onClick={clearBulkSelection}>
-                        <X size={14} aria-hidden="true" />
-                        Bỏ chọn
-                      </Button>
-                    )}
-                  </div>
-                </div>
-              )}
-
-              {/* COMPACT TABLE WITH PARALLEL QUOTATION & LIVE MARGIN */}
+              <IcMobileList allSelected={allFilteredSelected} onSelectAll={toggleAllFilteredLines} comparisons={Object.fromEntries(filteredLines.map(line => { const match = lineMatches.get(line.id); return [line.id, match ? { saleNet: match.line.cost?.net ?? null, quotationNumber: match.quotation.number, margin: lineMargins.get(line.id) ?? null } : null]; }))} vendorNames={Object.fromEntries(beneficiaryOptions.map(vendor => [vendor.id, vendor.name]))} lines={filteredLines} editable={isEditableDraft} selectedIds={selectedLineIds} onSelect={id => setSelectedLineIds(current => current.includes(id) ? current.filter(value => value !== id) : [...current, id])} onOpen={setEditingLine} />
+              <div className="tf-ic-desktop-table"><Collapsible title="Bảng đối chiếu đầy đủ" summary={<span>{filteredLines.length} hạng mục · giá, NCC và minh chứng</span>}>
               <Table caption={`Các dòng chi phí và NCC của IC revision ${visibleRevision.number}`} hideCaption>
                 <thead>
                   <tr>
@@ -962,10 +714,10 @@ export default function InternalCostPanel({
                     <th scope="col">Nội dung chi phí & Ghi chú</th>
                     <th scope="col" className="w-16">ĐVT</th>
                     <th scope="col" className="w-14 text-right">SL</th>
-                    <th scope="col" className="w-28 text-right">Chi phí Net</th>
-                    <th scope="col" className="w-28 text-right">Chi phí Gross</th>
-                    <th scope="col" className="w-36 text-right">Báo giá song song (Net)</th>
-                    <th scope="col" className="w-32 text-right">Lãi gộp & % Margin</th>
+                    <th scope="col" className="w-28 text-right">Chi phí trước VAT</th>
+                    <th scope="col" className="w-28 text-right">Chi phí gồm VAT</th>
+                    <th scope="col" className="w-36 text-right">Báo giá song song (Trước VAT)</th>
+                    <th scope="col" className="w-32 text-right">Chênh lệch báo giá − IC</th>
                     <th scope="col" className="w-40">Nhà Cung Cấp (NCC)</th>
                     <th scope="col" className="w-20 text-center">Minh chứng</th>
                     <th scope="col" className="w-16 text-center">Thao tác</th>
@@ -1146,8 +898,9 @@ export default function InternalCostPanel({
                     </tr>
                   )}
                 </tbody>
-              </Table>
+              </Table></Collapsible></div>
 
+              <Collapsible title="Chi tiết VAT và đối chiếu tổng" summary={<span>{visibleTotals ? "Đã có số tổng" : "Chưa đủ dữ liệu"}</span>}>
               {/* STICKY / BOTTOM TOTALS SUMMARY WITH PARALLEL COMPARISON */}
               {visibleTotals && (
                 <div className="p-4 rounded-xl border border-[var(--border)] bg-[var(--surface-soft)] space-y-3">
@@ -1171,7 +924,7 @@ export default function InternalCostPanel({
                     {parallelTotals && (
                       <div className="flex flex-wrap items-center gap-6 pr-6 border-r border-[var(--border)]">
                         <div>
-                          <span className="text-xs text-blue-600 dark:text-blue-400 block font-medium">Doanh thu Báo giá (Net)</span>
+                          <span className="text-xs text-blue-600 dark:text-blue-400 block font-medium">Doanh thu báo giá (Trước VAT)</span>
                           <strong className="text-sm font-mono tabular-nums text-blue-700 dark:text-blue-300">
                             {displayMoney(parallelTotals.totalSellNet)}
                           </strong>
@@ -1193,7 +946,7 @@ export default function InternalCostPanel({
                         </div>
 
                         <div>
-                          <span className="text-xs text-[var(--text-secondary)] block">Tỷ suất Margin</span>
+                          <span className="text-xs text-[var(--text-secondary)] block">Tỷ suất dự toán</span>
                           <strong
                             className={`text-sm font-mono tabular-nums ${
                               parallelTotals.margin && !parallelTotals.margin.isPositive
@@ -1212,7 +965,7 @@ export default function InternalCostPanel({
                     {/* Cụm tổng chi phí IC */}
                     <div className="flex flex-wrap items-center gap-6 ml-auto">
                       <div className="text-right">
-                        <span className="text-xs text-[var(--text-secondary)] block">Tổng chi phí Net</span>
+                        <span className="text-xs text-[var(--text-secondary)] block">Tổng chi phí trước VAT</span>
                         <strong className="text-sm font-mono tabular-nums text-[var(--foreground)]">
                           {displayMoney(visibleTotals.net)}
                         </strong>
@@ -1226,7 +979,7 @@ export default function InternalCostPanel({
                       </div>
 
                       <div className="text-right border-l border-[var(--border)] pl-6">
-                        <span className="text-xs text-[var(--text-secondary)] block">Tổng gồm VAT (Gross)</span>
+                        <span className="text-xs text-[var(--text-secondary)] block">Tổng gồm VAT</span>
                         <strong className="text-lg font-mono tabular-nums text-[#587216]">
                           {displayMoney(visibleTotals.gross)}
                         </strong>
@@ -1235,6 +988,7 @@ export default function InternalCostPanel({
                   </div>
                 </div>
               )}
+              </Collapsible>
             </Panel>
           )}
 
@@ -1290,7 +1044,7 @@ export default function InternalCostPanel({
                               IC-R{rev.number}
                             </span>
                             {isEffective && (
-                              <Badge tone="success">Baseline</Badge>
+                              <Badge tone="success">IC có hiệu lực</Badge>
                             )}
                           </div>
                           <Badge
@@ -1365,7 +1119,7 @@ export default function InternalCostPanel({
                           className="tf-link text-xs inline-block"
                           onClick={() => setSelectedRevisionId(visibleStatus.baselineRevisionId!)}
                         >
-                          Mở baseline ngân sách IC-R{revisions.find(r => r.id === visibleStatus.baselineRevisionId)?.number}
+                          Mở IC có hiệu lực IC-R{revisions.find(r => r.id === visibleStatus.baselineRevisionId)?.number}
                         </button>
                       )}
                     </div>
@@ -1376,7 +1130,7 @@ export default function InternalCostPanel({
               {/* DIFF REVISION SO SÁNH */}
               <details className="rounded-xl border border-[var(--border)] p-4 bg-[var(--surface)]">
                 <summary className="font-semibold text-sm cursor-pointer text-[var(--foreground)]">
-                  So sánh thay đổi với các revision khác
+                  So sánh thay đổi với các phiên bản khác
                 </summary>
                 <div className="mt-3">
                   <IcRevisionDiff revision={visibleRevision} revisions={revisions} />
@@ -1398,7 +1152,7 @@ export default function InternalCostPanel({
                           </span>
                           <span>{snapshot.submittedAt ?? "Thời gian gửi trước đây"}</span>
                         </div>
-                        <Table caption="Nội dung IC snapshot đã gửi" hideCaption>
+                        <Table caption="Nội dung IC tại lần gửi" hideCaption>
                           <thead>
                             <tr>
                               <th scope="col">Nội dung</th>
@@ -1450,6 +1204,7 @@ export default function InternalCostPanel({
         </>
       )}
 
+      {canCreate && !finance.data.closed && <Collapsible title="Nguồn lập IC" summary={<span>Báo giá & IC</span>}><div className="flex flex-wrap gap-2"><Link className="tf-button-secondary" href={pairedHref}>Mở bảng Báo giá &amp; IC</Link>{latestQuotation && <Link className="tf-button-secondary" href={`/projects/${finance.project.id}/costflow/quotations/${latestQuotation.id}/ic`}>Mở IC từ BG-{latestQuotation.number}</Link>}</div></Collapsible>}
       {/* 7. STANDARDIZED EMPTY STATE (KHÔNG NHÚNG INLINE EDITOR) */}
       {!visibleRevision && (
         <EmptyState
@@ -1458,24 +1213,6 @@ export default function InternalCostPanel({
             latestQuotation
               ? `Đã có Báo giá BG-${latestQuotation.number}. Bạn có thể tạo IC từ báo giá này hoặc soạn thảo độc lập trong Worksheet toàn màn hình.`
               : "Tạo dự toán chi phí đầu tiên, chọn nguồn và nhập chi phí theo từng hạng mục."
-          }
-          action={
-            canCreate && !finance.data.closed ? (
-              <div className="flex flex-wrap items-center justify-center gap-2">
-                <Link className="tf-button-primary text-sm flex items-center gap-1.5" href={pairedHref}>
-                  <FileSpreadsheet size={15} aria-hidden="true" />
-                  Soạn Báo giá & IC toàn màn hình
-                </Link>
-                {latestQuotation && (
-                  <Link
-                    className="tf-button-secondary text-sm flex items-center gap-1.5"
-                    href={`/projects/${finance.project.id}/costflow/quotations/${latestQuotation.id}/ic`}
-                  >
-                    Tạo IC từ BG-{latestQuotation.number}
-                  </Link>
-                )}
-              </div>
-            ) : undefined
           }
         />
       )}

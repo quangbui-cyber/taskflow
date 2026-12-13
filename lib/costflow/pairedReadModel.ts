@@ -11,6 +11,7 @@ export type PairedRouteParams = {
 };
 
 export type PairedFinance = {
+  icSubmissionSetup?: { managerReady: boolean; accountantReady: boolean; ceoReady: boolean };
   project: {
     id: string;
     name: string;
@@ -23,8 +24,10 @@ export type PairedFinance = {
   fullAccess: true;
   version: number;
   data: FinanceData;
-  requests: { id: string; state: string }[];
-  files: { id: string; name: string }[];
+  requests: { id: string; state: string; creatorId?: string; creatorName?: string }[];
+  // Trang IC từ báo giá dùng loadFinance đầy đủ, có danh sách người dùng thay cho creatorName.
+  users?: { id: string; name: string }[];
+  files: { id: string; name: string; createdAt?: string }[];
   evidence: {
     id: string;
     name: string;
@@ -40,6 +43,25 @@ export type PairedWorkspaceSelection = {
   requestIds: string[];
   resolvedQuotationId?: string;
 };
+
+export function selectWorksheetRevision(
+  data: FinanceData,
+  requests: { id: string; state: string }[],
+  params: { mode: "quote" | "paired" | "ic"; revisionId?: string; draftRevisionId?: string; quotationId?: string },
+): IcRevision | undefined {
+  if (params.mode === "quote") return undefined;
+  // Discard keeps the immutable revision/history, but must release implicit
+  // create routes. Explicit historical viewing and effective IC stay protected.
+  const candidates = data.revisions.filter(revision =>
+    revision.id === params.revisionId || revision.effective
+      || !requests.some(request => request.id === revision.requestId && ["WITHDRAWN", "CANCELLED"].includes(request.state)),
+  );
+  return candidates.find(revision => revision.id === (
+    params.revisionId ?? params.draftRevisionId ?? (params.mode === "ic"
+      ? candidates.find(value => value.quotationId === params.quotationId)?.id
+      : data.workingRevisionId)
+  ));
+}
 
 function selectedDraft(
   source: FinanceData,

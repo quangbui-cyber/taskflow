@@ -19,6 +19,24 @@ const normalized = [{
   ],
 }];
 
+test("unapproved payment requests retain actual cash but grant no ordinary payment balance", () => {
+  for (const approvalState of ["DRAFT", "SUBMITTED", "RETURNED", "REJECTED", "WITHDRAWN", "CANCELLED"]) {
+    const rows = projectPaymentLedger({
+      normalized: [{ ...normalized[0], approvalState }], legacy: [], financialCloseState: "OPEN",
+      cash: [{ id: "cash", projectId: "project-a", requestId: "request-a", recipientKey: "USER:b", direction: "OUT", amount: "4000000", evidenceId: "proof", normalizedAllocations: [{ requestLineId: "line-b", amount: "4000000", direction: "OUT" }] }],
+    });
+    const row = rows.find(item => item.recipientKey === "USER:b")!;
+    assert.equal(row.approvedAmount, null, approvalState);
+    assert.equal(row.remainingStandardOut, null, approvalState);
+    assert.equal(row.cashProgress, "UNKNOWN", approvalState);
+    assert.equal(row.grossStandardOut, "4000000");
+    assert.equal(row.netCash, "4000000");
+    assert.deepEqual(row.evidenceLinks, [{ id: "proof", label: "Chứng từ giao dịch" }]);
+    const legacy = projectPaymentLedger({ normalized: [], legacy: [{ id: "legacy", projectId: "project-a", kind: "ADVANCE", title: "Legacy", state: approvalState, payload: { amount: "1000000", recipientKey: "USER:b" } }], cash: [], financialCloseState: "OPEN" });
+    assert.equal(legacy[0].approvedAmount, null);
+  }
+});
+
 test("payment-read-model: normalized rows win, recipients remain separate and axes do not collapse", () => {
   const rows = projectPaymentLedger({
     normalized,

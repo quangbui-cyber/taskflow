@@ -25,17 +25,18 @@ export function loadSidebarProjects(userId: string) {
 export type SidebarProjectItem = Awaited<ReturnType<typeof loadSidebarProjects>>[number];
 
 /** Same membership-scoped navigation as the existing project/task screens. */
-export default async function ModuleShell({ user, projectId, workflow = false, suppliers = false, projects: preloadedProjects, children }: {
+export default async function ModuleShell({ user, projectId, workflow = false, suppliers = false, ai = false, projects: preloadedProjects, children }: {
   user: Awaited<ReturnType<typeof requireUser>>;
   projectId?: string;
   workflow?: boolean;
   suppliers?: boolean;
+  ai?: boolean;
   projects?: SidebarProjectItem[];
   children: ReactNode;
 }) {
   const projects = preloadedProjects ?? await loadSidebarProjects(user.id);
   return <div className="tf-shell">
-    <Sidebar user={user} projects={projects} activeProjectId={projectId} activeSection={suppliers ? "suppliers" : workflow ? "workflow" : "home"} />
+    <Sidebar user={user} projects={projects} activeProjectId={projectId} activeSection={suppliers ? "suppliers" : workflow ? "workflow" : ai ? "ai" : "home"} />
     <main className="tf-main tf-module-main">
       {!projectId && (workflow || suppliers) && <HubTabs section={suppliers ? "suppliers" : "workflow"} role={user.role} />}
       {children}

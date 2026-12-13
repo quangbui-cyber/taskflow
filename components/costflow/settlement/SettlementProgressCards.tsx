@@ -3,7 +3,7 @@ import { Badge, Panel } from "@/components/ui/Presentation";
 import { displayMoney } from "@/lib/costflow/money";
 
 type Progress = {
-  percent: number;
+  percent: number | null;
   complete: boolean;
 };
 
@@ -17,12 +17,14 @@ export type InternalSettlementProgress = Progress & {
 
 export type CustomerSettlementProgress = Progress & {
   liquidationSigned: boolean;
-  liquidationGross: string;
+  liquidationGross: string | null;
+  sourceLabel?: string;
   collectedGross: string;
-  outstandingGross: string;
+  outstandingGross: string | null;
 };
 
-function ProgressBar({ value, label }: { value: number; label: string }) {
+function ProgressBar({ value, label }: { value: number | null; label: string }) {
+  if (value === null) return <p className="text-sm text-[var(--text-secondary)]">Chưa đủ dữ liệu</p>;
   const normalized = Math.max(0, Math.min(100, Math.round(value)));
   return <div className="space-y-1">
     <div className="flex items-center justify-between gap-3 text-xs">
@@ -48,22 +50,22 @@ export default function SettlementProgressCards({ internal, customer }: {
       <ProgressBar value={internal.percent} label="AC đã quyết toán và công nợ đã cân đối" />
       <dl className="grid grid-cols-2 gap-3 text-sm">
         <div><dt className="text-xs text-[var(--text-secondary)]">AC đã quyết toán</dt><dd className="font-semibold">{internal.settledSources}/{internal.totalSources} nguồn</dd></div>
-        <div><dt className="text-xs text-[var(--text-secondary)]">Công nợ nội bộ</dt><dd className="font-mono font-semibold tabular-nums">{displayMoney(internal.outstandingGross)}</dd></div>
-        <div><dt className="text-xs text-[var(--text-secondary)]">AC thực tế Gross</dt><dd className="font-mono tabular-nums">{displayMoney(internal.actualGross)}</dd></div>
-        <div><dt className="text-xs text-[var(--text-secondary)]">Tạm ứng Gross</dt><dd className="font-mono tabular-nums">{displayMoney(internal.advanceGross)}</dd></div>
+        <div><dt className="text-xs text-[var(--text-secondary)]">Công nợ nội bộ · Gồm VAT</dt><dd className="font-mono font-semibold tabular-nums">{internal.totalSources > 0 ? displayMoney(internal.outstandingGross) : "Chưa đủ dữ liệu"}</dd></div>
+        <div><dt className="text-xs text-[var(--text-secondary)]">AC quyết toán · Gồm VAT</dt><dd className="font-mono tabular-nums">{internal.totalSources > 0 ? displayMoney(internal.actualGross) : "Chưa đủ dữ liệu"}</dd></div>
+        <div><dt className="text-xs text-[var(--text-secondary)]">Tạm ứng · Gồm VAT</dt><dd className="font-mono tabular-nums">{internal.totalSources > 0 ? displayMoney(internal.advanceGross) : "Chưa đủ dữ liệu"}</dd></div>
       </dl>
     </Panel>
     <Panel className="space-y-4">
       <div className="flex items-start justify-between gap-3">
         <div className="flex items-center gap-2"><Building2 size={18} aria-hidden="true" /><h3 className="font-bold">Tiến độ Doanh thu Khách hàng</h3></div>
-        <Badge tone={customer.complete ? "success" : "warning"}>{customer.complete ? "Đã thu đủ" : "Còn phải thu"}</Badge>
+        <Badge tone={customer.complete ? "success" : "warning"}>{customer.complete ? "Đã thu đủ" : customer.outstandingGross === null ? "Chưa đủ dữ liệu" : "Còn phải thu"}</Badge>
       </div>
-      <ProgressBar value={customer.percent} label="Tỷ lệ AR đã thu trên giá trị thanh lý" />
+      <ProgressBar value={customer.percent} label={`Tỷ lệ đã thu · ${customer.sourceLabel ?? "Nguồn công nợ chưa xác định"}`} />
       <dl className="grid grid-cols-2 gap-3 text-sm">
         <div><dt className="text-xs text-[var(--text-secondary)]">Thanh lý đã ký</dt><dd className="font-semibold">{customer.liquidationSigned ? "Đã có bản ký" : "Chưa có bản ký"}</dd></div>
-        <div><dt className="text-xs text-[var(--text-secondary)]">AR còn phải thu</dt><dd className="font-mono font-semibold tabular-nums">{displayMoney(customer.outstandingGross)}</dd></div>
-        <div><dt className="text-xs text-[var(--text-secondary)]">Giá trị thanh lý Gross</dt><dd className="font-mono tabular-nums">{displayMoney(customer.liquidationGross)}</dd></div>
-        <div><dt className="text-xs text-[var(--text-secondary)]">Đã thu vào quỹ</dt><dd className="font-mono tabular-nums">{displayMoney(customer.collectedGross)}</dd></div>
+        <div><dt className="text-xs text-[var(--text-secondary)]">Khách còn nợ · Gồm VAT</dt><dd className="font-mono font-semibold tabular-nums">{customer.outstandingGross !== null ? displayMoney(customer.outstandingGross) : "Chưa đủ dữ liệu"}</dd></div>
+        <div><dt className="text-xs text-[var(--text-secondary)]">Mục tiêu thu · Gồm VAT</dt><dd className="font-mono tabular-nums">{customer.liquidationGross !== null ? displayMoney(customer.liquidationGross) : "Chưa đủ dữ liệu"}</dd></div>
+        <div><dt className="text-xs text-[var(--text-secondary)]">Đã thu · Gồm VAT</dt><dd className="font-mono tabular-nums">{displayMoney(customer.collectedGross)}</dd></div>
       </dl>
     </Panel>
   </section>;

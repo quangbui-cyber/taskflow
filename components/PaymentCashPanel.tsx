@@ -344,7 +344,7 @@ export default function PaymentCashPanel({
                       {
                         id: "VENDOR_PAYMENT",
                         label: "Đề nghị thanh toán (ĐNTT)",
-                        desc: "Chi trả hóa đơn nhà cung cấp / đối tác (VENDOR_DIRECT)"
+                        desc: "Chi trả hóa đơn nhà cung cấp / đối tác"
                       },
                       {
                         id: "REIMBURSEMENT",
@@ -409,7 +409,7 @@ export default function PaymentCashPanel({
                     <option value="">Chọn bản IC căn cứ</option>
                     {finance.data.revisions.map(r => (
                       <option key={r.id} value={r.id}>
-                        IC-R{r.number} {r.effective ? "(Baseline hiệu lực)" : "(Chưa hiệu lực)"}
+                        IC-R{r.number} {r.effective ? "(IC có hiệu lực)" : "(Chưa hiệu lực)"}
                       </option>
                     ))}
                   </Select>
@@ -463,7 +463,7 @@ export default function PaymentCashPanel({
                                   <div>
                                     <span className="font-semibold text-[var(--foreground)] block">{exp.description}</span>
                                     <span className="text-[11px] text-[var(--text-secondary)]">
-                                      Gross: {displayMoney(exp.cost.gross)} · {isApproved ? "Đã duyệt AC" : "Chưa duyệt AC"}
+                                      Gồm VAT: {displayMoney(exp.cost.gross)} · {isApproved ? "Đã duyệt AC" : "Chưa duyệt AC"}
                                     </span>
                                   </div>
                                 </div>
@@ -475,7 +475,7 @@ export default function PaymentCashPanel({
                           })}
                       </div>
                     ) : (
-                      <p className="text-xs text-[var(--text-secondary)]">Chưa có khoản chi VENDOR_DIRECT nào được báo cho đối tác này.</p>
+                      <p className="text-xs text-[var(--text-secondary)]">Chưa có khoản chi trực tiếp nào được ghi nhận cho đối tác này.</p>
                     )}
                     <input type="hidden" name="expenseIds" value={JSON.stringify(selectedExpenseIds)} />
                   </div>
@@ -560,7 +560,7 @@ export default function PaymentCashPanel({
       {activeSubTab === "cash" && (
         <div className="space-y-6">
           <Panel className="space-y-4">
-            <div><h3 className="font-bold text-base text-[var(--foreground)]">Đối soát theo hồ sơ và người nhận</h3><p className="text-xs text-[var(--text-secondary)]">Projection chuẩn hóa, legacy-safe và không chứa số tài khoản ngân hàng.</p></div>
+            <div><h3 className="font-bold text-base text-[var(--foreground)]">Đối soát theo hồ sơ và người nhận</h3><p className="text-xs text-[var(--text-secondary)]">Đối chiếu số đề nghị, tiền đã chi và số còn lại theo từng hồ sơ, người nhận.</p></div>
             <PaymentLedgerTable projectId={finance.project.id} rows={finance.paymentLedger ?? []} />
           </Panel>
           {/* A. HỒ SƠ ĐÃ DUYỆT ĐANG CHỜ GIẢI NGÂN */}

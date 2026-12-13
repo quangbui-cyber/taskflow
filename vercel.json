@@ -37,6 +37,10 @@
     {
       "path": "/api/cron/customer-mail",
       "schedule": "* * * * *"
+    },
+    {
+      "path": "/api/cron/ai-intake",
+      "schedule": "*/5 * * * *"
     }
   ]
 }

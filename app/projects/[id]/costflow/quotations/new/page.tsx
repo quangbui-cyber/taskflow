@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { requireUser } from "@/lib/auth";
 import { loadPairedFinance } from "@/lib/costflow/pairedLoader";
 import ModuleShell, { loadSidebarProjects } from "@/components/ModuleShell";
@@ -16,6 +16,9 @@ export default async function QuotationPage({ params, searchParams }: {
     searchParams,
     requireUser(),
   ]);
+  if (!draftId && (quotationId || start === "blank")) {
+    redirect(`/projects/${id}/costflow/paired${quotationId ? `?quotationId=${encodeURIComponent(quotationId)}` : ""}`);
+  }
   const choosingSource = !quotationId && !draftId && start !== "blank";
   const [loaded, sidebarProjects, catalogResult] = await Promise.all([
     loadPairedFinance(id, user, { quotationId, draftId, mode: "quote", headerOnly: choosingSource }),

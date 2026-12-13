@@ -1,7 +1,7 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 
-export type ProjectTabKey = "info" | "kanban" | "gantt" | "tasks" | "costflow" | "members" | "finance" | "files";
+export type ProjectTabKey = "info" | "kanban" | "gantt" | "tasks" | "costflow" | "members" | "finance" | "files" | "ai";
 
 /** Thanh tab dùng chung cho trang dự án và trang CostFlow của dự án. */
 export default function ProjectTabNav({
@@ -11,6 +11,7 @@ export default function ProjectTabNav({
   showFinance,
   memberCount,
   fileCount,
+  showAi = false,
   end,
 }: {
   projectId: string;
@@ -20,6 +21,8 @@ export default function ProjectTabNav({
   showFinance: boolean;
   memberCount?: number;
   fileCount?: number;
+  /** Chỉ hiện tab AI khi người dùng có quyền đọc AI của dự án. */
+  showAi?: boolean;
   end?: ReactNode;
 }) {
   const base = `/projects/${projectId}`;
@@ -35,6 +38,7 @@ export default function ProjectTabNav({
     { key: "members", href: `${base}?tab=members`, label: "Thành viên", count: memberCount },
     ...(showFinance ? [{ key: "finance" as const, href: `${base}?tab=finance`, label: "Tài chính" }] : []),
     { key: "files", href: `${base}?tab=files`, label: "Tài liệu", count: fileCount || undefined },
+    ...(showAi ? [{ key: "ai" as const, href: `${base}/ai`, label: "AI" }] : []),
   ];
 
   return (

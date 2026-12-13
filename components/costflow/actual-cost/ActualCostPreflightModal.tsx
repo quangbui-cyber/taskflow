@@ -5,9 +5,9 @@ import { actualCostAction, type ActualCostActionState } from "@/app/actions/cost
 import type { Finance } from "@/components/CostFlowPanel";
 import { Button } from "@/components/ui/Button";
 import { Textarea } from "@/components/ui/Field";
+import { Dialog } from "@/components/ui/Dialog";
 import { Alert, Badge } from "@/components/ui/Presentation";
-import { displayMoney } from "@/lib/costflow/money";
-import { AlertCircle, AlertTriangle, CheckCircle2, Send, X } from "lucide-react";
+import { AlertCircle, AlertTriangle, CheckCircle2, Send } from "lucide-react";
 
 type Props = {
   open: boolean;
@@ -43,26 +43,7 @@ export default function ActualCostPreflightModal({ open, onClose, finance }: Pro
   if (!open) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-xs p-4" role="dialog" aria-modal="true" aria-labelledby="preflight-title">
-      <div className="w-full max-w-xl rounded-2xl bg-[var(--surface)] shadow-2xl border border-[var(--border)] overflow-hidden">
-        {/* Header */}
-        <div className="flex items-center justify-between border-b border-[var(--border)] px-6 py-4 bg-[var(--surface-soft)]">
-          <div className="flex items-center gap-2">
-            <Send size={18} className="text-[var(--primary)]" />
-            <h2 id="preflight-title" className="text-base font-bold text-[var(--foreground)]">
-              Kiểm tra trước khi gửi Duyệt AC
-            </h2>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="rounded-lg p-1.5 text-[var(--text-secondary)] hover:bg-[var(--surface)] hover:text-[var(--foreground)]"
-            aria-label="Đóng"
-          >
-            <X size={18} />
-          </button>
-        </div>
-
+    <Dialog open={open} onClose={onClose} title="Kiểm tra trước khi gửi duyệt AC" lockScroll closeDisabled={pending}>
         {/* Content */}
         <form action={action} className="p-6 space-y-5 max-h-[80vh] overflow-y-auto">
           <input type="hidden" name="projectId" value={finance.project.id} />
@@ -96,15 +77,15 @@ export default function ActualCostPreflightModal({ open, onClose, finance }: Pro
           <div className="rounded-xl border border-[var(--border)] p-4 space-y-3">
             <div className="flex items-center justify-between">
               <span className="text-sm font-semibold flex items-center gap-2">
-                {missingEvidenceLines === 0 ? (
+                {totalLines > 0 && missingEvidenceLines === 0 ? (
                   <CheckCircle2 size={16} className="text-[var(--success)]" />
                 ) : (
                   <AlertTriangle size={16} className="text-[var(--warning)]" />
                 )}
                 Chứng từ cốt lõi (BBNT, Hóa đơn VAT, UNC)
               </span>
-              <Badge tone={missingEvidenceLines === 0 ? "success" : "warning"}>
-                {missingEvidenceLines === 0 ? "Đầy đủ" : `${missingEvidenceLines} dòng cần bổ sung`}
+              <Badge tone={totalLines > 0 && missingEvidenceLines === 0 ? "success" : "warning"}>
+                {totalLines > 0 && missingEvidenceLines === 0 ? "Đầy đủ" : totalLines === 0 ? "Chưa đủ dữ liệu" : `${missingEvidenceLines} dòng cần bổ sung`}
               </Badge>
             </div>
             {missingEvidenceLines > 0 && (
@@ -129,15 +110,15 @@ export default function ActualCostPreflightModal({ open, onClose, finance }: Pro
           <div className="rounded-xl border border-[var(--border)] p-4 space-y-3">
             <div className="flex items-center justify-between">
               <span className="text-sm font-semibold flex items-center gap-2">
-                {overBudgetLines === 0 ? (
+                {totalLines > 0 && comparisons.length > 0 && overBudgetLines === 0 ? (
                   <CheckCircle2 size={16} className="text-[var(--success)]" />
                 ) : (
                   <AlertTriangle size={16} className="text-[var(--warning)]" />
                 )}
-                Ngân sách theo Bản IC
+                Ngân sách theo Bản IC · Trước VAT
               </span>
-              <Badge tone={overBudgetLines === 0 ? "success" : "warning"}>
-                {overBudgetLines === 0 ? "Trong ngân sách" : `${overBudgetLines} nhóm vượt IC`}
+              <Badge tone={totalLines > 0 && comparisons.length > 0 && overBudgetLines === 0 ? "success" : "warning"}>
+                {totalLines > 0 && comparisons.length > 0 && overBudgetLines === 0 ? "Trong ngân sách" : totalLines === 0 || comparisons.length === 0 ? "Chưa đủ dữ liệu" : `${overBudgetLines} nhóm vượt IC`}
               </Badge>
             </div>
             {overBudgetLines > 0 && (
@@ -173,7 +154,7 @@ export default function ActualCostPreflightModal({ open, onClose, finance }: Pro
 
           {/* Footer Actions */}
           <div className="flex items-center justify-end gap-3 pt-4 border-t border-[var(--border)]">
-            <Button type="button" variant="secondary" size="sm" onClick={onClose}>
+            <Button type="button" variant="secondary" size="sm" disabled={pending} onClick={onClose}>
               Đóng & Kiểm tra lại
             </Button>
             <Button
@@ -187,7 +168,6 @@ export default function ActualCostPreflightModal({ open, onClose, finance }: Pro
             </Button>
           </div>
         </form>
-      </div>
-    </div>
+    </Dialog>
   );
 }

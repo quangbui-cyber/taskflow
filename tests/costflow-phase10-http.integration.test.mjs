@@ -7,7 +7,6 @@ import path from "node:path";
 import { PrismaClient } from "@prisma/client";
 
 const PINNED_DATABASE_URL = "postgresql://postgres@127.0.0.1:55439/costflow_test";
-const ORIGIN = "http://localhost:3017";
 const root = path.resolve(import.meta.dirname, "..");
 const families = [
   ["QUOTATION", "QUOTATION", "quotation"], ["CUSTOMER_ACCEPTANCE", "CUSTOMER_ACCEPTANCE", "customer-acceptance"],
@@ -19,7 +18,14 @@ const familyByPath = new Map(families.map(([family, , route]) => [route, family]
 function listen(server) {
   return new Promise((resolve, reject) => {
     server.once("error", reject);
-    server.listen(3017, "127.0.0.1", resolve);
+    server.listen(0, "127.0.0.1", () => {
+      const address = server.address();
+      if (!address || typeof address === "string") {
+        reject(new Error("HTTP integration fixture did not receive a TCP port."));
+        return;
+      }
+      resolve(`http://127.0.0.1:${address.port}`);
+    });
   });
 }
 
@@ -56,7 +62,7 @@ test("authenticated HTTP exports six exact XLSX/PDF artifacts and persists respo
 
     server = createServer(async (request, response) => {
       try {
-        const parsed = new URL(request.url ?? "/", ORIGIN);
+        const parsed = new URL(request.url ?? "/", "http://fixture.local");
         const match = parsed.pathname.match(/^\/api\/projects\/([^/]+)\/costflow\/export\/([^/]+)(\/pdf)?$/);
         const sessionId = request.headers.cookie?.match(/session=([^;]+)/)?.[1];
         const user = sessionId ? await client.user.findUnique({ where: { id: sessionId } }) : null;
@@ -82,22 +88,22 @@ test("authenticated HTTP exports six exact XLSX/PDF artifacts and persists respo
         response.end(JSON.stringify({ error: error instanceof Error ? error.message : "failed" }));
       }
     });
-    await listen(server);
+    const origin = await listen(server);
 
     const forbiddenSource = await client.settlementExportSourceProjection.findFirstOrThrow({ where: { projectId: project.id, family: "QUOTATION" } });
     const forbiddenQuery = new URLSearchParams({ sourceKind: forbiddenSource.sourceKind, sourceId: forbiddenSource.sourceId, sourceVersion: String(forbiddenSource.sourceVersion) });
-    const forbidden = await fetch(`${ORIGIN}/api/projects/${project.id}/costflow/export/quotation?${forbiddenQuery}`, { headers: { cookie: `session=${outsider.id}` } });
+    const forbidden = await fetch(`${origin}/api/projects/${project.id}/costflow/export/quotation?${forbiddenQuery}`, { headers: { cookie: `session=${outsider.id}` } });
     assert.equal(forbidden.status, 403);
 
     for (const [family, , route] of families) {
       const source = await client.settlementExportSourceProjection.findFirstOrThrow({ where: { projectId: project.id, family } });
       const query = new URLSearchParams({ sourceKind: source.sourceKind, sourceId: source.sourceId, sourceVersion: String(source.sourceVersion) });
-      const xlsx = await fetch(`${ORIGIN}/api/projects/${project.id}/costflow/export/${route}?${query}`, { headers: { cookie: `session=${actor.id}` } });
+      const xlsx = await fetch(`${origin}/api/projects/${project.id}/costflow/export/${route}?${query}`, { headers: { cookie: `session=${actor.id}` } });
       assert.equal(xlsx.status, 200, `${family} XLSX`);
       assert.match(xlsx.headers.get("content-type") ?? "", /spreadsheetml/);
       assert.ok((await xlsx.arrayBuffer()).byteLength > 1000);
 
-      const result = await fetch(`${ORIGIN}/api/projects/${project.id}/costflow/export/${route}/pdf?${query}`, { headers: { cookie: `session=${actor.id}` } });
+      const result = await fetch(`${origin}/api/projects/${project.id}/costflow/export/${route}/pdf?${query}`, { headers: { cookie: `session=${actor.id}` } });
       assert.equal(result.status, 200, `${family} PDF`);
       assert.equal(result.headers.get("content-type"), "application/pdf");
       assert.match(result.headers.get("content-disposition") ?? "", /attachment/i);
@@ -109,7 +115,7 @@ test("authenticated HTTP exports six exact XLSX/PDF artifacts and persists respo
       assert.equal(audit.artifactStatus, "FINALIZED");
       assert.deepEqual(Buffer.from(audit.artifactBytes), bytes);
       assert.equal(audit.fileSha256, createHash("sha256").update(bytes).digest("hex"));
-      const replay = await fetch(`${ORIGIN}/api/projects/${project.id}/costflow/export/${route}/pdf?${query}`, { headers: { cookie: `session=${actor.id}` } });
+      const replay = await fetch(`${origin}/api/projects/${project.id}/costflow/export/${route}/pdf?${query}`, { headers: { cookie: `session=${actor.id}` } });
       assert.deepEqual(Buffer.from(await replay.arrayBuffer()), bytes);
     }
   } finally {

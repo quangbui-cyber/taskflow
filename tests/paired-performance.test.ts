@@ -3,12 +3,37 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import test from "node:test";
 import { blankPairedRow } from "../lib/costflow/pairedDraft";
-import { selectPairedWorkspace } from "../lib/costflow/pairedReadModel";
+import { selectPairedWorkspace, selectWorksheetRevision } from "../lib/costflow/pairedReadModel";
 import { emptyFinance, type FinanceData } from "../lib/costflow/types";
 
 function source(file: string) {
   return readFileSync(path.join(process.cwd(), file), "utf8");
 }
+
+test("discarded non-effective IC does not lock another member's new worksheet; explicit history and effective budgets remain", () => {
+  const data = emptyFinance();
+  const old = { id: "old", number: 1, requestId: "old-request", effective: false, quotationId: "quote", lines: [], poIds: [], createdBy: "creator" };
+  data.revisions = [old];
+  data.workingRevisionId = old.id;
+  const requests = [{ id: old.requestId, state: "WITHDRAWN" }];
+  assert.equal(selectWorksheetRevision(data, requests, { mode: "paired" }), undefined);
+  assert.equal(selectWorksheetRevision(data, requests, { mode: "ic", quotationId: "quote" }), undefined);
+  assert.equal(selectWorksheetRevision(data, requests, { mode: "paired", draftRevisionId: old.id }), undefined);
+  assert.equal(selectWorksheetRevision(data, requests, { mode: "paired", revisionId: old.id })?.id, old.id);
+  old.effective = true;
+  assert.equal(selectWorksheetRevision(data, requests, { mode: "ic", quotationId: "quote" })?.id, old.id);
+  old.effective = false;
+  requests[0].state = "SUBMITTED";
+  assert.equal(selectWorksheetRevision(data, requests, { mode: "paired" })?.id, old.id);
+  requests[0].state = "DRAFT";
+  assert.equal(selectWorksheetRevision(data, requests, { mode: "paired" })?.id, old.id);
+  requests[0].state = "WITHDRAWN";
+  data.revisions.push({ ...old, id: "new", requestId: "new-request", number: 2, createdBy: "member" });
+  data.workingRevisionId = "new";
+  requests.push({ id: "new-request", state: "DRAFT" });
+  assert.equal(selectWorksheetRevision(data, requests, { mode: "ic", quotationId: "quote" })?.id, "new");
+  assert.equal(data.revisions[0].id, "old");
+});
 
 test("paired route uses its focused loader without a JSON serialization round-trip", () => {
   const page = source("app/projects/[id]/costflow/paired/page.tsx");

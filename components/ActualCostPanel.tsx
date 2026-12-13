@@ -1,5 +1,7 @@
 "use client";
 
+import Link from "next/link";
+import { Collapsible } from "@/components/ui/Collapsible";
 import { useActionState, useMemo, useState } from "react";
 import { actualCostAction, type ActualCostActionState } from "@/app/actions/costflow";
 import {
@@ -11,6 +13,7 @@ import {
 import type { Finance } from "@/components/CostFlowPanel";
 import { Button } from "@/components/ui/Button";
 import { Alert, Badge } from "@/components/ui/Presentation";
+import { displayFinancialMetric } from "@/lib/costflow/financialSummary";
 import { displayMoney } from "@/lib/costflow/money";
 import type { ActualCostReadLine } from "@/lib/costflow/actualCostReadModel";
 import ActualCostSheetView from "@/components/costflow/actual-cost/ActualCostSheetView";
@@ -83,6 +86,16 @@ export default function ActualCostPanel({ finance, user, onSelectTab }: Props) {
 
   return (
     <div className="space-y-6">
+      {actualCosts?.ddConfigured === false && (
+        <Alert tone="warning" title="Chưa phân công người duyệt Bảng AC (DD)">
+          Vẫn nhập và kiểm tra được các khoản chi, nhưng chưa gửi duyệt Bảng AC được cho tới khi Admin chọn người duyệt.
+          {user.role === "ADMIN" && (
+            <span className="mt-2 block">
+              <Link className="tf-link" href="/workflow?tab=templates">Cấu hình người duyệt AC tại Workflow · Mẫu & phân công</Link>
+            </span>
+          )}
+        </Alert>
+      )}
       {/* 1. TOP HEADER & WORKSPACE HERO */}
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
@@ -168,18 +181,18 @@ export default function ActualCostPanel({ finance, user, onSelectTab }: Props) {
       {/* KPI SUMMARY STRIP */}
       <div className="tf-summary-strip">
         <div className="tf-summary-item">
-          <span className="tf-summary-label">Thực chi chưa VAT</span>
-          <span className="tf-summary-value">{displayMoney(actualCosts?.summary.actual.net ?? "0")}</span>
+          <span className="tf-summary-label">AC phát sinh · Trước VAT</span>
+          <span className="tf-summary-value">{displayFinancialMetric(finance.financialSummary?.ac)}</span>
           <span className="tf-summary-hint">{stats.count} khoản chi thực tế</span>
         </div>
         <div className="tf-summary-item">
-          <span className="tf-summary-label">Chênh lệch thực chi so với IC</span>
-          <span className="tf-summary-value">{displayMoney(actualCosts?.summary.variance.net ?? "0")}</span>
+          <span className="tf-summary-label">Chênh lệch AC so với IC · Trước VAT</span>
+          <span className="tf-summary-value">{finance.financialSummary?.ac.value != null && finance.financialSummary.ic.value != null ? displayMoney(actualCosts?.summary.variance.net ?? "0") : "Chưa đủ dữ liệu"}</span>
           <span className="tf-summary-hint">So theo tiền chưa VAT · {effective ? `Bản IC ${effective.number}` : "Chưa có Bản IC"}</span>
         </div>
         <div className="tf-summary-item">
           <span className="tf-summary-label">Tổng thực chi gồm VAT</span>
-          <span className="tf-summary-value">{displayMoney(actualCosts?.summary.actual.gross ?? "0")}</span>
+          <span className="tf-summary-value">{!stats.count ? "Chưa ghi nhận AC" : finance.financialSummary?.invalidActualCostCount ? "Chưa đủ dữ liệu" : displayMoney(actualCosts?.summary.actual.gross ?? "0")}</span>
           <span className="tf-summary-hint">VAT: {displayMoney(actualCosts?.summary.actual.vat ?? "0")}</span>
         </div>
         <div className="tf-summary-item">
@@ -237,6 +250,7 @@ export default function ActualCostPanel({ finance, user, onSelectTab }: Props) {
       )}
 
       {/* REGULATORY & GOVERNANCE POLICY BOX */}
+      <Collapsible title="Nguyên tắc vận hành Bảng AC" summary="Cùng nhập → Account kiểm tra → DD duyệt toàn bảng; tiền thực tế theo dõi riêng.">
       <div className="tf-ac-policy">
         <div className="tf-ac-policy-heading">
           <div className="tf-ac-policy-icon" aria-hidden="true">
@@ -270,12 +284,13 @@ export default function ActualCostPanel({ finance, user, onSelectTab }: Props) {
           <div>
             <dt>Tổng tiền VND không cộng dồn số lượng</dt>
             <dd>
-              Dòng tổng cộng chân bảng chỉ cộng Tổng NET, VAT, GROSS (VND). Tuyệt đối không cộng dồn số lượng của các đơn vị tính khác nhau.
+              Dòng tổng cộng chân bảng chỉ cộng tổng trước VAT, VAT và gồm VAT (VND). Tuyệt đối không cộng dồn số lượng của các đơn vị tính khác nhau.
             </dd>
           </div>
         </div>
       </div>
 
+      </Collapsible>
       {/* DETAIL DRAWER */}
       <ActualCostDetailDrawer
         open={drawerOpen}

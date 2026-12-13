@@ -126,7 +126,7 @@ export function projectPaymentLedger(input: Input): PaymentLedgerRow[] {
         needsReview: true,
         approvalState: legacy?.state ?? "UNKNOWN",
         beneficiaryVerification: "UNKNOWN",
-        approvedAmount: amount === "0" && !projected.totalAmount ? null : amount,
+        approvedAmount: legacy?.state !== "APPROVED" || (amount === "0" && !projected.totalAmount) ? null : amount,
         grossStandardOut: null,
         grossAdditionalOut: null,
         grossRefundedIn: null,
@@ -141,7 +141,7 @@ export function projectPaymentLedger(input: Input): PaymentLedgerRow[] {
       }));
     }
 
-    return normalized.recipients.map(recipient => {
+    return normalized.recipients.map((recipient): PaymentLedgerRow => {
       const lineIds = new Set(normalized.lines.filter(line => line.recipientKey === recipient.recipientKey).map(line => line.id));
       const relevantCash = input.cash.filter(cash => cash.projectId === normalized.projectId && cash.requestId === normalized.requestId && cash.recipientKey === recipient.recipientKey);
       const allocations = relevantCash.flatMap(cash => cash.normalizedAllocations
@@ -165,13 +165,13 @@ export function projectPaymentLedger(input: Input): PaymentLedgerRow[] {
         needsReview: false,
         approvalState: normalized.approvalState,
         beneficiaryVerification: recipient.beneficiaryVerification,
-        approvedAmount: recipient.totalAmount,
+        approvedAmount: normalized.approvalState === "APPROVED" ? recipient.totalAmount : null,
         grossStandardOut: standardOut.toString(),
         grossAdditionalOut: additionalOut.toString(),
         grossRefundedIn: refundedIn.toString(),
         netCash: (standardOut + additionalOut - refundedIn).toString(),
-        remainingStandardOut: progress.remainingAmount,
-        cashProgress: progress.cashProgress,
+        remainingStandardOut: normalized.approvalState === "APPROVED" ? progress.remainingAmount : null,
+        cashProgress: normalized.approvalState === "APPROVED" ? progress.cashProgress : "UNKNOWN",
         approvedAcSourceStatus: "UNAVAILABLE" as const,
         additionalOutBalance: null,
         refundInBalance: null,

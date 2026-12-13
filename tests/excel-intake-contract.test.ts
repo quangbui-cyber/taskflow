@@ -145,12 +145,15 @@ test("server resolution requires exactly one choice per conflict and overlays th
   assert.equal(resolveExcelIntakeDecimalConflicts(normalized, { [conflict.conflictId]: "CANONICAL" }).rows[1].sell.quantity, "2.0000000000001");
 });
 
-test("both dialogs expose per-cell visible/canonical choices and send decimal resolutions", async () => {
-  for (const file of ["ExcelIntakeDialog.tsx", "ExcelRoundTripDialog.tsx"]) {
-    const source = await readFile(path.join(process.cwd(), "components", file), "utf8");
-    assert.match(source, /decimalResolutions/);
-    assert.match(source, /Dùng giá trị hiển thị/);
-    assert.match(source, /Giữ giá trị chính xác/);
-    assert.match(source, /conflict\.source\.cell/);
-  }
+test("legacy round-trip keeps decimal resolution while redesigned intake retires per-cell mapping", async () => {
+  const intake = await readFile(path.join(process.cwd(), "components/ExcelIntakeDialog.tsx"), "utf8");
+  assert.doesNotMatch(intake, /decimalResolutions|Dùng giá trị hiển thị|Giữ giá trị chính xác|conflict\.source\.cell/);
+  assert.match(intake, /Dán dữ liệu/);
+  assert.match(intake, /Tải file Excel/);
+
+  const roundTrip = await readFile(path.join(process.cwd(), "components/ExcelRoundTripDialog.tsx"), "utf8");
+  assert.match(roundTrip, /decimalResolutions/);
+  assert.match(roundTrip, /Dùng giá trị hiển thị/);
+  assert.match(roundTrip, /Giữ giá trị chính xác/);
+  assert.match(roundTrip, /conflict\.source\.cell/);
 });
