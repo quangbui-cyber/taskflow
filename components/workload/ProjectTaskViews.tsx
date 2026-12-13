@@ -5,6 +5,7 @@ import Board from "@/components/Board";
 import TaskWorkspaceModal from "@/components/TaskWorkspaceModal";
 import ProjectTimeline from "@/components/workload/ProjectTimeline";
 import TaskPlanPanel from "@/components/workload/TaskPlanPanel";
+import TaskStepsPanel from "@/components/workload/TaskStepsPanel";
 import type { MemberDTO, TaskDTO } from "@/lib/types";
 import type { ISODate, ProjectTimelineDTO, TaskPlanDTO, TimelineConflictDTO } from "@/lib/workload/stageAContract";
 
@@ -72,6 +73,15 @@ export default function ProjectTaskViews({
     );
   };
 
+  const stepsSectionFor = (task: TaskDTO, openTask: (taskId: string) => void) => (
+    <TaskStepsPanel key={task.id} projectId={projectId} task={task} tasks={tasks} members={members} calendar={timeline.calendar} onOpenTask={openTask} />
+  );
+
+  const openInGantt = (taskId: string | null) => {
+    setGanttTaskId(taskId);
+    replaceParams({ task: taskId });
+  };
+
   const ganttTask = ganttTaskId ? tasks.find((task) => task.id === ganttTaskId) ?? null : null;
 
   return (
@@ -85,6 +95,7 @@ export default function ProjectTaskViews({
           initialTaskId={initialTaskId}
           plans={plans}
           planSectionFor={planSectionFor}
+          stepsSectionFor={stepsSectionFor}
           onOpenTaskChange={(taskId) => replaceParams({ task: taskId })}
         />
       ) : (
@@ -97,23 +108,19 @@ export default function ProjectTaskViews({
           plans={plans}
           conflicts={conflicts}
           onPlansChange={onPlanSaved}
-          onOpenTask={(taskId) => {
-            setGanttTaskId(taskId);
-            replaceParams({ task: taskId });
-          }}
+          onOpenTask={openInGantt}
         />
       )}
 
       {view === "gantt" && ganttTask && (
         <TaskWorkspaceModal
+          key={ganttTask.id}
           task={ganttTask}
           members={members}
           currentUserId={currentUserId}
-          onClose={() => {
-            setGanttTaskId(null);
-            replaceParams({ task: null });
-          }}
+          onClose={() => openInGantt(null)}
           planSection={planSectionFor(ganttTask)}
+          stepsSection={stepsSectionFor(ganttTask, openInGantt)}
         />
       )}
     </div>

@@ -5,12 +5,15 @@ import { workloadEnabled } from "@/lib/features";
 import { stageAApi } from "@/lib/workload/stageAData";
 import type {
   ActionResult,
+  ApplyTaskTemplateInput,
   ApplyTemplateInput,
+  ChecklistItemInput,
   CalendarInput,
   DependencyInput,
   GroupInput,
   MilestoneInput,
   PlanPatch,
+  SaveTaskTemplateInput,
   SaveTemplateInput,
 } from "@/lib/workload/stageAContract";
 
@@ -86,4 +89,45 @@ export async function saveTemplateAction(input: SaveTemplateInput) {
 
 export async function deleteTemplateAction(id: string, expectedVersion: number) {
   return run(null, () => stageAApi().deleteTemplate({ id, expectedVersion }));
+}
+
+// ---------- W-63: template việc, checklist, việc con ----------
+
+export async function listTaskTemplatesAction() {
+  if (!workloadEnabled()) return disabled;
+  return stageAApi().listTaskTemplates();
+}
+
+export async function getTaskTemplateAction(id: string) {
+  if (!workloadEnabled()) return disabled;
+  return stageAApi().getTaskTemplate({ id });
+}
+
+export async function saveTaskTemplateAction(input: SaveTaskTemplateInput) {
+  return run(null, () => stageAApi().saveTaskTemplate(input));
+}
+
+export async function deleteTaskTemplateAction(id: string, expectedVersion: number) {
+  return run(null, () => stageAApi().deleteTaskTemplate({ id, expectedVersion }));
+}
+
+export async function getTaskStepsAction(taskId: string) {
+  if (!workloadEnabled()) return disabled;
+  return stageAApi().getTaskSteps({ taskId });
+}
+
+export async function applyTaskTemplateAction(projectId: string, input: ApplyTaskTemplateInput) {
+  return run(`/projects/${projectId}`, () => stageAApi().applyTaskTemplate(input));
+}
+
+export async function saveChecklistItemAction(projectId: string, input: ChecklistItemInput) {
+  return run(`/projects/${projectId}`, () => stageAApi().saveChecklistItem(input));
+}
+
+export async function deleteChecklistItemAction(projectId: string, id: string, expectedVersion: number) {
+  return run(`/projects/${projectId}`, () => stageAApi().deleteChecklistItem({ id, expectedVersion }));
+}
+
+export async function addSubtaskAction(projectId: string, parentTaskId: string, title: string) {
+  return run(`/projects/${projectId}`, () => stageAApi().addSubtask({ parentTaskId, title }));
 }

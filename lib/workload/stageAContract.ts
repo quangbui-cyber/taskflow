@@ -116,6 +116,8 @@ export type ProjectTimelineDTO = {
   openTaskCounts: OpenTaskCountDTO[];
   /** Task đang mở nhưng chưa có lịch, theo người; không dồn vào ngày nào. */
   unplannedOpenByUser: { userId: string; count: number }[];
+  /** W-63: chỉ task có checklist, việc con hoặc là việc con. Gantt xếp việc con ngay dưới việc cha. */
+  taskSteps: TaskStepSummaryDTO[];
   canEditStructure: boolean;
   canEditCalendar: boolean;
 };
@@ -284,7 +286,8 @@ export type EventTemplateKind = "CONFERENCE" | "LAUNCH" | "ROADSHOW" | "GALA" | 
  * Riêng offset 0 giữ đúng ngày sự kiện.
  */
 export type TemplateGroupDTO = { key: string; name: string; parentKey: string | null };
-export type TemplateTaskDTO = { key: string; title: string; groupKey: string | null; startOffset: number; endOffset: number };
+/** W-63: `taskTemplateId` gắn template việc, áp template sự kiện thì việc tự kèm các bước. */
+export type TemplateTaskDTO = { key: string; title: string; groupKey: string | null; startOffset: number; endOffset: number; taskTemplateId?: string | null };
 export type TemplateMilestoneDTO = { key: string; title: string; offset: number; isFixed: boolean; isEventDay: boolean };
 export type TemplateDependencyDTO = { predecessorKey: string; successorKey: string; type: DependencyType; lagWorkingDays: number };
 
@@ -323,6 +326,8 @@ export type TemplateDraftDTO = {
     shifted: boolean;
     /** Kết thúc trước asOf. UI mặc định bỏ chọn. */
     inPast: boolean;
+    /** W-63: template việc gắn kèm, null khi không có hoặc người xem không thấy template đó. */
+    taskTemplate: { id: string; name: string; stepCount: number } | null;
   })[];
   milestones: (TemplateMilestoneDTO & { onDate: ISODate })[];
   dependencyCount: number;
@@ -347,6 +352,115 @@ export type SaveTemplateInput = {
   name: string;
   kind: EventTemplateKind;
   shared: boolean;
+};
+
+// ---------- W-63: template việc (các bước của một việc) ----------
+
+/**
+ * CHECKLIST: ô tick trong việc, cùng PIC với việc, không thành dòng Gantt, không sinh tải.
+ * SUBTASK: Task thật có PIC, lịch, trạng thái riêng, hiện dưới việc cha, tính tải. Chỉ một cấp.
+ */
+export type TaskStepKind = "CHECKLIST" | "SUBTASK";
+
+/**
+ * `dueOffset` là số ngày lịch so với ngày neo của việc cha (kết thúc kế hoạch, không có thì hạn cam kết).
+ * 0 = H, -5 = H-5. null = bước không có hạn. Ngày rơi vào ngày nghỉ thì lùi về ngày làm việc trước đó.
+ */
+export type TaskTemplateStepDTO = {
+  key: string;
+  title: string;
+  kind: TaskStepKind;
+  dueOffset: number | null;
+  /** Vai trò phụ trách dạng nhãn chữ (Kế toán, Pháp chế...). Gợi ý người theo vai trò chờ dữ liệu vai trò W-39. */
+  roleLabel: string | null;
+};
+
+/** Quyền như W-55: ai cũng tạo, mặc định riêng tư, người tạo hoặc Admin sửa/xoá. */
+export type TaskTemplateSummaryDTO = {
+  id: string;
+  name: string;
+  ownerName: string;
+  isMine: boolean;
+  shared: boolean;
+  canEdit: boolean;
+  checklistCount: number;
+  subtaskCount: number;
+  version: number;
+};
+
+export type TaskTemplateDTO = TaskTemplateSummaryDTO & { steps: TaskTemplateStepDTO[] };
+
+export type ChecklistItemDTO = {
+  id: string;
+  taskId: string;
+  title: string;
+  done: boolean;
+  dueOn: ISODate | null;
+  /** Người lo bước này. null = theo PIC của việc. Không sinh tải. */
+  assigneeId: string | null;
+  sortOrder: number;
+  version: number;
+};
+
+export type SubtaskDTO = {
+  taskId: string;
+  title: string;
+  status: string;
+  assigneeId: string | null;
+  plannedEndOn: ISODate | null;
+};
+
+/** Các bước của một việc. Việc con chỉ một cấp: việc đang là việc con thì không thêm việc con được. */
+export type TaskStepsDTO = {
+  taskId: string;
+  parentTaskId: string | null;
+  checklist: ChecklistItemDTO[];
+  subtasks: SubtaskDTO[];
+  /** Ngày neo tính hạn bước: kết thúc kế hoạch, không có thì hạn cam kết. */
+  anchorDate: ISODate | null;
+  canEdit: boolean;
+};
+
+export type TaskStepSummaryDTO = {
+  taskId: string;
+  parentTaskId: string | null;
+  checklistDone: number;
+  checklistTotal: number;
+  subtaskDone: number;
+  subtaskTotal: number;
+};
+
+export type ApplyTaskTemplateInput = {
+  taskId: string;
+  templateId: string;
+  templateVersion: number;
+  /** Bước được chọn; thêm nối tiếp sau các bước đã có, không xoá bước cũ. */
+  stepKeys: string[];
+  /** PIC chọn lúc áp theo stepKey. Thiếu hoặc null: checklist theo PIC việc, việc con lấy PIC việc cha. */
+  assignees: Record<string, string | null>;
+};
+
+export type SaveTaskTemplateInput = {
+  id?: string;
+  expectedVersion?: number;
+  name: string;
+  shared: boolean;
+  steps: Omit<TaskTemplateStepDTO, "key">[];
+};
+
+export type ChecklistItemInput = {
+  id?: string;
+  expectedVersion?: number;
+  taskId: string;
+  title: string;
+  done: boolean;
+  dueOn: ISODate | null;
+  assigneeId: string | null;
+};
+
+export const TASK_STEP_KIND_LABELS: Record<TaskStepKind, string> = {
+  CHECKLIST: "Checklist",
+  SUBTASK: "Việc con",
 };
 
 export const EVENT_TEMPLATE_KIND_LABELS: Record<EventTemplateKind, string> = {
@@ -379,6 +493,17 @@ export interface WorkloadStageAApi {
   /** Không có id: chụp nhóm, task có lịch, mốc, phụ thuộc của dự án, offset tính từ ngày sự kiện hiện tại. */
   saveTemplate(input: SaveTemplateInput): Promise<ActionResult<TimelineTemplateSummaryDTO>>;
   deleteTemplate(input: { id: string; expectedVersion: number }): Promise<ActionResult<null>>;
+  /** W-63: template việc người xem thấy được. */
+  listTaskTemplates(): Promise<ActionResult<TaskTemplateSummaryDTO[]>>;
+  getTaskTemplate(input: { id: string }): Promise<ActionResult<TaskTemplateDTO>>;
+  saveTaskTemplate(input: SaveTaskTemplateInput): Promise<ActionResult<TaskTemplateSummaryDTO>>;
+  deleteTaskTemplate(input: { id: string; expectedVersion: number }): Promise<ActionResult<null>>;
+  getTaskSteps(input: { taskId: string }): Promise<ActionResult<TaskStepsDTO>>;
+  /** Tạo checklist và việc con (Task thật, cùng dự án, nhóm của việc cha, PIC theo việc cha) trong một transaction. */
+  applyTaskTemplate(input: ApplyTaskTemplateInput): Promise<ActionResult<TaskStepsDTO>>;
+  saveChecklistItem(input: ChecklistItemInput): Promise<ActionResult<ChecklistItemDTO>>;
+  deleteChecklistItem(input: { id: string; expectedVersion: number }): Promise<ActionResult<null>>;
+  addSubtask(input: { parentTaskId: string; title: string }): Promise<ActionResult<SubtaskDTO>>;
 }
 
 export const DEPENDENCY_LABELS: Record<DependencyType, { short: string; label: string }> = {

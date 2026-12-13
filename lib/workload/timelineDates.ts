@@ -123,3 +123,9 @@ export function offsetLabel(offset: number): string {
   if (offset === 0) return "D-day";
   return offset < 0 ? `T${offset}` : `D+${offset}`;
 }
+
+/** W-63: nhãn hạn bước so với ngày neo của việc cha: H-5, H, H+3. */
+export function stepOffsetLabel(offset: number): string {
+  if (offset === 0) return "H";
+  return offset < 0 ? `H${offset}` : `H+${offset}`;
+}

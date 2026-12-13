@@ -290,6 +290,11 @@ function ApplyPanel({
                   <label key={task.key} className="flex items-center gap-2.5 rounded-[8px] px-1 py-1.5 text-sm hover:bg-zinc-50">
                     <input type="checkbox" checked={selected.has(task.key)} onChange={(event) => toggle([task.key], event.target.checked)} />
                     <span className={`min-w-0 flex-1 truncate ${task.inPast ? "text-zinc-400" : "text-zinc-800"}`}>{task.title}</span>
+                    {task.taskTemplate && (
+                      <span className="tf-badge shrink-0 bg-brand-50 text-brand-700" title={`Template việc: ${task.taskTemplate.name}`}>
+                        {task.taskTemplate.stepCount} bước
+                      </span>
+                    )}
                     {task.inPast && <span className="shrink-0 text-xs text-zinc-400">đã qua</span>}
                     <span className="w-12 shrink-0 text-right text-xs tabular-nums text-zinc-400">{offsetLabel(task.startOffset)}</span>
                     <span

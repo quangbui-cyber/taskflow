@@ -5,6 +5,7 @@ import { CLOSED_TASK_STATUSES } from "@/lib/types";
 import type {
   ActionResult,
   CalendarInput,
+  ChecklistItemDTO,
   CompanyScheduleDTO,
   DependencyDTO,
   DependencyInput,
@@ -20,6 +21,10 @@ import type {
   PortfolioProgramDTO,
   ProjectTimelineDTO,
   TaskPlanDTO,
+  TaskStepSummaryDTO,
+  TaskStepsDTO,
+  TaskTemplateStepDTO,
+  TaskTemplateSummaryDTO,
   TemplateDraftDTO,
   TemplateTaskDTO,
   TimelineGroupDTO,
@@ -237,6 +242,7 @@ async function buildTimeline(projectId: string, from: ISODate, to: ISODate): Pro
       conflicts: evaluateTimeline({ ...projectStore, milestoneConstraints: projectStore.constraints, plans, tasks }),
       openTaskCounts: counts.counts,
       unplannedOpenByUser: counts.unplanned,
+      taskSteps: stepSummaries(tasks),
       canEditStructure: access.canEditStructure,
       canEditCalendar: access.canEditCalendar,
     },
@@ -453,7 +459,7 @@ function seedTemplates(): StoredTemplate[] {
     tasks: [
       { key: "quote", title: "Gửi báo giá", groupKey: "doc", startOffset: -45, endOffset: -43 },
       { key: "quote-fb", title: "Khách phản hồi báo giá", groupKey: "doc", startOffset: -42, endOffset: -41 },
-      { key: "contract", title: "Ký hợp đồng", groupKey: "doc", startOffset: -40, endOffset: -38 },
+      { key: "contract", title: "Ký hợp đồng", groupKey: "doc", startOffset: -40, endOffset: -38, taskTemplateId: "tt_mock_contract" },
       { key: "venue", title: "Chốt địa điểm", groupKey: "logistics", startOffset: -40, endOffset: -35 },
       { key: "script", title: "Kịch bản tổng", groupKey: "program", startOffset: -37, endOffset: -30 },
       { key: "script-ok", title: "Khách duyệt kịch bản", groupKey: "program", startOffset: -29, endOffset: -27 },
@@ -461,8 +467,8 @@ function seedTemplates(): StoredTemplate[] {
       { key: "kv", title: "Key visual", groupKey: "design", startOffset: -37, endOffset: -30 },
       { key: "kv-ok", title: "Khách duyệt KV", groupKey: "design", startOffset: -29, endOffset: -28 },
       { key: "artwork", title: "Triển khai thiết kế ấn phẩm", groupKey: "design", startOffset: -27, endOffset: -18 },
-      { key: "print", title: "Sản xuất và in ấn", groupKey: "design", startOffset: -17, endOffset: -8 },
-      { key: "av", title: "Thuê âm thanh ánh sáng", groupKey: "logistics", startOffset: -21, endOffset: -14 },
+      { key: "print", title: "Sản xuất và in ấn", groupKey: "design", startOffset: -17, endOffset: -8, taskTemplateId: "tt_mock_print" },
+      { key: "av", title: "Thuê âm thanh ánh sáng", groupKey: "logistics", startOffset: -21, endOffset: -14, taskTemplateId: "tt_mock_vendor" },
       { key: "rundown", title: "Rundown chi tiết", groupKey: "run", startOffset: -14, endOffset: -7 },
       { key: "rehearsal", title: "Tổng duyệt", groupKey: "run", startOffset: -1, endOffset: -1 },
       { key: "operate", title: "Vận hành sự kiện", groupKey: "run", startOffset: 0, endOffset: 0 },
@@ -544,12 +550,14 @@ function visibleTemplate(id: string, user: { id: string }) {
   return template && (template.shared || template.ownerId === user.id) ? template : null;
 }
 
-function draftFrom(template: StoredTemplate, eventDate: ISODate, projectStore: ProjectStore, asOf: ISODate): TemplateDraftDTO {
+function draftFrom(template: StoredTemplate, eventDate: ISODate, projectStore: ProjectStore, asOf: ISODate, user: { id: string }): TemplateDraftDTO {
   const tasks = template.tasks.map((task) => {
+    const linked = task.taskTemplateId ? visibleTaskTemplate(task.taskTemplateId, user) : null;
+    const taskTemplate = linked ? { id: linked.id, name: linked.name, stepCount: linked.steps.length } : null;
     const start = templateDate(eventDate, task.startOffset, projectStore.calendar);
     const end = templateDate(eventDate, task.endOffset, projectStore.calendar);
     const plannedEndOn = end.date < start.date ? start.date : end.date;
-    return { ...task, plannedStartOn: start.date, plannedEndOn, shifted: start.shifted || end.shifted, inPast: plannedEndOn < asOf };
+    return { ...task, plannedStartOn: start.date, plannedEndOn, shifted: start.shifted || end.shifted, inPast: plannedEndOn < asOf, taskTemplate };
   });
   const existing = new Set(projectStore.groups.map((group) => group.name.trim().toLowerCase()));
   return {
@@ -579,7 +587,7 @@ const templateApi: Pick<WorkloadStageAApi, "listTemplates" | "previewTemplate" |
     const template = visibleTemplate(templateId, ctx.access.user);
     if (!template) return { ok: false, code: "NOT_FOUND", message: "Không tìm thấy template" };
     if (!isISODate(eventDate)) return { ok: false, code: "INVALID", message: "Cần ngày sự kiện" };
-    return { ok: true, data: draftFrom(template, eventDate, ctx.projectStore, todayVN()) };
+    return { ok: true, data: draftFrom(template, eventDate, ctx.projectStore, todayVN(), ctx.access.user) };
   },
 
   async applyTemplate(input) {
@@ -592,7 +600,7 @@ const templateApi: Pick<WorkloadStageAApi, "listTemplates" | "previewTemplate" |
     const chosen = new Set(input.taskKeys);
     if (!chosen.size) return { ok: false, code: "INVALID", message: "Chọn ít nhất một việc" };
     const { projectStore, access } = ctx;
-    const draft = draftFrom(template, input.eventDate, projectStore, todayVN());
+    const draft = draftFrom(template, input.eventDate, projectStore, todayVN(), access.user);
 
     await freezeSeededPlans(input.projectId, projectStore.groups);
     // Giai đoạn: dùng lại nhóm trùng tên, còn lại tạo mới theo thứ tự template.
@@ -644,6 +652,15 @@ const templateApi: Pick<WorkloadStageAApi, "listTemplates" | "previewTemplate" |
       store.plans.set(id, { plannedStartOn: task.plannedStartOn, plannedEndOn: task.plannedEndOn, groupId: task.groupKey ? groupIdByKey.get(task.groupKey) ?? null : null, planningVersion: 1 });
     });
 
+    // W-63: việc có template việc gắn kèm thì tự kèm checklist và việc con, neo theo ngày kết thúc kế hoạch.
+    const subtaskIds: string[] = [];
+    for (const task of picked) {
+      const linked = task.taskTemplate ? visibleTaskTemplate(task.taskTemplate.id, access.user) : null;
+      if (!linked) continue;
+      const row = await prisma.task.findUnique({ where: { id: taskIdByKey.get(task.key)! }, select: taskSelect });
+      if (row) subtaskIds.push(...(await addStepsTo(row, linked.steps, access.user.id, projectStore, task.plannedEndOn)));
+    }
+
     // Mốc: bỏ qua mốc đã có cùng tên và ngày, hoặc ngày sự kiện đã có.
     for (const milestone of draft.milestones) {
       const duplicate = projectStore.milestones.some(
@@ -667,7 +684,7 @@ const templateApi: Pick<WorkloadStageAApi, "listTemplates" | "previewTemplate" |
       if (!predecessorId || !successorId) continue;
       projectStore.dependencies.push({ id: nextId("dep"), predecessorId, successorId, type: dep.type, lagWorkingDays: dep.lagWorkingDays, version: 1 });
     }
-    return { ok: true, data: { createdTaskIds: created.map((task) => task.id) } };
+    return { ok: true, data: { createdTaskIds: [...created.map((task) => task.id), ...subtaskIds] } };
   },
 
   async saveTemplate(input) {
@@ -694,7 +711,7 @@ const templateApi: Pick<WorkloadStageAApi, "listTemplates" | "previewTemplate" |
     const templateTasks: TemplateTaskDTO[] = [];
     for (const task of tasks) {
       const plan = planFor(task, projectStore.groups);
-      if (!plan.plannedStartOn || !plan.plannedEndOn) continue;
+      if (!plan.plannedStartOn || !plan.plannedEndOn || steps().parent.has(task.id)) continue;
       const key = `t${templateTasks.length + 1}`;
       keyOf.set(task.id, key);
       templateTasks.push({
@@ -739,6 +756,328 @@ const templateApi: Pick<WorkloadStageAApi, "listTemplates" | "previewTemplate" |
     if (existing.version !== expectedVersion) return { ok: false, code: "STALE", message: "Template vừa được sửa, hãy tải lại" };
     templateStore.__workloadTemplates = templates().filter((item) => item.id !== id);
     return { ok: true, data: null };
+  },
+};
+
+// ---------- W-63: template việc, checklist, việc con ----------
+
+type StoredTaskTemplate = { id: string; name: string; ownerId: string | null; ownerName: string; shared: boolean; version: number; steps: TaskTemplateStepDTO[] };
+type StepStore = { checklist: Map<string, ChecklistItemDTO[]>; parent: Map<string, string>; templates: StoredTaskTemplate[] };
+
+function seedTaskTemplates(): StoredTaskTemplate[] {
+  const base = { ownerId: null, ownerName: "Mẫu có sẵn", shared: true, version: 1 };
+  const steps = (list: [string, TaskTemplateStepDTO["kind"], number | null, string][]) =>
+    list.map(([title, kind, dueOffset, roleLabel], index) => ({ key: `s${index + 1}`, title, kind, dueOffset, roleLabel }));
+  return [
+    {
+      ...base,
+      id: "tt_mock_contract",
+      name: "Hợp đồng",
+      steps: steps([
+        ["Gửi báo giá", "CHECKLIST", -10, "AM"],
+        ["Khách duyệt báo giá", "CHECKLIST", -7, "AM"],
+        ["Soạn hợp đồng", "SUBTASK", -5, "Pháp chế"],
+        ["Khách ký hợp đồng", "CHECKLIST", -2, "AM"],
+        ["Đóng dấu và lưu hồ sơ", "CHECKLIST", 0, "Hành chính"],
+        ["Thu tiền cọc", "SUBTASK", 3, "Kế toán"],
+      ]),
+    },
+    {
+      ...base,
+      id: "tt_mock_print",
+      name: "Sản xuất ấn phẩm",
+      steps: steps([
+        ["Chốt số lượng và quy cách", "CHECKLIST", -9, "AE"],
+        ["Lấy báo giá nhà in", "SUBTASK", -8, "Mua hàng"],
+        ["Duyệt bản in thử", "CHECKLIST", -4, "Thiết kế"],
+        ["In và nghiệm thu", "SUBTASK", -1, "Sản xuất"],
+        ["Giao tới địa điểm", "CHECKLIST", 0, "Hậu cần"],
+      ]),
+    },
+    {
+      ...base,
+      id: "tt_mock_vendor",
+      name: "Thuê nhà cung cấp",
+      steps: steps([
+        ["Gửi brief", "CHECKLIST", -10, "AE"],
+        ["Thu 3 báo giá", "SUBTASK", -7, "Mua hàng"],
+        ["Chọn và ký nhà cung cấp", "CHECKLIST", -5, "AM"],
+        ["Xác nhận lịch setup", "CHECKLIST", -1, "Hậu cần"],
+      ]),
+    },
+  ];
+}
+
+const stepGlobal = globalThis as unknown as { __workloadTaskStepsV2?: StepStore };
+function steps(): StepStore {
+  return (stepGlobal.__workloadTaskStepsV2 ??= { checklist: new Map(), parent: new Map(), templates: seedTaskTemplates() });
+}
+
+function summarizeTaskTemplate(template: StoredTaskTemplate, user: { id: string; role: string }): TaskTemplateSummaryDTO {
+  return {
+    id: template.id,
+    name: template.name,
+    ownerName: template.ownerName,
+    isMine: template.ownerId === user.id,
+    shared: template.shared,
+    canEdit: template.ownerId === user.id || user.role === "ADMIN",
+    checklistCount: template.steps.filter((step) => step.kind === "CHECKLIST").length,
+    subtaskCount: template.steps.filter((step) => step.kind === "SUBTASK").length,
+    version: template.version,
+  };
+}
+
+function visibleTaskTemplate(id: string, user: { id: string }) {
+  const template = steps().templates.find((item) => item.id === id);
+  return template && (template.shared || template.ownerId === user.id) ? template : null;
+}
+
+function anchorOf(task: TaskRow, projectStore: ProjectStore): ISODate | null {
+  return planFor(task, projectStore.groups).plannedEndOn ?? (task.dueDate ? isoToDateVN(task.dueDate.toISOString()) : null);
+}
+
+/** Tạo checklist và việc con cho một việc. Dùng chung cho áp template việc và áp template sự kiện. */
+async function addStepsTo(
+  parent: TaskRow,
+  list: TaskTemplateStepDTO[],
+  userId: string,
+  projectStore: ProjectStore,
+  anchorOverride?: ISODate | null,
+  assignees: Record<string, string | null> = {},
+) {
+  const anchor = anchorOverride !== undefined ? anchorOverride : anchorOf(parent, projectStore);
+  const dateOf = (offset: number | null) => (offset === null || !anchor ? null : templateDate(anchor, offset, projectStore.calendar).date);
+  const items = steps().checklist.get(parent.id) ?? [];
+  for (const step of list.filter((item) => item.kind === "CHECKLIST")) {
+    items.push({
+      id: nextId("chk"),
+      taskId: parent.id,
+      title: step.title,
+      done: false,
+      dueOn: dateOf(step.dueOffset),
+      assigneeId: assignees[step.key] ?? null,
+      sortOrder: items.length + 1,
+      version: 1,
+    });
+  }
+  steps().checklist.set(parent.id, items);
+  const subs = list.filter((item) => item.kind === "SUBTASK");
+  if (!subs.length || !parent.projectId) return [] as string[];
+  const parentPlan = planFor(parent, projectStore.groups);
+  const last = await prisma.task.findFirst({ where: { projectId: parent.projectId }, orderBy: { order: "desc" }, select: { order: true } });
+  const created = await prisma.$transaction(
+    subs.map((step, index) =>
+      prisma.task.create({
+        data: { title: step.title, projectId: parent.projectId!, creatorId: userId, assigneeId: assignees[step.key] ?? parent.assigneeId, status: "TODO", order: (last?.order ?? 0) + index + 1 },
+        select: { id: true },
+      }),
+    ),
+  );
+  subs.forEach((step, index) => {
+    const id = created[index].id;
+    const date = dateOf(step.dueOffset);
+    steps().parent.set(id, parent.id);
+    store.plans.set(id, { plannedStartOn: date, plannedEndOn: date, groupId: parentPlan.groupId, planningVersion: date ? 1 : 0 });
+  });
+  return created.map((task) => task.id);
+}
+
+async function stepContext(taskId: string) {
+  const task = await prisma.task.findUnique({ where: { id: taskId }, select: taskSelect });
+  if (!task?.projectId) return null;
+  const access = await projectAccess(task.projectId);
+  if (!access) return null;
+  return { task, access, projectStore: ensureProject(task.projectId, access.project.executionStartAt) };
+}
+
+async function stepsDTO(task: TaskRow, canEdit: boolean, projectStore: ProjectStore): Promise<TaskStepsDTO> {
+  const childIds = [...steps().parent].filter(([, parentId]) => parentId === task.id).map(([id]) => id);
+  const children = childIds.length ? await prisma.task.findMany({ where: { id: { in: childIds }, status: { not: "CANCELLED" } }, select: taskSelect }) : [];
+  const parentId = steps().parent.get(task.id) ?? null;
+  return {
+    taskId: task.id,
+    parentTaskId: parentId,
+    checklist: [...(steps().checklist.get(task.id) ?? [])].sort((a, b) => a.sortOrder - b.sortOrder),
+    subtasks: children
+      .map((child) => ({ taskId: child.id, title: child.title, status: child.status, assigneeId: child.assigneeId, plannedEndOn: planFor(child, projectStore.groups).plannedEndOn }))
+      .sort((a, b) => (a.plannedEndOn ?? "9999").localeCompare(b.plannedEndOn ?? "9999")),
+    anchorDate: anchorOf(task, projectStore),
+    canEdit,
+  };
+}
+
+function stepSummaries(tasks: TaskRow[]): TaskStepSummaryDTO[] {
+  const ids = new Set(tasks.map((task) => task.id));
+  const byId = new Map(tasks.map((task) => [task.id, task]));
+  const result = new Map<string, TaskStepSummaryDTO>();
+  const entry = (taskId: string) => {
+    let item = result.get(taskId);
+    if (!item) result.set(taskId, (item = { taskId, parentTaskId: null, checklistDone: 0, checklistTotal: 0, subtaskDone: 0, subtaskTotal: 0 }));
+    return item;
+  };
+  for (const [taskId, items] of steps().checklist) {
+    if (!ids.has(taskId) || !items.length) continue;
+    const item = entry(taskId);
+    item.checklistTotal = items.length;
+    item.checklistDone = items.filter((check) => check.done).length;
+  }
+  for (const [childId, parentId] of steps().parent) {
+    const child = byId.get(childId);
+    if (!child || !ids.has(parentId) || child.status === "CANCELLED") continue;
+    entry(childId).parentTaskId = parentId;
+    const parent = entry(parentId);
+    parent.subtaskTotal += 1;
+    if (child.status === "DONE") parent.subtaskDone += 1;
+  }
+  return [...result.values()];
+}
+
+function findChecklistItem(id: string) {
+  for (const items of steps().checklist.values()) {
+    const item = items.find((entry) => entry.id === id);
+    if (item) return { items, item };
+  }
+  return null;
+}
+
+const taskTemplateApi: Pick<
+  WorkloadStageAApi,
+  | "listTaskTemplates"
+  | "getTaskTemplate"
+  | "saveTaskTemplate"
+  | "deleteTaskTemplate"
+  | "getTaskSteps"
+  | "applyTaskTemplate"
+  | "saveChecklistItem"
+  | "deleteChecklistItem"
+  | "addSubtask"
+> = {
+  async listTaskTemplates() {
+    const user = await requireUser();
+    const list = steps()
+      .templates.filter((template) => template.shared || template.ownerId === user.id)
+      .map((template) => summarizeTaskTemplate(template, user))
+      .sort((a, b) => Number(b.isMine) - Number(a.isMine) || a.name.localeCompare(b.name, "vi"));
+    return { ok: true, data: list };
+  },
+
+  async getTaskTemplate({ id }) {
+    const user = await requireUser();
+    const template = visibleTaskTemplate(id, user);
+    if (!template) return { ok: false, code: "NOT_FOUND", message: "Không tìm thấy template việc" };
+    return { ok: true, data: { ...summarizeTaskTemplate(template, user), steps: template.steps } };
+  },
+
+  async saveTaskTemplate(input) {
+    const user = await requireUser();
+    const name = input.name.trim();
+    if (!name) return { ok: false, code: "INVALID", message: "Cần tên template" };
+    const cleaned = input.steps
+      .map((step) => ({ ...step, title: step.title.trim() }))
+      .filter((step) => step.title)
+      .map((step, index) => ({ ...step, key: `s${index + 1}` }));
+    if (!cleaned.length) return { ok: false, code: "INVALID", message: "Cần ít nhất một bước" };
+    if (input.id) {
+      const existing = steps().templates.find((item) => item.id === input.id);
+      if (!existing) return { ok: false, code: "NOT_FOUND", message: "Không tìm thấy template việc" };
+      if (existing.ownerId !== user.id && user.role !== "ADMIN") return { ok: false, code: "FORBIDDEN", message: "Chỉ người tạo hoặc Admin sửa được template" };
+      if (existing.version !== input.expectedVersion) return { ok: false, code: "STALE", message: "Template vừa được sửa, hãy tải lại" };
+      Object.assign(existing, { name, shared: input.shared, steps: cleaned, version: existing.version + 1 });
+      return { ok: true, data: summarizeTaskTemplate(existing, user) };
+    }
+    const created: StoredTaskTemplate = { id: nextId("tt"), name, ownerId: user.id, ownerName: user.name, shared: input.shared, version: 1, steps: cleaned };
+    steps().templates.push(created);
+    return { ok: true, data: summarizeTaskTemplate(created, user) };
+  },
+
+  async deleteTaskTemplate({ id, expectedVersion }) {
+    const user = await requireUser();
+    const existing = steps().templates.find((item) => item.id === id);
+    if (!existing) return { ok: false, code: "NOT_FOUND", message: "Không tìm thấy template việc" };
+    if (existing.ownerId !== user.id && user.role !== "ADMIN") return { ok: false, code: "FORBIDDEN", message: "Chỉ người tạo hoặc Admin xoá được template" };
+    if (existing.version !== expectedVersion) return { ok: false, code: "STALE", message: "Template vừa được sửa, hãy tải lại" };
+    steps().templates = steps().templates.filter((item) => item.id !== id);
+    return { ok: true, data: null };
+  },
+
+  async getTaskSteps({ taskId }) {
+    const ctx = await stepContext(taskId);
+    if (!ctx) return { ok: false, code: "NOT_FOUND", message: "Không tìm thấy việc" };
+    return { ok: true, data: await stepsDTO(ctx.task, ctx.access.canEdit, ctx.projectStore) };
+  },
+
+  async applyTaskTemplate(input) {
+    const ctx = await stepContext(input.taskId);
+    if (!ctx) return { ok: false, code: "NOT_FOUND", message: "Không tìm thấy việc" };
+    if (!ctx.access.canEdit) return { ok: false, code: "FORBIDDEN", message: "Bạn không có quyền sửa việc này" };
+    const template = visibleTaskTemplate(input.templateId, ctx.access.user);
+    if (!template) return { ok: false, code: "NOT_FOUND", message: "Không tìm thấy template việc" };
+    if (template.version !== input.templateVersion) return { ok: false, code: "STALE", message: "Template vừa được sửa, hãy mở lại" };
+    const chosen = template.steps.filter((step) => input.stepKeys.includes(step.key));
+    if (!chosen.length) return { ok: false, code: "INVALID", message: "Chọn ít nhất một bước" };
+    if (steps().parent.has(ctx.task.id) && chosen.some((step) => step.kind === "SUBTASK")) {
+      return { ok: false, code: "INVALID", message: "Việc con không có việc con được" };
+    }
+    const memberIds = new Set(ctx.access.project.members.map((member) => member.userId));
+    if (Object.values(input.assignees).some((id) => id && !memberIds.has(id))) {
+      return { ok: false, code: "INVALID", message: "PIC phải là thành viên dự án" };
+    }
+    await addStepsTo(ctx.task, chosen, ctx.access.user.id, ctx.projectStore, undefined, input.assignees);
+    return { ok: true, data: await stepsDTO(ctx.task, true, ctx.projectStore) };
+  },
+
+  async saveChecklistItem(input) {
+    const ctx = await stepContext(input.taskId);
+    if (!ctx) return { ok: false, code: "NOT_FOUND", message: "Không tìm thấy việc" };
+    if (!ctx.access.canEdit) return { ok: false, code: "FORBIDDEN", message: "Bạn không có quyền sửa việc này" };
+    const title = input.title.trim();
+    if (!title) return { ok: false, code: "INVALID", message: "Cần tên bước" };
+    if (input.dueOn && !isISODate(input.dueOn)) return { ok: false, code: "INVALID", message: "Ngày không hợp lệ" };
+    if (input.assigneeId && !ctx.access.project.members.some((member) => member.userId === input.assigneeId)) {
+      return { ok: false, code: "INVALID", message: "PIC phải là thành viên dự án" };
+    }
+    if (input.id) {
+      const found = findChecklistItem(input.id);
+      if (!found || found.item.taskId !== input.taskId) return { ok: false, code: "NOT_FOUND", message: "Không tìm thấy bước" };
+      if (found.item.version !== input.expectedVersion) return { ok: false, code: "STALE", message: "Bước vừa được người khác cập nhật" };
+      Object.assign(found.item, { title, done: input.done, dueOn: input.dueOn, assigneeId: input.assigneeId, version: found.item.version + 1 });
+      return { ok: true, data: { ...found.item } };
+    }
+    const items = steps().checklist.get(input.taskId) ?? [];
+    const created: ChecklistItemDTO = {
+      id: nextId("chk"),
+      taskId: input.taskId,
+      title,
+      done: input.done,
+      dueOn: input.dueOn,
+      assigneeId: input.assigneeId,
+      sortOrder: items.length + 1,
+      version: 1,
+    };
+    items.push(created);
+    steps().checklist.set(input.taskId, items);
+    return { ok: true, data: created };
+  },
+
+  async deleteChecklistItem({ id, expectedVersion }) {
+    const found = findChecklistItem(id);
+    if (!found) return { ok: false, code: "NOT_FOUND", message: "Không tìm thấy bước" };
+    const ctx = await stepContext(found.item.taskId);
+    if (!ctx?.access.canEdit) return { ok: false, code: "FORBIDDEN", message: "Bạn không có quyền sửa việc này" };
+    if (found.item.version !== expectedVersion) return { ok: false, code: "STALE", message: "Bước vừa được người khác cập nhật" };
+    steps().checklist.set(found.item.taskId, found.items.filter((item) => item.id !== id));
+    return { ok: true, data: null };
+  },
+
+  async addSubtask({ parentTaskId, title }) {
+    const ctx = await stepContext(parentTaskId);
+    if (!ctx) return { ok: false, code: "NOT_FOUND", message: "Không tìm thấy việc" };
+    if (!ctx.access.canEdit) return { ok: false, code: "FORBIDDEN", message: "Bạn không có quyền sửa việc này" };
+    if (steps().parent.has(parentTaskId)) return { ok: false, code: "INVALID", message: "Việc con không có việc con được" };
+    const name = title.trim();
+    if (!name) return { ok: false, code: "INVALID", message: "Cần tên việc con" };
+    const [id] = await addStepsTo(ctx.task, [{ key: "new", title: name, kind: "SUBTASK", dueOffset: null, roleLabel: null }], ctx.access.user.id, ctx.projectStore);
+    return { ok: true, data: { taskId: id, title: name, status: "TODO", assigneeId: ctx.task.assigneeId, plannedEndOn: null } };
   },
 };
 
@@ -851,4 +1190,5 @@ export const stageAMockApi: WorkloadStageAApi = {
   getPortfolioOverview: overview,
   getCompanySchedule: schedule,
   ...templateApi,
+  ...taskTemplateApi,
 };

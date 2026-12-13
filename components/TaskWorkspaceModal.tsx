@@ -67,6 +67,7 @@ export default function TaskWorkspaceModal({
   currentUserId,
   onClose,
   planSection,
+  stepsSection,
 }: {
   task: TaskDTO;
   members: MemberDTO[];
@@ -74,6 +75,8 @@ export default function TaskWorkspaceModal({
   onClose: () => void;
   /** Phase 18: lịch kế hoạch nhiều ngày, tách khỏi hạn cam kết. */
   planSection?: ReactNode;
+  /** Phase 18 W-63: checklist và việc con. */
+  stepsSection?: ReactNode;
 }) {
   const { notify } = useInteraction();
   const initialStartDate = task.startDate ? toDeadlineLocalValue(task.startDate) : "";
@@ -292,6 +295,8 @@ export default function TaskWorkspaceModal({
                 />
                 <TaskFileSection taskId={task.id} kind="BRIEF" initialFiles={task.files.filter((file) => file.kind === "BRIEF")} currentUserId={currentUserId} />
               </TaskContentSection>
+
+              {stepsSection}
 
               <TaskContentSection
                 icon={<CircleCheckBig size={16} className="text-emerald-600" aria-hidden="true" />}
