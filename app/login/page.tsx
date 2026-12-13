@@ -1,5 +1,6 @@
 import LoginForm from "@/components/LoginForm";
 import { googleAuthConfigured } from "@/lib/googleAuth";
+import { getActiveSeason } from "@/lib/seasonServer";
 
 export default async function LoginPage({
   searchParams,
@@ -11,6 +12,7 @@ export default async function LoginPage({
     <LoginForm
       googleEnabled={googleAuthConfigured()}
       googleResult={typeof google === "string" ? google : undefined}
+      season={await getActiveSeason()}
     />
   );
 }

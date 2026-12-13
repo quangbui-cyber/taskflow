@@ -33,6 +33,19 @@ const nextConfig: NextConfig = {
       "./assets/fonts/DancingScript.ttf",
       "./public/brand/creative-station-logo-email.png",
     ],
+    // Thư cho khách vẽ lời chào viết tay ở máy chủ (cron gửi, nút gửi thử, xem trước).
+    "/api/cron/customer-mail": [
+      "./assets/fonts/DancingScript.ttf",
+      "./public/brand/creative-station-logo-email.png",
+    ],
+    // Cắt file ghi âm dài trước khi gửi Groq: kèm chương trình ffmpeg vào các route chạy chép lời.
+    "/api/meetings/*/recap": ["./node_modules/@ffmpeg-installer/linux-x64/ffmpeg"],
+    "/api/meetings/*/recap/retry": ["./node_modules/@ffmpeg-installer/linux-x64/ffmpeg"],
+    "/api/ext/meetings/*/recap": ["./node_modules/@ffmpeg-installer/linux-x64/ffmpeg"],
+    "/mail/**": [
+      "./assets/fonts/DancingScript.ttf",
+      "./public/brand/creative-station-logo-email.png",
+    ],
   },
   experimental: {
     serverActions: {
