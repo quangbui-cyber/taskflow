@@ -15,6 +15,8 @@ model User {
   googleToken              String? // refresh token Google Workspace (đã mã hoá): gửi email, tạo nhóm Chat; null = chưa kết nối
   googleEmail              String? // tài khoản Google đã kết nối (trùng email đăng nhập)
   googleScopes             String[]                 @default([]) // quyền người dùng đã cho phép
+  // Dự án ghim trên thanh bên, theo thứ tự ghim; tối đa 5.
+  pinnedProjectIds         String[]                 @default([])
   createdChatSpaces        Project[]                @relation("ProjectChatSpaceCreator")
   name                     String
   avatarUrl                String?

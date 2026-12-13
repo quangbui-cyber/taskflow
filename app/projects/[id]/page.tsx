@@ -16,6 +16,7 @@ import { canAddChatApp, canManageChatSpaces, googleWorkspaceConfigured } from "@
 import ProjectFilesPanel from "@/components/ProjectFilesPanel";
 import ProjectFinancePanel from "@/components/ProjectFinancePanel";
 import ProjectStatusSelect from "@/components/ProjectStatusSelect";
+import ProjectPinButton from "@/components/ProjectPinButton";
 import ProjectTabNav, { type ProjectTabKey } from "@/components/ProjectTabNav";
 import MeetingComposer from "@/components/MeetingComposer";
 import { financeEnabled, meetingsEnabled, workloadEnabled } from "@/lib/features";
@@ -293,9 +294,9 @@ export default async function ProjectPage({
         ? "finance"
         : "tasks";
   const canManageChat = isMember || user.role === "ADMIN";
-  const viewerGoogle = await prisma.user.findUnique({
+  const viewerProfile = await prisma.user.findUnique({
     where: { id: user.id },
-    select: { googleToken: true, googleScopes: true },
+    select: { googleToken: true, googleScopes: true, pinnedProjectIds: true },
   });
   const canViewRevenue = hasRevenueAccess(user.role) && project.category === "CLIENT";
   const categoryInfo = projectCategoryInfo(project.category);
@@ -442,6 +443,10 @@ export default async function ProjectPage({
               <h1 className="line-clamp-2 text-lg font-semibold text-zinc-950 sm:truncate sm:text-xl">
                 {project.name}
               </h1>
+              <ProjectPinButton
+                projectId={project.id}
+                pinned={viewerProfile?.pinnedProjectIds.includes(project.id) ?? false}
+              />
             </div>
 
             <div className="flex min-w-0 flex-wrap items-center gap-2 lg:justify-end">
@@ -526,9 +531,9 @@ export default async function ProjectPage({
                 canManage={canManageChat}
                 canUnlink={isOwner || user.role === "ADMIN" || project.googleChatSpaceById === user.id}
                 viewerConnected={Boolean(
-                  viewerGoogle?.googleToken &&
-                    canManageChatSpaces(viewerGoogle.googleScopes) &&
-                    (!chatAppConfigured() || canAddChatApp(viewerGoogle.googleScopes))
+                  viewerProfile?.googleToken &&
+                    canManageChatSpaces(viewerProfile.googleScopes) &&
+                    (!chatAppConfigured() || canAddChatApp(viewerProfile.googleScopes))
                 )}
                 configured={googleWorkspaceConfigured()}
                 chatAppReady={chatAppConfigured()}

@@ -3,6 +3,7 @@ import {
   Bell,
   Handshake,
   BriefcaseBusiness,
+  CalendarDays,
   ChartColumn,
   CheckCircle2,
   House,
@@ -15,6 +16,8 @@ import PushDeviceSync from "@/components/PushDeviceSync";
 import Brand from "@/components/Brand";
 import Avatar from "@/components/Avatar";
 import MobileSidebarMenu from "@/components/MobileSidebarMenu";
+import RailLink from "@/components/RailLink";
+import { projectInitials } from "@/lib/pinnedProjects";
 import { canViewRevenue } from "@/lib/auth";
 import { creativeEnabled, financeEnabled, meetingsEnabled, workloadEnabled } from "@/lib/features";
 import { crmAllowed } from "@/lib/crm/access";
@@ -27,7 +30,7 @@ import {
 } from "@/lib/navigation";
 import { canManageHr } from "@/lib/employeeRecords";
 import { prisma } from "@/lib/prisma";
-import type { ProjectCategory } from "@/lib/types";
+import { projectStatusColor, type ProjectCategory } from "@/lib/types";
 
 type ProjectItem = {
   id: string;
@@ -48,41 +51,6 @@ const HUB_ICONS: Record<HubKey, LucideIcon> = {
   performance: ChartColumn,
   people: UsersRound,
 };
-
-function RailLink({
-  href,
-  label,
-  icon: Icon,
-  active,
-}: {
-  href: string;
-  label: string;
-  icon: LucideIcon;
-  active: boolean;
-}) {
-  return (
-    <Link
-      href={href}
-      // Mỗi trang đích tự truy vấn Prisma riêng; tắt prefetch để thanh điều
-      // hướng không kéo theo hàng loạt lần render ngầm.
-      prefetch={false}
-      aria-current={active ? "page" : undefined}
-      className={`flex flex-col items-center gap-1 rounded-[10px] px-1 pb-2 pt-2.5 text-[11px] leading-tight transition-colors ${
-        active
-          ? "bg-brand-100 font-semibold text-brand-800"
-          : "text-zinc-700 hover:bg-brand-50 hover:text-zinc-950"
-      }`}
-    >
-      <Icon
-        size={20}
-        strokeWidth={1.8}
-        className={active ? undefined : "text-brand-700"}
-        aria-hidden="true"
-      />
-      <span className="text-center">{label}</span>
-    </Link>
-  );
-}
 
 function MobileLink({
   href,
@@ -149,6 +117,34 @@ export default async function Sidebar({
     showWorkload: workloadEnabled(),
   };
   const activeHub = activeProjectId ? "projects" : hubForSection(activeSection)?.key;
+
+  // Dự án ghim theo thứ tự người dùng ghim; chưa ghim thì hiện vài dự án đang chạy gần nhất.
+  const shortcutSelect = { id: true, name: true, status: true } as const;
+  const profile = await prisma.user.findUnique({
+    where: { id: user.id },
+    select: { pinnedProjectIds: true },
+  });
+  const pinnedIds = profile?.pinnedProjectIds ?? [];
+  const pinnedRows = pinnedIds.length
+    ? await prisma.project.findMany({
+        where: {
+          id: { in: pinnedIds },
+          ...(user.role === "ADMIN" ? {} : { members: { some: { userId: user.id } } }),
+        },
+        select: shortcutSelect,
+      })
+    : [];
+  const pinnedProjects = pinnedIds.flatMap((id) => pinnedRows.filter((row) => row.id === id));
+  const shortcutProjects = pinnedProjects.length
+    ? pinnedProjects
+    : await prisma.project.findMany({
+        where: { status: "ON_PROCESS", members: { some: { userId: user.id } } },
+        orderBy: { createdAt: "desc" },
+        take: 3,
+        select: shortcutSelect,
+      });
+  const shortcutsLabel = pinnedProjects.length ? "Dự án ghim" : "Dự án đang chạy";
+  const calendarHref = "/workload/schedule";
   const isAdmin = user.role === "ADMIN";
   const unreadLabel =
     unreadCount > 0 ? `Thông báo (${unreadCount} chưa đọc)` : "Thông báo";
@@ -157,17 +153,64 @@ export default async function Sidebar({
     <>
       <PushDeviceSync userId={user.id} />
       <aside className="sticky top-0 hidden h-screen w-[84px] shrink-0 flex-col border-r border-zinc-200 bg-white px-2 py-3 md:flex">
-        <nav className="flex flex-col gap-1.5" aria-label="Khu vực chính">
-          {HUBS.filter((hub) => hub.visible?.(flags) ?? true).map((hub) => (
-            <RailLink
-              key={hub.key}
-              href={hub.href}
-              label={hub.label}
-              icon={HUB_ICONS[hub.key]}
-              active={activeHub === hub.key}
-            />
-          ))}
+        <nav className="flex shrink-0 flex-col gap-1.5" aria-label="Khu vực chính">
+          {HUBS.filter((hub) => hub.visible?.(flags) ?? true).map((hub) => {
+            const Icon = HUB_ICONS[hub.key];
+            return (
+              <div key={hub.key} className="contents">
+                <RailLink
+                  href={hub.href}
+                  label={hub.label}
+                  icon={<Icon size={20} strokeWidth={1.8} aria-hidden="true" />}
+                  active={activeHub === hub.key}
+                  inactivePrefix={hub.key === "projects" ? calendarHref : undefined}
+                />
+                {hub.key === "projects" && flags.showWorkload && (
+                  <RailLink
+                    href={calendarHref}
+                    label="Lịch"
+                    icon={<CalendarDays size={20} strokeWidth={1.8} aria-hidden="true" />}
+                    active={false}
+                    activePrefix={calendarHref}
+                  />
+                )}
+              </div>
+            );
+          })}
         </nav>
+
+        {shortcutProjects.length > 0 && (
+          <nav
+            className="mt-3 flex min-h-0 flex-col items-center gap-1.5 overflow-y-auto border-t border-zinc-100 pt-3"
+            aria-label={shortcutsLabel}
+          >
+            {shortcutProjects.map((project) => {
+              const active = project.id === activeProjectId;
+              return (
+                <Link
+                  key={project.id}
+                  href={`/projects/${project.id}`}
+                  prefetch={false}
+                  title={project.name}
+                  aria-label={project.name}
+                  aria-current={active ? "page" : undefined}
+                  className={`relative flex h-10 w-10 shrink-0 items-center justify-center rounded-[10px] border text-[11px] font-semibold transition-colors ${
+                    active
+                      ? "border-brand-300 bg-brand-100 text-brand-800"
+                      : "border-zinc-200 text-zinc-700 hover:border-brand-300 hover:bg-brand-50"
+                  }`}
+                >
+                  {projectInitials(project.name)}
+                  <span
+                    aria-hidden="true"
+                    className="absolute -right-0.5 -top-0.5 h-2.5 w-2.5 rounded-full border-2 border-white"
+                    style={{ backgroundColor: projectStatusColor(project.status) }}
+                  />
+                </Link>
+              );
+            })}
+          </nav>
+        )}
 
         <div className="mt-auto flex flex-col items-center gap-2 pt-3">
           {/* Trang chủ đã có chuông riêng ở khung chào nên không lặp lại ở đây. */}
@@ -267,6 +310,24 @@ export default async function Sidebar({
                   </div>
                 );
               })}
+              {(flags.showWorkload || shortcutProjects.length > 0) && (
+                <div className="border-t border-zinc-200 py-2">
+                  {flags.showWorkload && <MobileLink href={calendarHref} label="Lịch" active={false} />}
+                  {shortcutProjects.length > 0 && (
+                    <p className="px-3 pb-1 pt-2 text-[11px] font-semibold uppercase tracking-wide text-zinc-500">
+                      {shortcutsLabel}
+                    </p>
+                  )}
+                  {shortcutProjects.map((project) => (
+                    <MobileLink
+                      key={project.id}
+                      href={`/projects/${project.id}`}
+                      label={project.name}
+                      active={project.id === activeProjectId}
+                    />
+                  ))}
+                </div>
+              )}
               {isAdmin && (
                 <div className="border-t border-zinc-200 pt-2">
                   <MobileLink href="/admin" label="Cài đặt" active={activeSection === "admin"} />

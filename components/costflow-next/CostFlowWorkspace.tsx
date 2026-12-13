@@ -3,7 +3,6 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import {
-  ArrowLeft,
   Building2,
   ExternalLink,
   FolderOpen,
@@ -225,12 +224,6 @@ export default function CostFlowWorkspace({
   return (
     <CostFlowToastProvider>
       <div className="cfn-page">
-        {/* 1. Quiet back link */}
-        <Link href={`/projects/${finance.project.id}`} className="cfn-back">
-          <ArrowLeft size={13} aria-hidden="true" />
-          {finance.project.name}
-        </Link>
-
         {/* 2. Clean 1-line header */}
         <header className="cfn-header">
           <div className="cfn-title-group">
