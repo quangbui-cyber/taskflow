@@ -18,13 +18,19 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   const { id } = await params;
   const owner = { kind: "OPPORTUNITY" as const, id };
   if (!("ok" in await assertOwnerAccess(prisma, user, owner, "CREATE_TASK"))) return Response.json({ error: "Bạn không có quyền tải tệp lên đây." }, { status: 403 });
+  let upload: Awaited<ReturnType<typeof readProjectUpload>>;
   try {
-    const upload = await readProjectUpload((await request.formData()).get("file"));
-    if (!upload) return Response.json({ error: "Vui lòng chọn một tài liệu." }, { status: 400 });
+    upload = await readProjectUpload((await request.formData()).get("file"));
+  } catch (error) {
+    return Response.json({ error: error instanceof Error ? error.message : "Tài liệu tải lên không hợp lệ." }, { status: 400 });
+  }
+  if (!upload) return Response.json({ error: "Vui lòng chọn một tài liệu." }, { status: 400 });
+  const fileUpload = upload;
+  try {
     const file = await prisma.$transaction(async tx => {
       await lockOpportunity(tx, id);
       if (!("ok" in await assertOwnerAccess(tx, user, owner, "CREATE_TASK"))) return null;
-      return tx.projectFile.create({ data: { opportunityId: id, uploaderId: user.id, name: upload.name, mimeType: upload.mimeType, size: upload.size, data: upload.data }, select: {
+      return tx.projectFile.create({ data: { opportunityId: id, uploaderId: user.id, name: fileUpload.name, mimeType: fileUpload.mimeType, size: fileUpload.size, data: fileUpload.data }, select: {
         id: true, name: true, mimeType: true, size: true, createdAt: true, uploader: { select: { id: true, name: true, avatarUrl: true } },
       } });
     });
@@ -33,6 +39,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     revalidatePath(`/crm/opportunities/${id}`);
     return Response.json({ file: { ...file, createdAt: file.createdAt.toISOString(), driveUrl: null } });
   } catch (error) {
-    return Response.json({ error: error instanceof Error ? error.message : "Không thể tải tài liệu lên." }, { status: 400 });
+    // Lỗi DB hoặc hệ thống: ghi log ở server, không trả chi tiết cho trình duyệt.
+    console.error("Opportunity file upload failed", error);
+    return Response.json({ error: "Không thể tải tài liệu lên. Vui lòng thử lại." }, { status: 500 });
   }
 }

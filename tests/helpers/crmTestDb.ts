@@ -85,3 +85,25 @@ export async function cleanupCrmFixture(db: PrismaClient, prefix: string): Promi
     await tx.user.deleteMany({ where: { id: { in: userIds } } });
   });
 }
+
+/**
+ * Bật CRM và mở quyền cho các user fixture trong lúc chạy fn, rồi trả cờ CRM_ENABLED
+ * và dòng access.users về đúng như cũ (kể cả version, người sửa, thời điểm).
+ */
+export async function withCrmOpen<T>(db: PrismaClient, userIds: string[], fn: () => Promise<T>): Promise<T> {
+  const KEY = "access.users";
+  const previousFlag = process.env.CRM_ENABLED;
+  const original = await db.crmSetting.findUnique({ where: { key: KEY } });
+  const listed = [...new Set([...(Array.isArray(original?.value) ? original.value as string[] : []), ...userIds])];
+  process.env.CRM_ENABLED = "true";
+  await db.crmSetting.upsert({ where: { key: KEY }, create: { key: KEY, value: listed, version: 1 }, update: { value: listed } });
+  try {
+    return await fn();
+  } finally {
+    if (previousFlag === undefined) delete process.env.CRM_ENABLED; else process.env.CRM_ENABLED = previousFlag;
+    if (original) {
+      const { key, ...data } = original;
+      await db.crmSetting.update({ where: { key }, data: { value: data.value as string[], version: data.version, updatedAt: data.updatedAt, updatedById: data.updatedById } });
+    } else await db.crmSetting.deleteMany({ where: { key: KEY } });
+  }
+}

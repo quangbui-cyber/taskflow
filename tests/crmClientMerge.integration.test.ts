@@ -157,6 +157,13 @@ test("client merge preserves all owners, collisions, fields, audit and recognize
       const bare = await db.client.create({ data: { name: `${prefix} Bare` } });
       assert.equal(await clientHasCrmData(db, bare.id), false); assert.equal(await clientHasCrmData(db, target.id), true);
       await db.client.update({ where: { id: bare.id }, data: { picAccountId: f.picAccount.id } }); assert.equal(await clientHasCrmData(db, bare.id), true);
+      // Chỉ có alias hoặc sổ tay, chưa có PIC hay Cơ hội: vẫn là dữ liệu CRM, không được xoá mất.
+      const aliasOnly = await db.client.create({ data: { name: `${prefix} Alias only` } });
+      await db.clientAlias.create({ data: { clientId: aliasOnly.id, name: `${prefix} AO`, key: `${prefix}-alias-only` } });
+      assert.equal(await clientHasCrmData(db, aliasOnly.id), true);
+      const playbookOnly = await db.client.create({ data: { name: `${prefix} Playbook only` } });
+      await db.clientPlaybookUpdate.create({ data: { clientId: playbookOnly.id, section: "PAYMENT" } });
+      assert.equal(await clientHasCrmData(db, playbookOnly.id), true);
     });
   } finally {
     await db.driveFolder.deleteMany({ where: { folderId: { in: folderIds } } });

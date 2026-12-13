@@ -32,12 +32,13 @@ test("crm54: CRM opens per person from access.users; others are denied in librar
     await db.client.update({ where: { id: f.client.id }, data: { picAccountId: f.picAccount.id, responsibleTeamId: f.team.id } });
     const crmTask = await db.task.create({ data: { title: `${prefix} CRM task`, clientId: f.client.id, assigneeId: f.pic.id, creatorId: f.manager.id, status: "TODO", crmKind: "NEXT_STEP", dueDate: new Date() } });
 
-    await t.test("flag off: nobody passes, Admin included, and library guards keep the old behaviour", async () => {
+    await t.test("flag off: nobody passes, Admin included, and CRM-owned tasks are locked in library guards", async () => {
       delete process.env.CRM_ENABLED;
       assert.equal(await crmEnabledForUser(db, f.admin), false);
       assert.equal(await crmDeniedForUser(db, f.pic), false);
       assert.deepEqual(await filterCrmAllowedUserIds(db, [f.admin.id, f.pic.id]), []);
-      assert.ok("task" in await assertTaskAccess(db, f.pic, crmTask.id, "VIEW"));
+      assert.ok("error" in await assertTaskAccess(db, f.pic, crmTask.id, "VIEW"));
+      assert.ok("error" in await assertTaskAccess(db, f.admin, crmTask.id, "VIEW"));
     });
 
     process.env.CRM_ENABLED = "true";

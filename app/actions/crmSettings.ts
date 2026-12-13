@@ -13,8 +13,8 @@ const INVALID = "Cấu hình không hợp lệ.";
 const record = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 const idsValid = (v: unknown): v is string[] => Array.isArray(v) && v.length <= 100 && v.every((id) => typeof id === "string" && !!id && id.length <= 64);
 function saved() {
-  revalidatePath("/admin");
-  revalidatePath("/crm", "layout");
+  // Cấu hình CRM (nhất là danh sách Người dùng CRM) ảnh hưởng Sidebar và trang chủ, nên làm mới toàn bộ layout.
+  revalidatePath("/", "layout");
   return { success: "Đã lưu cấu hình." };
 }
 
