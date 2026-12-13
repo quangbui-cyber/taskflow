@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { CheckCircle2, Plus, UserPlus, UsersRound, X } from "lucide-react";
 import { addMembers, removeMember } from "@/app/actions/projects";
 import type { MemberDTO } from "@/lib/types";
+import { useInteraction } from "@/components/InteractionProvider";
 import Avatar from "@/components/Avatar";
 import PeoplePicker from "@/components/PeoplePicker";
 
@@ -49,6 +50,7 @@ export default function ProjectMembersPanel({
   const [message, setMessage] = useState("");
   const [messageIsError, setMessageIsError] = useState(false);
   const [pending, startTransition] = useTransition();
+  const { notify } = useInteraction();
   const isOwner = currentUserId === ownerId;
 
   useEffect(() => {
@@ -248,7 +250,10 @@ export default function ProjectMembersPanel({
                         (isOwner || member.userId === currentUserId) && (
                           <button
                             type="button"
-                            onClick={() => removeMember(projectId, member.userId)}
+                            onClick={() => startTransition(async () => {
+                              const removed = await removeMember(projectId, member.userId);
+                              if (removed?.error) notify({ message: removed.error, tone: "error" });
+                            })}
                             className="flex min-h-9 items-center gap-1.5 rounded-[7px] px-2.5 text-xs font-medium text-zinc-500 hover:bg-red-50 hover:text-red-600"
                           >
                             <X size={14} aria-hidden="true" />

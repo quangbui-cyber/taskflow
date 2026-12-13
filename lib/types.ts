@@ -8,7 +8,12 @@ export type CommentDTO = {
   author: { id: string; name: string; avatarUrl: string | null };
 };
 
+import type { TaskPlanDTO } from "./workload/stageAContract";
+
 export type TaskDTO = {
+  plan?: TaskPlanDTO;
+  executionParty?: TaskExecutionParty;
+  externalPartyName?: string | null;
   id: string;
   fromOpportunity?: boolean;
   title: string;
@@ -28,6 +33,22 @@ export type TaskDTO = {
   followers: { id: string; name: string; avatarUrl: string | null }[];
   files: TaskFileDTO[];
 };
+
+export const TASK_EXECUTION_PARTIES = [
+  { key: "COMPANY", label: "Công ty" },
+  { key: "CLIENT", label: "Khách hàng" },
+  { key: "SUPPLIER", label: "Nhà cung cấp" },
+] as const;
+
+export type TaskExecutionParty = (typeof TASK_EXECUTION_PARTIES)[number]["key"];
+
+export function parseTaskExecutionParty(value: unknown): TaskExecutionParty | undefined {
+  return TASK_EXECUTION_PARTIES.find(({ key }) => key === value)?.key;
+}
+
+export function taskExecutionPartyLabel(value: TaskExecutionParty = "COMPANY") {
+  return TASK_EXECUTION_PARTIES.find(({ key }) => key === value)?.label ?? TASK_EXECUTION_PARTIES[0].label;
+}
 
 export type TaskFileKind = "BRIEF" | "RESULT";
 
@@ -56,6 +77,17 @@ export const STATUSES = [
 ] as const;
 
 // Hệ thống đóng việc khi Cơ hội kết thúc không thắng; không đưa vào bộ chọn trạng thái.
+export const TASK_REVIEW_STATUSES = [
+  { key: "WAITING_APPROVAL", label: "Chờ duyệt" },
+  { key: "CHANGES_REQUESTED", label: "Cần sửa" },
+] as const;
+
+export type TaskReviewStatus = (typeof TASK_REVIEW_STATUSES)[number]["key"];
+
+export function isTaskReviewStatus(value: string): value is TaskReviewStatus {
+  return TASK_REVIEW_STATUSES.some(({ key }) => key === value);
+}
+
 export const TASK_CANCELLED = "CANCELLED";
 export const CLOSED_TASK_STATUSES = ["DONE", "CANCELLED"] as const;
 export const OPEN_TASK_STATUS_FILTER = { notIn: ["DONE", "CANCELLED"] };
@@ -63,7 +95,7 @@ export function isClosedTaskStatus(status: string): boolean {
   return CLOSED_TASK_STATUSES.some((value) => value === status);
 }
 export function taskStatusLabel(status: string): string {
-  return status === TASK_CANCELLED ? "Đã đóng" : STATUSES.find(({ key }) => key === status)?.label ?? status;
+  return status === TASK_CANCELLED ? "Đã đóng" : [...STATUSES, ...TASK_REVIEW_STATUSES].find(({ key }) => key === status)?.label ?? status;
 }
 
 export const PROJECT_STATUSES = [

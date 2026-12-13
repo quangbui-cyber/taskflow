@@ -56,3 +56,8 @@ export async function isValidAssignee(db: Db, owner: WorkOwner, userId: string):
   if (await crmDeniedForUser(db, { id: userId })) return false;
   return !!await db.user.findFirst({ where: { id: userId, isActive: true, deletedAt: null }, select: { id: true } });
 }
+
+export async function isValidActiveAssignee(db: Db, owner: WorkOwner, userId: string): Promise<boolean> {
+  if (!await db.user.findUnique({ where: { id: userId, isActive: true, deletedAt: null }, select: { id: true } })) return false;
+  return isValidAssignee(db, owner, userId);
+}

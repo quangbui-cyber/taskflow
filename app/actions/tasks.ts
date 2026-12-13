@@ -11,11 +11,15 @@ import { parseCommentMentions } from "@/lib/commentMentions";
 import { hasProjectChat, sendProjectChat } from "@/lib/projectChatMessage";
 import { taskCommentChatMessage, taskGoogleChatMessage, type TaskChatInput } from "@/lib/taskGoogleChat";
 import type { GoogleChatMessage } from "@/lib/googleChat";
-import { PRIORITIES, STATUSES, TASK_CANCELLED } from "@/lib/types";
+import { isTaskReviewStatus, PRIORITIES, STATUSES, TASK_CANCELLED, taskStatusLabel as statusLabel } from "@/lib/types";
 import { readTaskCreationFiles } from "@/lib/taskCreationFiles";
 import { driveFolderKeys, queueOwnerDrivePush, renameDriveFolderSafe, trashTaskFolderSafe } from "@/lib/driveStorage";
 import { after } from "next/server";
 import { validTaskTimeRange } from "@/lib/taskTimeRange";
+import { workloadEnabled, workloadPlanningEnabled } from "@/lib/features";
+import { recordNewTaskRevisionsTx } from "@/lib/workload/revisionBootstrap";
+import { mutateTaskWithReview } from "@/lib/workload/taskReview";
+import { executionPartyProposalRequired, normalizeTaskExecutionParty } from "@/lib/workload/taskExecutionParty";
 
 async function projectChat(projectId: string) {
   const project = await prisma.project.findUnique({
@@ -23,10 +27,6 @@ async function projectChat(projectId: string) {
     select: { name: true, googleChatSpaceName: true },
   });
   return project;
-}
-
-function statusLabel(status: string) {
-  return STATUSES.find((item) => item.key === status)?.label ?? status;
 }
 
 function deadlineLabel(value: Date | null) {
@@ -72,7 +72,7 @@ async function sendTaskChat(
   );
 }
 
-export type ActionState = { error?: string; success?: string };
+export type ActionState = { error?: string; success?: string; /** Id task vừa tạo, để Gantt (Phase 18) gán nhóm/lịch ngay sau khi tạo. */ taskId?: string; taskUpdatedAt?: string };
 
 const STATUS_KEYS: ReadonlySet<string> = new Set(STATUSES.map((s) => s.key));
 const PRIORITY_KEYS: ReadonlySet<string> = new Set(
@@ -121,6 +121,8 @@ export async function createTask(
   const result = String(formData.get("result") ?? "").trim();
   const status = String(formData.get("status") ?? "TODO");
   const priority = String(formData.get("priority") ?? "MEDIUM");
+  const execution = normalizeTaskExecutionParty(formData.get("executionParty") ?? "COMPANY", formData.get("externalPartyName"));
+  if (!execution || execution.executionParty !== "COMPANY") return { error: executionPartyProposalRequired };
   const assigneeId = String(formData.get("assigneeId") ?? "") || null;
   const startDateRaw = String(formData.get("startDate") ?? "").trim();
   const dueDateRaw = String(formData.get("dueDate") ?? "").trim();
@@ -160,30 +162,34 @@ export async function createTask(
     orderBy: { order: "desc" },
   });
 
-  const task = await prisma.task.create({
-    data: {
-      title,
-      description: description || null,
-      result: result || null,
-      ...ownerData(owner),
-      status,
-      priority,
-      startDate,
-      dueDate,
-      assigneeId,
-      creatorId: user.id,
-      order: (last?.order ?? 0) + 1,
-      completedAt: status === "DONE" ? new Date() : null,
-      // Nested writes commit the task and every attachment together.
-      files: {
-        create: attachments.map(({ kind, upload }) => ({
-          ...upload,
-          kind,
-          uploaderId: user.id,
-        })),
+  const task = await prisma.$transaction(async (tx) => {
+    const created = await tx.task.create({
+      data: {
+        title,
+        description: description || null,
+        result: result || null,
+        ...ownerData(owner),
+        status,
+        priority,
+        startDate,
+        dueDate,
+        assigneeId,
+        creatorId: user.id,
+        order: (last?.order ?? 0) + 1,
+        completedAt: status === "DONE" ? new Date() : null,
+        // Nested writes commit the task and every attachment together.
+        files: {
+          create: attachments.map(({ kind, upload }) => ({
+            ...upload,
+            kind,
+            uploaderId: user.id,
+          })),
+        },
       },
-    },
-    include: { assignee: { select: { name: true } } },
+      include: { assignee: { select: { name: true } } },
+    });
+    if (workloadEnabled()) await recordNewTaskRevisionsTx(tx, [created]);
+    return created;
   });
 
   if (assigneeId && assigneeId !== user.id) {
@@ -203,7 +209,7 @@ export async function createTask(
 
   if (attachments.length > 0) queueOwnerDrivePush(owner);
   revalidateOwner(owner);
-  return {};
+  return { taskId: task.id, taskUpdatedAt: task.updatedAt.toISOString() };
 }
 
 export async function updateTask(
@@ -217,8 +223,14 @@ export async function updateTask(
     dueDate?: string | null;
     assigneeId?: string | null;
     status?: string;
+    expectedUpdatedAt?: string;
+    reviewApproverName?: string | null;
+    executionParty?: string;
+    externalPartyName?: string | null;
   }
 ): Promise<ActionState> {
+  if (workloadPlanningEnabled() && ["plannedStartOn", "plannedEndOn", "timelineGroupId", "workTypeCode", "participants", "intensity"]
+    .some((key) => Object.hasOwn(data, key))) return { error: "Thay đổi lịch qua đề xuất kế hoạch." };
   const task = await prisma.task.findUnique({ where: { id: taskId } });
   if (!task) return { error: "Task không tồn tại." };
   const actor = await taskActor(taskId, "EDIT");
@@ -231,7 +243,7 @@ export async function updateTask(
   if (data.title !== undefined && !data.title.trim()) {
     return { error: "Tiêu đề task không được để trống." };
   }
-  if (data.status !== undefined && !STATUS_KEYS.has(data.status)) {
+  if (data.status !== undefined && !STATUS_KEYS.has(data.status) && !isTaskReviewStatus(data.status)) {
     return { error: "Trạng thái không hợp lệ." };
   }
   if (data.priority !== undefined && !PRIORITY_KEYS.has(data.priority)) {
@@ -261,37 +273,18 @@ export async function updateTask(
     return { error: "Giờ kết thúc phải sau giờ bắt đầu trong cùng ngày." };
   }
 
-  const updatedTask = await prisma.task.update({
-    where: { id: taskId },
+  const mutation = await mutateTaskWithReview(prisma, actor, {
+    taskId, status: data.status, expectedUpdatedAt: data.expectedUpdatedAt ?? task.updatedAt.toISOString(),
+    reviewApproverName: data.reviewApproverName,
+    executionParty: data.executionParty, externalPartyName: data.externalPartyName,
     data: {
-      ...(data.title !== undefined ? { title: data.title } : {}),
-      ...(data.description !== undefined
-        ? { description: data.description }
-        : {}),
-      ...(data.result !== undefined ? { result: data.result } : {}),
-      ...(data.priority !== undefined ? { priority: data.priority } : {}),
-      ...(data.startDate !== undefined ? { startDate } : {}),
-      ...(data.dueDate !== undefined
-        ? { dueDate }
-        : {}),
-      ...(data.assigneeId !== undefined
-        ? { assigneeId: data.assigneeId }
-        : {}),
-      ...(data.status !== undefined
-        ? {
-            status: data.status,
-            // Ghi nhận thời điểm hoàn thành để tính đúng hạn / trễ hạn
-            completedAt:
-              data.status === "DONE"
-                ? task.status === "DONE"
-                  ? task.completedAt
-                  : new Date()
-                : null,
-          }
-        : {}),
+      title: data.title, description: data.description, result: data.result,
+      priority: data.priority, startDate, dueDate, assigneeId: data.assigneeId,
     },
-    include: { assignee: { select: { name: true } } },
   });
+  if (!mutation.ok) return { error: mutation.error };
+  if (mutation.replay) return {};
+  const updatedTask = mutation.current;
 
   const title = data.title ?? task.title;
   const statusChanged =
@@ -392,30 +385,22 @@ export async function updateTask(
 export async function moveTask(
   taskId: string,
   status: string,
-  order: number
+  order: number,
+  options?: { expectedUpdatedAt?: string; reviewApproverName?: string | null },
 ) {
   const task = await prisma.task.findUnique({ where: { id: taskId } });
   if (!task) return;
   const actor = await taskActor(taskId, "EDIT");
   const owner = ownerOf(task);
   if (task.status === TASK_CANCELLED) return;
-  if (!STATUS_KEYS.has(status) || !Number.isFinite(order)) return;
+  if ((!STATUS_KEYS.has(status) && !isTaskReviewStatus(status)) || !Number.isFinite(order)) return;
 
-  const updatedTask = await prisma.task.update({
-    where: { id: taskId },
-    data: {
-      status,
-      order,
-      // Ghi nhận thời điểm hoàn thành để tính đúng hạn / trễ hạn
-      completedAt:
-        status === "DONE"
-          ? task.status === "DONE"
-            ? task.completedAt
-            : new Date()
-          : null,
-    },
-    include: { assignee: { select: { name: true } } },
+  const mutation = await mutateTaskWithReview(prisma, actor, {
+    taskId, status, expectedUpdatedAt: options?.expectedUpdatedAt ?? task.updatedAt.toISOString(),
+    reviewApproverName: options?.reviewApproverName, data: { order },
   });
+  if (!mutation.ok || mutation.replay) return;
+  const updatedTask = mutation.current;
 
   // 🔔 Thay đổi trạng thái: người theo dõi nhận cập nhật; hoàn thành báo thêm người giao
   if (status !== task.status) {

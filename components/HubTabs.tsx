@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { canViewRevenue } from "@/lib/auth";
-import { creativeEnabled, financeEnabled, meetingsEnabled, crmEnabled } from "@/lib/features";
+import { creativeEnabled, financeEnabled, meetingsEnabled, crmEnabled, workloadEnabled } from "@/lib/features";
 import { canManageHr } from "@/lib/employeeRecords";
 import { hubForSection, visibleSections, type ActiveSection } from "@/lib/navigation";
 
@@ -26,6 +26,7 @@ export default async function HubTabs({
     showSuppliers: financeEnabled(),
     showHr: canManageHr({ role, isHrManager }),
     showCreative: creativeEnabled(),
+    showWorkload: workloadEnabled(),
   });
   if (sections.length < 2) return null;
 

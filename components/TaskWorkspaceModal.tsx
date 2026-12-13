@@ -21,7 +21,7 @@ import {
   removeFollower,
   updateTask,
 } from "@/app/actions/tasks";
-import { PRIORITIES, STATUSES, type MemberDTO, type TaskDTO } from "@/lib/types";
+import { taskExecutionPartyLabel, PRIORITIES, taskStatusLabel, type MemberDTO, type TaskDTO } from "@/lib/types";
 import DeadlineField, { toDeadlineLocalValue } from "@/components/DeadlineField";
 import Avatar from "@/components/Avatar";
 import CommentBody from "@/components/CommentBody";
@@ -30,7 +30,11 @@ import CommentComposer from "@/components/CommentComposer";
 import UserPicker from "@/components/UserPicker";
 import TaskFileSection from "@/components/TaskFileSection";
 import TaskAttributeSelect from "@/components/TaskAttributeSelect";
+import { taskStatusChoices } from "@/lib/workload/taskReviewRules";
 import { useInteraction } from "@/components/InteractionProvider";
+import TaskPlanFields from "@/components/workload/TaskPlanFields";
+
+const MODAL_CONTROLS = 'button, input, select, textarea, a[href], [tabindex], [contenteditable="true"]';
 
 const PRIORITY_DOT: Record<string, string> = {
   LOW: "bg-emerald-500",
@@ -42,12 +46,16 @@ const STATUS_DOT: Record<string, string> = {
   TODO: "bg-amber-500",
   IN_PROGRESS: "bg-blue-500",
   DONE: "bg-emerald-500",
+  WAITING_APPROVAL: "bg-violet-500",
+  CHANGES_REQUESTED: "bg-rose-500",
 };
 
 const STATUS_CLASS: Record<string, string> = {
   TODO: "bg-orange-50 text-orange-700",
   IN_PROGRESS: "bg-blue-50 text-blue-700",
   DONE: "bg-emerald-50 text-emerald-700",
+  WAITING_APPROVAL: "bg-violet-50 text-violet-700",
+  CHANGES_REQUESTED: "bg-rose-50 text-rose-700",
 };
 
 function formatMetadataDate(value: string | null) {
@@ -65,12 +73,17 @@ export default function TaskWorkspaceModal({
   task,
   members,
   currentUserId,
+  reviewEnabled = false,
   onClose,
+  planSection,
 }: {
   task: TaskDTO;
   members: MemberDTO[];
   currentUserId: string;
+  reviewEnabled?: boolean;
   onClose: () => void;
+  /** Phase 18: lịch kế hoạch nhiều ngày, tách khỏi hạn cam kết. */
+  planSection?: ReactNode;
 }) {
   const { notify } = useInteraction();
   const initialStartDate = task.startDate ? toDeadlineLocalValue(task.startDate) : "";
@@ -79,6 +92,10 @@ export default function TaskWorkspaceModal({
   const [description, setDescription] = useState(task.description ?? "");
   const [result, setResult] = useState(task.result ?? "");
   const [status, setStatus] = useState(task.status);
+  const [reviewApproverName, setReviewApproverName] = useState("");
+  const statusChoices = taskStatusChoices(task, currentUserId, reviewEnabled);
+  const showExecutionParty = reviewEnabled || (task.executionParty ?? "COMPANY") !== "COMPANY";
+  const submittingReview = status === "WAITING_APPROVAL" && task.status !== status;
   const [priority, setPriority] = useState(task.priority);
   const [assigneeId, setAssigneeId] = useState(task.assigneeId ?? "");
   const [openPicker, setOpenPicker] = useState<
@@ -88,13 +105,15 @@ export default function TaskWorkspaceModal({
   const [dueDate, setDueDate] = useState(initialDueDate);
   const [saving, startSaving] = useTransition();
   const [following, startFollowing] = useTransition();
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const closeButtonRef = useRef<HTMLButtonElement>(null);
   const followersPickerRef = useRef<HTMLDivElement>(null);
   const actionsPickerRef = useRef<HTMLDivElement>(null);
 
   const followerIds = new Set(task.followers.map((follower) => follower.id));
   const isFollowing = followerIds.has(currentUserId);
   const addableFollowers = members.filter((member) => !followerIds.has(member.userId));
-  const selectedStatus = STATUSES.find((item) => item.key === status) ?? STATUSES[0];
+  const selectedStatus = { key: status, label: taskStatusLabel(status) };
   const memberOptions = members.map((member) => ({
     id: member.userId,
     name: member.user.name,
@@ -118,6 +137,16 @@ export default function TaskWorkspaceModal({
   }
 
   useEffect(() => {
+    const trigger = document.activeElement;
+    closeButtonRef.current?.focus({ preventScroll: true });
+    return () => {
+      if (trigger instanceof HTMLElement && trigger.isConnected) {
+        trigger.focus({ preventScroll: true });
+      }
+    };
+  }, []);
+
+  useEffect(() => {
     if (!openPicker) return;
     const activePicker = openPicker;
     function closePicker(event: PointerEvent) {
@@ -139,17 +168,32 @@ export default function TaskWorkspaceModal({
   }, [openPicker]);
 
   useEffect(() => {
-    function closeModalOnEscape(event: KeyboardEvent) {
-      if (
-        event.key === "Escape" &&
-        !openPicker &&
-        !document.querySelector('[data-floating-layer][data-open="true"]')
-      ) {
+    function handleModalKey(event: KeyboardEvent) {
+      if (event.defaultPrevented || event.isComposing) return;
+      const dialog = dialogRef.current;
+      if (!dialog) return;
+      const active = document.activeElement;
+      const floating = document.querySelector('[data-floating-layer][data-open="true"]');
+      if (event.key === "Escape" && !openPicker && !floating) {
+        event.preventDefault();
         requestClose();
       }
+      if (event.key !== "Tab" || floating || active?.closest("[data-floating-layer]")) return;
+
+      const controls = [...dialog.querySelectorAll<HTMLElement>(MODAL_CONTROLS)].filter(
+        (node) => node.tabIndex >= 0 && !node.matches(":disabled") &&
+          !node.closest("[inert]") && node.getClientRects().length > 0 &&
+          getComputedStyle(node).visibility === "visible",
+      );
+      const first = controls[0];
+      const last = controls.at(-1);
+      if (!dialog.contains(active) || active === dialog || active === (event.shiftKey ? first : last)) {
+        event.preventDefault();
+        ((event.shiftKey ? last : first) ?? dialog).focus();
+      }
     }
-    document.addEventListener("keydown", closeModalOnEscape);
-    return () => document.removeEventListener("keydown", closeModalOnEscape);
+    document.addEventListener("keydown", handleModalKey);
+    return () => document.removeEventListener("keydown", handleModalKey);
   });
 
   function toggleFollow() {
@@ -194,6 +238,8 @@ export default function TaskWorkspaceModal({
           description: description.trim() || null,
           result: result.trim() || null,
           status,
+          expectedUpdatedAt: task.updatedAt,
+          ...(submittingReview ? { reviewApproverName } : {}),
           priority,
           assigneeId: assigneeId || null,
           startDate: startDate ? new Date(startDate).toISOString() : null,
@@ -231,6 +277,8 @@ export default function TaskWorkspaceModal({
       onClick={requestClose}
     >
       <div
+        ref={dialogRef}
+        tabIndex={-1}
         role="dialog"
         aria-modal="true"
         aria-labelledby={`task-title-${task.id}`}
@@ -266,7 +314,7 @@ export default function TaskWorkspaceModal({
                 {isFollowing ? "Đang theo dõi" : "Theo dõi"}
               </span>
             </button>
-            <button type="button" onClick={requestClose} className="tf-icon-button !h-9 !min-h-9 !w-9" aria-label="Đóng">
+            <button ref={closeButtonRef} type="button" onClick={requestClose} className="tf-icon-button !h-9 !min-h-9 !w-9" aria-label="Đóng">
               <X size={17} aria-hidden="true" />
             </button>
           </div>
@@ -337,7 +385,11 @@ export default function TaskWorkspaceModal({
             <aside className="space-y-5 bg-white p-4 sm:p-6 lg:bg-zinc-50/70">
               <section className="space-y-4" aria-labelledby={`task-details-${task.id}`}>
                 <h2 id={`task-details-${task.id}`} className="text-xs font-semibold uppercase tracking-[0.08em] text-zinc-400">Thông tin</h2>
-                <TaskAttributeSelect label="Trạng thái" value={status} onChange={setStatus} options={STATUSES} dotClasses={STATUS_DOT} />
+                <TaskAttributeSelect label="Trạng thái" value={status} onChange={setStatus} options={statusChoices} dotClasses={STATUS_DOT} />
+                {submittingReview && <label className="block text-xs font-medium text-zinc-500">
+                  Người duyệt phía khách
+                  <input className="tf-field mt-1 w-full" value={reviewApproverName} onChange={(event) => setReviewApproverName(event.target.value)} maxLength={160} />
+                </label>}
                 <label className="block">
                   <span className="text-xs font-medium text-zinc-500">Người làm</span>
                   <UserPicker value={assigneeId} onChange={setAssigneeId} options={memberOptions} placeholder="Chọn người làm" emptyLabel="— Chưa gán —" ariaLabel="Người làm" className="mt-1" />
@@ -345,7 +397,14 @@ export default function TaskWorkspaceModal({
 
                 <TaskAttributeSelect label="Độ ưu tiên" value={priority} onChange={setPriority} options={PRIORITIES} dotClasses={PRIORITY_DOT} />
 
-                <DeadlineField label="Hạn chót" startValue={startDate} value={dueDate} onStartChange={setStartDate} onChange={setDueDate} />
+                {showExecutionParty && <dl className="space-y-1">
+                  <dt className="text-xs font-medium text-zinc-500">Bên thực hiện</dt>
+                  <dd className="text-sm text-zinc-900">{taskExecutionPartyLabel(task.executionParty)}</dd>
+                  {task.externalPartyName && <dd className="break-words text-sm text-zinc-600">{task.externalPartyName}</dd>}
+                </dl>}
+                {planSection ?? (reviewEnabled && <TaskPlanFields key={task.id} taskId={task.id} />)}
+
+                <DeadlineField label={planSection || reviewEnabled ? "Hạn cam kết" : "Hạn chót"} startValue={startDate} value={dueDate} onStartChange={setStartDate} onChange={setDueDate} />
               </section>
 
               <section className="border-t border-zinc-200 pt-5">

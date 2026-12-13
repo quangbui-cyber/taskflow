@@ -1,3 +1,4 @@
+import { taskReviewEntryEnabled } from "@/lib/workload/taskReview";
 import Link from "next/link";
 import { parseCommentMentions } from "@/lib/commentMentions";
 import {
@@ -26,7 +27,10 @@ import ProjectFilesPanel from "@/components/ProjectFilesPanel";
 import ProjectFinancePanel from "@/components/ProjectFinancePanel";
 import ProjectStatusSelect from "@/components/ProjectStatusSelect";
 import MeetingComposer from "@/components/MeetingComposer";
-import { financeEnabled, meetingsEnabled } from "@/lib/features";
+import { financeEnabled, meetingsEnabled, workloadEnabled } from "@/lib/features";
+import ProjectTaskViews from "@/components/workload/ProjectTaskViews";
+import { stageAApi } from "@/lib/workload/stageAData";
+import { addDays, todayVN } from "@/lib/workload/timelineDates";
 import { crmAllowed } from "@/lib/crm/access";
 import { loadMeetingComposerData } from "@/lib/meetingComposerData";
 import {
@@ -63,10 +67,10 @@ export default async function ProjectPage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ tab?: string; task?: string; google?: string; chat?: string }>;
+  searchParams: Promise<{ tab?: string; task?: string; google?: string; chat?: string; view?: string }>;
 }) {
   const { id } = await params;
-  const { tab, task: requestedTaskId, google: googleResult, chat: chatIntent } = await searchParams;
+  const { tab, task: requestedTaskId, google: googleResult, chat: chatIntent, view: requestedView } = await searchParams;
   const user = await requireUser();
   const crmOn = await crmAllowed(user);
   const project = await prisma.project.findUnique({
@@ -251,6 +255,7 @@ export default async function ProjectPage({
     user: m.user,
   }));
 
+  const reviewEnabled = await taskReviewEntryEnabled(prisma);
   const tasks: TaskDTO[] = project.tasks.map((t) => ({
     id: t.id,
     fromOpportunity: crmOn && t.sourceOpportunityId !== null,
@@ -258,6 +263,8 @@ export default async function ProjectPage({
     description: t.description,
     result: t.result,
     status: t.status,
+    executionParty: t.executionParty,
+    externalPartyName: t.externalPartyName,
     priority: t.priority,
     startDate: t.startDate?.toISOString() ?? null,
     dueDate: t.dueDate?.toISOString() ?? null,
@@ -315,6 +322,14 @@ export default async function ProjectPage({
   const initialTaskId = project.tasks.some((task) => task.id === requestedTaskId)
     ? requestedTaskId ?? null
     : null;
+
+  // Phase 18 Stage A: Gantt dùng chung task với Kanban, chỉ khi bật Điều phối.
+  const timelineWindow = { from: addDays(todayVN(), -21), to: addDays(todayVN(), 69) };
+  const timelineResult =
+    workloadEnabled() && activeTab === "tasks"
+      ? await (await stageAApi()).getProjectTimeline({ projectId: project.id, ...timelineWindow })
+      : null;
+  const timeline = timelineResult?.ok ? timelineResult.data : null;
 
   // Tab Tài chính mở toàn màn hình (không thanh bên, đầu trang gọn) để bảng IC có đủ chỗ.
   if (activeTab === "finance") {
@@ -639,13 +654,28 @@ export default async function ProjectPage({
             />
           </div>
         ) : (
-          <Board
-            projectId={project.id}
-            tasks={tasks}
-            members={members}
-            currentUserId={user.id}
-            initialTaskId={initialTaskId}
-          />
+          timeline ? (
+            <ProjectTaskViews
+              reviewEnabled={reviewEnabled}
+              projectId={project.id}
+              tasks={tasks}
+              members={members}
+              currentUserId={user.id}
+              initialTaskId={initialTaskId}
+              initialView={requestedView === "gantt" ? "gantt" : "kanban"}
+              timeline={timeline}
+              window={timelineWindow}
+            />
+          ) : (
+            <Board
+              reviewEnabled={reviewEnabled}
+              projectId={project.id}
+              tasks={tasks}
+              members={members}
+              currentUserId={user.id}
+              initialTaskId={initialTaskId}
+            />
+          )
         )}
       </main>
     </div>

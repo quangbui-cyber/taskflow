@@ -13,6 +13,7 @@ import { formatMeetingTime, vnDayRange } from "@/lib/meetings";
 import { ARCHIVED_PROJECT_STATUS_KEYS, OPEN_TASK_STATUS_FILTER } from "@/lib/types";
 import { digestCrmTasksWhere, taskOwnerSelect, toTaskOwnerDisplay } from "@/lib/taskQueries";
 import { ownerNotificationFields } from "@/lib/workOwner";
+import { createApprovalWaitReminders, TASK_APPROVAL_WAITING } from "@/lib/workload/approvalReminders";
 
 // Đọc/ghi database nên phải chạy trên Node runtime, không dùng edge.
 export const runtime = "nodejs";
@@ -226,6 +227,17 @@ export async function GET(request: Request) {
       });
     }
 
+    const approvalWaitReminders = await withDatabaseRetry(() => createApprovalWaitReminders(prisma));
+    if (approvalWaitReminders.length) {
+      after(async () => {
+        const results = await Promise.allSettled(approvalWaitReminders.map((row) => deliverPush([row.userId], {
+          type: row.type, message: row.message, taskId: row.taskId ?? undefined, projectId: row.projectId ?? undefined,
+          clientId: row.clientId ?? undefined, opportunityId: row.opportunityId ?? undefined,
+        })));
+        if (results.some((result) => result.status === "rejected")) console.warn("Some approval reminders could not be delivered.");
+      });
+    }
+
     // Nhắc mọi người về các cuộc họp diễn ra trong hôm nay (một lần mỗi ngày cho mỗi người).
     const today = vnDayRange();
     // Lịch họp đang tạm ẩn thì không nhắc họp.
@@ -296,6 +308,7 @@ export async function GET(request: Request) {
           createdAt: {
             lt: new Date(Date.now() - 30 * 24 * 60 * 60 * 1000),
           },
+          OR: [{ type: { not: TASK_APPROVAL_WAITING } }, { task: { is: { status: { not: "WAITING_APPROVAL" } } } }],
         },
       })
     );
@@ -313,6 +326,7 @@ export async function GET(request: Request) {
       projects: projects.length,
       reminders,
       meetingReminders,
+      approvalWaitReminders: approvalWaitReminders.length,
       meetingRecaps,
       chat: { sent, skipped, failed },
     });

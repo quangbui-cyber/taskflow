@@ -1,5 +1,6 @@
 import type { GoogleChatIcon, GoogleChatMessage, GoogleChatSection, GoogleChatWidget } from "./googleChat";
 import { daysUntil, hasTime } from "./dates";
+import { isTaskReviewStatus, taskStatusLabel } from "./types";
 
 /**
  * Thẻ Google Chat gửi vào nhóm của dự án. Bố cục chung:
@@ -32,6 +33,8 @@ const STATUS_STYLE: Record<string, { label: string; color: string; symbol: strin
   TODO: { label: "Cần làm", color: "#b06000", symbol: "●" },
   IN_PROGRESS: { label: "Đang làm", color: "#1a73e8", symbol: "●" },
   DONE: { label: "Hoàn thành", color: "#188038", symbol: "✓" },
+  WAITING_APPROVAL: { label: taskStatusLabel("WAITING_APPROVAL"), color: "#6d28d9", symbol: "●" },
+  CHANGES_REQUESTED: { label: taskStatusLabel("CHANGES_REQUESTED"), color: "#be123c", symbol: "●" },
 };
 
 function statusText(value: string, html: boolean) {
@@ -110,6 +113,7 @@ function taskHeadline(input: TaskChatInput) {
   if (input.event === "assignee_changed") return "👤 Đổi người phụ trách";
   if (input.status === "DONE") return "✅ Đã hoàn thành";
   if (input.status === "IN_PROGRESS") return "▶️ Bắt đầu làm";
+  if (isTaskReviewStatus(input.status)) return taskStatusLabel(input.status);
   return "🔄 Cập nhật trạng thái";
 }
 
