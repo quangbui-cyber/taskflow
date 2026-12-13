@@ -39,7 +39,7 @@ export default function TouchpointDialog(props: TouchpointDialogProps) {
   const open = props.open ?? localOpen;
   const setOpen = (value: boolean) => { if (props.open === undefined) setLocalOpen(value); props.onOpenChange?.(value); };
   return <>
-    {props.renderTrigger !== false && <button type="button" className={`tf-button-${props.triggerVariant}`} disabled={!props.options.clients.length} onClick={() => setOpen(true)}>{props.triggerLabel ?? "Ghi điểm chạm"}</button>}
+    {props.renderTrigger !== false && <button type="button" className={`tf-button-${props.triggerVariant}`} disabled={!props.options.clients.length} onClick={() => setOpen(true)}>{props.triggerLabel ?? (props.prefill?.completeTaskId ? "Ghi kết quả việc" : "Ghi điểm chạm")}</button>}
     {open && <TouchpointDialogBody {...props} onClose={() => setOpen(false)} />}
   </>;
 }
@@ -56,6 +56,7 @@ function TouchpointDialogBody({ options, prefill = {}, lockClient, onSaved, onCl
   const router = useRouter();
   const client = options.clients.find(c => c.id === state.clientId);
   const opening = state.outcomeLevel === 4 && !state.opportunityId && state.openOpportunity;
+  const actionLabel = state.completeTaskId ? "Ghi kết quả việc" : "Ghi điểm chạm";
   const dirty = initial !== JSON.stringify(state);
   function set<K extends keyof TouchpointForm>(key: K, value: TouchpointForm[K]) {
     setState(s => ({ ...s, [key]: value }));
@@ -122,12 +123,12 @@ function TouchpointDialogBody({ options, prefill = {}, lockClient, onSaved, onCl
   }
   return <CrmDialogFrame
     open
-    title={client ? `Ghi điểm chạm · ${client.name}` : "Ghi điểm chạm"}
+    title={client ? `${actionLabel} · ${client.name}` : actionLabel}
     dirty={dirty}
     pending={pending}
     onClose={onClose}
     onSubmit={submit}
-    submitLabel="Lưu điểm chạm"
+    submitLabel={state.completeTaskId ? "Lưu và hoàn tất việc" : "Lưu điểm chạm"}
   >
     <div ref={root} className="space-y-4">
       {field("clientId", "Khách hàng", <select

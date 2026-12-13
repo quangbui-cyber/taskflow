@@ -53,9 +53,9 @@ export default function OpportunityNextStep({ nextStep, clientId, opportunityId,
     </div>
     <div className="flex flex-wrap gap-2">
       {nextStep ? <>
-        {canComplete && canAct && <TouchpointDialog options={options} lockClient triggerLabel="Xong, đặt việc tiếp" triggerVariant="secondary" prefill={{ ...prefill, completeTaskId: nextStep.taskId }} />}
+        {canComplete && canAct && <TouchpointDialog options={options} lockClient triggerVariant="secondary" prefill={{ ...prefill, completeTaskId: nextStep.taskId }} />}
         {canComplete && <button type="button" className="tf-button-secondary" disabled={pending || isEscalated} aria-busy={pending} onClick={escalate}>{pending && <span className="tf-spinner" aria-hidden="true" />}{isEscalated ? "Đã nhờ AD/AM" : "Nhờ AD/AM hỗ trợ"}</button>}
-      </> : canSetNext && canAct && <TouchpointDialog options={options} lockClient triggerLabel="Đặt việc tiếp theo" triggerVariant="secondary" prefill={prefill} />}
+      </> : canSetNext && canAct && <TouchpointDialog options={options} lockClient triggerVariant="secondary" prefill={prefill} />}
     </div>
   </section>;
 }

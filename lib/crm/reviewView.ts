@@ -20,8 +20,8 @@ export function rowActionsFor(group: ReviewRow["group"], row: Pick<ReviewRow, "p
   if (can.escalate && row.taskId && row.reason?.key !== "ESCALATED") menu.push("ESCALATE");
   return { primary: can.logResult ? group === "NO_NEXT_STEP" ? "SET_NEXT_STEP" : "LOG_RESULT" : null, secondary, menu };
 }
-export function reviewPrimaryLabel(primary: ReviewPrimary): string | null {
-  return primary === "LOG_RESULT" ? "Ghi kết quả" : primary === "SET_NEXT_STEP" ? "Đặt việc tiếp theo" : primary === "ASSIGN_PIC" ? "Giao PIC" : null;
+export function reviewPrimaryLabel(primary: ReviewPrimary, completeTaskId?: string | null): string | null {
+  return primary === "LOG_RESULT" || primary === "SET_NEXT_STEP" && completeTaskId ? "Ghi kết quả việc" : primary === "SET_NEXT_STEP" ? "Ghi điểm chạm" : primary === "ASSIGN_PIC" ? "Giao PIC" : null;
 }
 function dayDiff(from: Date, to: Date): number {
   return Math.round((vnDayStart(to).getTime() - vnDayStart(from).getTime()) / DAY);

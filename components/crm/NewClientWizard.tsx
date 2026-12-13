@@ -24,7 +24,7 @@ const REASON: Record<DuplicateMatch["reason"], string> = { TAX_CODE: "cùng MST"
 export default function NewClientWizard({ options }: { options: NewClientWizardOptions }) {
   const [open, setOpen] = useState(false);
   return <>
-    <button type="button" className="tf-button-primary" onClick={() => setOpen(true)}>+ Thêm khách</button>
+    <button type="button" className="tf-button-primary" onClick={() => setOpen(true)}>+ Thêm khách tiềm năng</button>
     {open && <WizardBody options={options} onClose={() => setOpen(false)} />}
   </>;
 }
@@ -106,10 +106,10 @@ function WizardBody({ options, onClose }: { options: NewClientWizardOptions; onC
     <div className="flex flex-wrap gap-2">
       {step < 2 && <button type="submit" className="tf-button-secondary" disabled={pending || blocked} aria-busy={pending}>{pending && <span className="tf-spinner" aria-hidden="true" />}Tạo ngay</button>}
       {step < 2 ? <button type="button" className="tf-button-primary" disabled={pending} onClick={() => { if (step === 0 && !form.name.trim()) { fail("name", "Nhập tên khách."); return; } setStep(s => s + 1); }}>Tiếp: {STEPS[step + 1]}</button>
-        : <button type="submit" className="tf-button-primary" disabled={pending || blocked} aria-busy={pending}>{pending && <span className="tf-spinner" aria-hidden="true" />}Tạo khách</button>}
+        : <button type="submit" className="tf-button-primary" disabled={pending || blocked} aria-busy={pending}>{pending && <span className="tf-spinner" aria-hidden="true" />}Tạo khách tiềm năng</button>}
     </div>
   </div>;
-  return <CrmDialogFrame open title="Thêm khách hàng" dirty={snapshot !== JSON.stringify(form)} pending={pending} onClose={onClose} onSubmit={submit} submitLabel="Tạo khách" footer={footer}>
+  return <CrmDialogFrame open title="Thêm khách tiềm năng" dirty={snapshot !== JSON.stringify(form)} pending={pending} onClose={onClose} onSubmit={submit} submitLabel="Tạo khách tiềm năng" footer={footer}>
     <div ref={root} className="space-y-4">
       <ol aria-label="Các bước" className="grid grid-cols-3 gap-1.5">{STEPS.map((label, index) => <li key={label} aria-current={index === step ? "step" : undefined}>
         <span aria-hidden="true" className={`block h-1 rounded-full ${index <= step ? "bg-brand-400" : "bg-zinc-200"}`} />

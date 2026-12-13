@@ -105,7 +105,7 @@ export default function ReviewRow({ row, actions, dialogOptions, accounts, now, 
     } else if (panel === "ASSIGN") run(() => assignCrmTaskAction({ taskId: row.taskId, assigneeId: assignee, dueDate: due }), "ASSIGNED");
     else if (panel === "ASSIGN_PIC") run(() => assignClientPicAction(row.client.id, pic, row.client.version), "ASSIGNED");
   }
-  const primaryLabel = variant === "compact" && actions.primary === "SET_NEXT_STEP" ? "Đặt việc" : reviewPrimaryLabel(actions.primary);
+  const primaryLabel = reviewPrimaryLabel(actions.primary, row.prefill.completeTaskId);
   const sentence = reviewRowSentence(row, now, cadenceWeeks);
   const toneClass = sentence.lateTone === "late" ? "bg-[#fff4ed] text-[#c2410c]" : sentence.lateTone === "warn" ? "bg-[#fff7e6] text-[#b86a08]" : "text-zinc-500";
   const context = [sentence.why, sentence.lastTouch, row.opportunity && `Cơ hội: ${row.opportunity.name}`].filter(Boolean).join(" · ");
