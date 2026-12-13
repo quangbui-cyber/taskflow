@@ -4,8 +4,8 @@ import { revalidatePath } from "next/cache";
 import { workloadEnabled } from "@/lib/features";
 import { stageAApi } from "@/lib/workload/stageAData";
 import type {
-  ActionResult, ApplyTemplateInput, CalendarInput, DependencyInput, GroupInput, MilestoneConstraintInput,
-  MilestoneInput, PlanPatch, SaveTemplateInput,
+  ActionResult, ApplyTaskTemplateInput, ApplyTemplateInput, CalendarInput, ChecklistItemInput, DependencyInput, GroupInput,
+  MilestoneConstraintInput, MilestoneInput, PlanPatch, SaveTaskTemplateInput, SaveTemplateInput,
 } from "@/lib/workload/stageAContract";
 
 const unavailable = { ok: false, code: "UNAVAILABLE", message: "Chưa thực hiện được thao tác Điều phối" } as const;
@@ -96,4 +96,42 @@ export async function saveTemplateAction(input: SaveTemplateInput) {
 
 export async function deleteTemplateAction(id: string, expectedVersion: number) {
   return run(undefined, (api) => api.deleteTemplate({ id, expectedVersion }));
+}
+
+// ---------- W-63: template việc, checklist, việc con ----------
+
+export async function listTaskTemplatesAction() {
+  return run(undefined, (api) => api.listTaskTemplates(), false);
+}
+
+export async function getTaskTemplateAction(id: string) {
+  return run(undefined, (api) => api.getTaskTemplate({ id }), false);
+}
+
+export async function saveTaskTemplateAction(input: SaveTaskTemplateInput) {
+  return run(undefined, (api) => api.saveTaskTemplate(input));
+}
+
+export async function deleteTaskTemplateAction(id: string, expectedVersion: number) {
+  return run(undefined, (api) => api.deleteTaskTemplate({ id, expectedVersion }));
+}
+
+export async function getTaskStepsAction(taskId: string) {
+  return run(undefined, (api) => api.getTaskSteps({ taskId }), false);
+}
+
+export async function applyTaskTemplateAction(projectId: string, input: ApplyTaskTemplateInput) {
+  return run(projectId, (api) => api.applyTaskTemplate(input));
+}
+
+export async function saveChecklistItemAction(projectId: string, input: ChecklistItemInput) {
+  return run(projectId, (api) => api.saveChecklistItem(input));
+}
+
+export async function deleteChecklistItemAction(projectId: string, id: string, expectedVersion: number) {
+  return run(projectId, (api) => api.deleteChecklistItem({ id, expectedVersion }));
+}
+
+export async function addSubtaskAction(projectId: string, parentTaskId: string, title: string) {
+  return run(projectId, (api) => api.addSubtask({ parentTaskId, title }));
 }

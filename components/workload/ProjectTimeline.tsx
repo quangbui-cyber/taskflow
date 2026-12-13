@@ -59,7 +59,7 @@ type Row =
   | { kind: "milestones"; key: string }
   | { kind: "group"; key: string; group: TimelineGroupDTO; depth: number; stt: string; span: [ISODate, ISODate] | null; taskCount: number }
   | { kind: "section"; key: string; label: string; count: number }
-  | { kind: "task"; key: string; task: TaskDTO; plan: TaskPlanDTO; depth: number }
+  | { kind: "task"; key: string; task: TaskDTO; plan: TaskPlanDTO; depth: number; sub?: boolean }
   | { kind: "add"; key: string; groupId: string | null; depth: number };
 
 /** Chữ trạng thái. Cần làm để xám vì đỏ dành cho ô Kết thúc trễ hạn. */
@@ -148,8 +148,25 @@ export default function ProjectTimeline({
   const rows = useMemo<Row[]>(() => {
     const result: Row[] = [{ kind: "milestones", key: "milestones" }];
     const planOf = (task: TaskDTO) => plans.get(task.id);
-    const planned = visibleTasks.filter((task) => planOf(task)?.plannedStartOn);
-    const unplanned = visibleTasks.filter((task) => !planOf(task)?.plannedStartOn);
+    // W-63: việc con đi ngay dưới việc cha, không xếp theo nhóm riêng.
+    const visibleIds = new Set(visibleTasks.map((task) => task.id));
+    const childrenOf = new Map<string, TaskDTO[]>();
+    for (const item of timeline.taskSteps) {
+      const child = visibleTasks.find((task) => task.id === item.taskId);
+      if (!child || !item.parentTaskId || !visibleIds.has(item.parentTaskId)) continue;
+      childrenOf.set(item.parentTaskId, [...(childrenOf.get(item.parentTaskId) ?? []), child]);
+    }
+    const childIds = new Set([...childrenOf.values()].flat().map((task) => task.id));
+    const roots = visibleTasks.filter((task) => !childIds.has(task.id));
+    const planned = roots.filter((task) => planOf(task)?.plannedStartOn);
+    const unplanned = roots.filter((task) => !planOf(task)?.plannedStartOn);
+    const pushTask = (task: TaskDTO, plan: TaskPlanDTO, depth: number) => {
+      result.push({ kind: "task", key: task.id, task, plan, depth });
+      (childrenOf.get(task.id) ?? [])
+        .map((child) => ({ child, plan: plans.get(child.id) ?? emptyPlan(child) }))
+        .sort((a, b) => (a.plan.plannedEndOn ?? "9999").localeCompare(b.plan.plannedEndOn ?? "9999") || a.child.order - b.child.order)
+        .forEach(({ child, plan: childPlan }) => result.push({ kind: "task", key: child.id, task: child, plan: childPlan, depth: depth + 1, sub: true }));
+    };
     const groupIds = new Set(timeline.groups.map((group) => group.id));
     const byStart = (a: TaskDTO, b: TaskDTO) =>
       (planOf(a)!.plannedStartOn! + a.order).localeCompare(planOf(b)!.plannedStartOn! + b.order);
@@ -176,12 +193,12 @@ export default function ProjectTimeline({
       planned
         .filter((task) => planOf(task)!.groupId === group.id)
         .sort(byStart)
-        .forEach((task) => result.push({ kind: "task", key: task.id, task, plan: planOf(task)!, depth: depth + 1 }));
+        .forEach((task) => pushTask(task, planOf(task)!, depth + 1));
       // Việc đã thuộc nhóm nhưng chưa có lịch nằm ngay trong nhóm, kéo trên dòng để đặt lịch.
       unplanned
         .filter((task) => planOf(task)?.groupId === group.id)
         .sort((a, b) => a.order - b.order)
-        .forEach((task) => result.push({ kind: "task", key: task.id, task, plan: planOf(task)!, depth: depth + 1 }));
+        .forEach((task) => pushTask(task, planOf(task)!, depth + 1));
       timeline.groups
         .filter((child) => child.parentId === group.id)
         .sort((a, b) => a.sortOrder - b.sortOrder)
@@ -197,16 +214,25 @@ export default function ProjectTimeline({
     const ungrouped = planned.filter((task) => !groupIds.has(planOf(task)!.groupId ?? "")).sort(byStart);
     if (ungrouped.length) {
       result.push({ kind: "section", key: "s-ungrouped", label: "Chưa xếp nhóm", count: ungrouped.length });
-      ungrouped.forEach((task) => result.push({ kind: "task", key: task.id, task, plan: planOf(task)!, depth: 1 }));
+      ungrouped.forEach((task) => pushTask(task, planOf(task)!, 1));
     }
     const looseUnplanned = unplanned.filter((task) => !groupIds.has(planOf(task)?.groupId ?? ""));
     result.push({ kind: "section", key: "s-unplanned", label: "Chưa lên kế hoạch", count: looseUnplanned.length });
     looseUnplanned
       .sort((a, b) => a.order - b.order)
-      .forEach((task) => result.push({ kind: "task", key: task.id, task, plan: plans.get(task.id) ?? emptyPlan(task), depth: 1 }));
+      .forEach((task) => pushTask(task, plans.get(task.id) ?? emptyPlan(task), 1));
     if (adding === "add-none") result.push({ kind: "add", key: "add-none", groupId: null, depth: 1 });
     return result;
-  }, [visibleTasks, plans, timeline.groups, adding]);
+  }, [visibleTasks, plans, timeline.groups, timeline.taskSteps, adding]);
+
+  const stepProgress = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const item of timeline.taskSteps) {
+      const total = item.checklistTotal + item.subtaskTotal;
+      if (total) map.set(item.taskId, `${item.checklistDone + item.subtaskDone}/${total}`);
+    }
+    return map;
+  }, [timeline.taskSteps]);
 
   const firstGroupId = timeline.groups
     .filter((group) => !group.parentId)
@@ -795,6 +821,7 @@ export default function ProjectTimeline({
             }
             const { task, plan } = row;
             const range = displayed(plan);
+            const progress = stepProgress.get(task.id);
             const assignee = task.assigneeId ? memberById.get(task.assigneeId) : undefined;
             const due = task.dueDate ? isoToDateVN(task.dueDate) : null;
             const isPending = pending?.taskId === task.id || drag?.taskId === task.id;
@@ -817,13 +844,20 @@ export default function ProjectTimeline({
                 <div className={`${leftW} sticky left-0 z-30 flex shrink-0 items-center border-r border-zinc-200 pr-2 text-xs ${justCreated === task.id ? "bg-brand-50" : "bg-white group-hover/row:bg-zinc-50"}`}>
                   <span className={COL.stt} />
                   <span className="min-w-0 flex-1" style={{ paddingLeft: indent(row.depth) }}>
-                    <button
-                      type="button"
-                      onClick={() => onOpenTask(task.id)}
-                      className={`block max-w-full truncate text-left text-sm hover:underline ${done ? "text-zinc-400 line-through" : "text-zinc-800"}`}
-                    >
-                      {task.title}
-                    </button>
+                    <span className="flex min-w-0 items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => onOpenTask(task.id)}
+                        className={`min-w-0 truncate text-left hover:underline ${row.sub ? "text-[13px]" : "text-sm"} ${done ? "text-zinc-400 line-through" : row.sub ? "text-zinc-600" : "text-zinc-800"}`}
+                      >
+                        {task.title}
+                      </button>
+                      {progress && (
+                        <span className="shrink-0 text-[11px] tabular-nums text-zinc-400" title="Bước đã xong">
+                          {progress}
+                        </span>
+                      )}
+                    </span>
                   </span>
                   <span className="flex w-6 shrink-0 items-center gap-1.5 sm:w-[96px]" title={assignee?.user.name}>
                     {assignee && (

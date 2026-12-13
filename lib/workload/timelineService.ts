@@ -114,6 +114,7 @@ export async function getProjectTimeline(
       projectId: input.projectId, asOf, calendar, groups: graph.groups, milestones: graph.milestones,
       milestoneConstraints: graph.constraints, plans: graph.plans, dependencies: graph.edges.map(dependencyDTO),
       conflicts: graphConflicts(graph), canEditStructure: canEdit, canEditCalendar: canEdit && actorRow.role === "ADMIN",
+      taskSteps: [],
     } };
   });
 }

@@ -123,7 +123,7 @@ function buildDraft(template: Template, targetGroups: TargetGroup[], rows: Calen
     if (end.date < start.date) return invalid;
     tasks.push({
       key, title, groupKey, startOffset, endOffset, plannedStartOn: start.date, plannedEndOn: end.date,
-      shifted: start.shifted || end.shifted, inPast: end.date < today,
+      shifted: start.shifted || end.shifted, inPast: end.date < today, taskTemplate: null,
     });
   }
   for (const { key, title, offset, isFixed, isEventDay } of template.milestones) {

@@ -55,6 +55,7 @@ export default function Board({
   initialTaskId,
   plans,
   planSectionFor,
+  stepsSectionFor,
   onOpenTaskChange,
 }: {
   projectId: string;
@@ -66,6 +67,8 @@ export default function Board({
   /** Phase 18: lịch kế hoạch theo taskId, chỉ có khi bật Điều phối. */
   plans?: Map<string, TaskPlanDTO>;
   planSectionFor?: (task: TaskDTO) => ReactNode;
+  /** W-63: checklist và việc con; openTask mở việc khác (việc con, việc cha) trong cùng hộp thoại. */
+  stepsSectionFor?: (task: TaskDTO, openTask: (taskId: string) => void) => ReactNode;
   onOpenTaskChange?: (taskId: string | null) => void;
 }) {
   const { notify } = useInteraction();
@@ -448,12 +451,14 @@ export default function Board({
 
       {openTask && (
         <TaskWorkspaceModal
+          key={openTask.id}
           task={openTask}
           members={members}
           currentUserId={currentUserId}
           reviewEnabled={reviewEnabled}
           onClose={() => setOpenTaskId(null)}
           planSection={planSectionFor?.(openTask)}
+          stepsSection={stepsSectionFor?.(openTask, setOpenTaskId)}
         />
       )}
     </div>

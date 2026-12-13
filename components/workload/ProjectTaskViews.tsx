@@ -8,6 +8,7 @@ import ProjectTimeline from "@/components/workload/ProjectTimeline";
 import TaskPlanPanel from "@/components/workload/TaskPlanPanel";
 import EventCountdown from "@/components/workload/EventCountdown";
 import { pickEventDate } from "@/lib/workload/timelineDates";
+import TaskStepsPanel from "@/components/workload/TaskStepsPanel";
 import type { MemberDTO, TaskDTO } from "@/lib/types";
 import type { ISODate, ProjectTimelineDTO, TaskPlanDTO, TimelineConflictDTO } from "@/lib/workload/stageAContract";
 
@@ -87,6 +88,10 @@ export default function ProjectTaskViews({
     );
   };
 
+  const stepsSectionFor = (task: TaskDTO, open: (taskId: string) => void) => (
+    <TaskStepsPanel key={task.id} projectId={projectId} task={task} tasks={tasks} members={members} calendar={timeline.calendar} onOpenTask={open} />
+  );
+
   const eventDate = pickEventDate(
     timeline.asOf,
     timeline.milestones.filter((milestone) => milestone.isEventDay).map((milestone) => milestone.onDate),
@@ -141,6 +146,7 @@ export default function ProjectTaskViews({
           plans={plans}
           planSectionFor={planSectionFor}
           onOpenTaskChange={openTask}
+          stepsSectionFor={stepsSectionFor}
         />
       ) : (
         <ProjectTimeline
@@ -160,12 +166,14 @@ export default function ProjectTaskViews({
 
       {ganttTask && (
         <TaskWorkspaceModal
+          key={ganttTask.id}
           task={ganttTask}
           members={members}
           currentUserId={currentUserId}
           reviewEnabled={reviewEnabled}
           onClose={() => openTask(null)}
           planSection={planSectionFor(ganttTask)}
+          stepsSection={stepsSectionFor(ganttTask, openTask)}
         />
       )}
     </div>

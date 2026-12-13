@@ -13,6 +13,8 @@ import {
   applyTimelineTemplate, deleteTimelineTemplate, listTimelineTemplates, previewTimelineTemplate, saveTimelineTemplate,
 } from "./timelineTemplates";
 
+const taskStepsUnavailable = { ok: false, code: "UNAVAILABLE", message: "Các bước của việc chưa dùng được" } as const;
+
 export async function stageAApi(): Promise<WorkloadStageAApi> {
   const { id } = await requireUser();
   const actor = { id };
@@ -39,5 +41,18 @@ export async function stageAApi(): Promise<WorkloadStageAApi> {
     deleteTemplate: (input) => deleteTimelineTemplate(prisma, actor, input),
     getPortfolioOverview: (filters) => queryPortfolio(prisma, actor, { ...filters, asOf: filters.asOf ?? todayVN() }),
     getCompanySchedule: (filters) => querySchedule(prisma, actor, { ...filters, asOf: filters.asOf ?? todayVN() }),
+    // W-63 mới có UI và contract. Backend (schema checklist, việc con, template việc) chưa làm:
+    // đọc trả rỗng, ghi báo chưa hỗ trợ, để màn hình không lỗi.
+    listTaskTemplates: async () => ({ ok: true, data: [] }),
+    getTaskTemplate: async () => taskStepsUnavailable,
+    saveTaskTemplate: async () => taskStepsUnavailable,
+    deleteTaskTemplate: async () => taskStepsUnavailable,
+    getTaskSteps: async ({ taskId }) => ({ ok: true, data: {
+      taskId, parentTaskId: null, checklist: [], subtasks: [], anchorDate: null, canEdit: false,
+    } }),
+    applyTaskTemplate: async () => taskStepsUnavailable,
+    saveChecklistItem: async () => taskStepsUnavailable,
+    deleteChecklistItem: async () => taskStepsUnavailable,
+    addSubtask: async () => taskStepsUnavailable,
   } satisfies WorkloadStageAApi;
 }
