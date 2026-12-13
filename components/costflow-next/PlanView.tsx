@@ -10,6 +10,8 @@ import {
   ExternalLink,
   Eye,
   GitCompare,
+  Pencil,
+  Plus,
   Printer,
 } from "lucide-react";
 import type { Finance } from "@/components/CostFlowPanel";
@@ -122,10 +124,15 @@ export default function PlanView({
   const overallMargin =
     revenueNet > 0 ? (((revenueNet - icNet) / revenueNet) * 100).toFixed(1).replace(".", ",") : null;
 
-  const vendors = useMemo(
-    () => (finance.suppliers ?? []).map(s => ({ id: s.id, name: s.version.legalName })),
-    [finance.suppliers],
-  );
+  const vendors = useMemo(() => {
+    const merged = new Map(
+      (finance.data.beneficiaries ?? []).map(b => [b.id, { id: b.id, name: b.name }]),
+    );
+    for (const s of finance.suppliers ?? []) {
+      merged.set(s.id, { id: s.id, name: s.version.legalName });
+    }
+    return [...merged.values()];
+  }, [finance.data.beneficiaries, finance.suppliers]);
   const vendorsMap = useMemo(
     () => new Map(vendors.map(v => [v.id, v.name])),
     [vendors],
@@ -192,6 +199,30 @@ export default function PlanView({
                 </option>
               ))}
             </select>
+          )}
+
+          {/* Direct primary edit actions — no longer buried inside "Công cụ" */}
+          {canCreate && !finance.data.closed && mode === "ic" && isEditableDraft && !secondaryPanel && (
+            <button
+              type="button"
+              onClick={() => {
+                setEditingLine(null);
+                setEditModalOpen(true);
+              }}
+              className="cfn-btn-secondary"
+            >
+              <Plus size={13} aria-hidden="true" />
+              Thêm dòng IC
+            </button>
+          )}
+          {canCreate && !finance.data.closed && (activeQuotation || activeRevision) && (
+            <Link
+              href={worksheetHref(activeRevision ?? undefined)}
+              className="cfn-btn-secondary"
+            >
+              <Pencil size={13} aria-hidden="true" />
+              Sửa trên bảng tính
+            </Link>
           )}
 
           {/* Single dropdown for ALL secondary actions */}
@@ -546,6 +577,7 @@ export default function PlanView({
 
       {activeRevision && (
         <EditIcLineModal
+          key={editingLine?.id ?? "new-ic-line"}
           open={editModalOpen}
           onClose={() => setEditModalOpen(false)}
           line={editingLine}
@@ -554,6 +586,7 @@ export default function PlanView({
           finance={finance}
           isEditableDraft={isEditableDraft}
           worksheetHref={worksheetHref(activeRevision)}
+          onSelectLine={setEditingLine}
         />
       )}
     </div>

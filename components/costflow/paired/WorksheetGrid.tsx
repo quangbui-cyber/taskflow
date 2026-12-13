@@ -1,13 +1,15 @@
 "use client";
 
-import { useState, type DragEvent } from "react";
+import { useEffect, useRef, useState, type DragEvent, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import {
   Plus,
   ChevronDown,
   ChevronRight,
   Paperclip,
   GripVertical,
-  Settings2
+  Settings2,
+  Copy,
+  Trash2
 } from "lucide-react";
 import { displayMoney } from "@/lib/costflow/money";
 import { childrenOf, groupAmount } from "@/lib/costflow/pairedPricing";
@@ -21,14 +23,20 @@ export interface WorksheetGridProps {
   mode: "quote" | "paired" | "ic";
   viewFilter: "ALL" | "SELL" | "BUY";
   locked: boolean;
+  activeDetailId?: string | null;
+  beneficiaryOptions: { id: string; name: string }[];
   selected: string[];
   onSelectAll: (checked: boolean) => void;
   onSelectRow: (id: string, checked: boolean) => void;
   collapsed: string[];
   onToggleCollapse: (id: string) => void;
   onOpenDetail: (id: string, target?: "general" | "buy") => void;
+  onUpdate: (id: string, value: Partial<PairedRow>) => void;
   onSide: (row: PairedRow, scope: "sell" | "buy", field: string, value: string) => void;
   onAdd: (rowType: "GROUP" | "ITEM", parent?: string | null, after?: string) => void;
+  onDuplicate: (id: string) => void;
+  onRequestDelete: (id: string) => void;
+  onCreateBeneficiaryClick: (itemId: string) => void;
   onOpenEvidence: (targets: string[]) => void;
   displayedTotals: {
     id: string;
@@ -48,6 +56,7 @@ export interface WorksheetGridProps {
   onDragStart: (id: string, e: DragEvent) => void;
   onDragEnd: () => void;
   focusNextPrice: (rowId: string, scope: "sell" | "buy") => void;
+  focusNextCell: (rowId: string, col: string) => void;
 }
 
 export default function WorksheetGrid({
@@ -57,14 +66,20 @@ export default function WorksheetGrid({
   mode,
   viewFilter,
   locked,
+  activeDetailId,
+  beneficiaryOptions,
   selected,
   onSelectAll,
   onSelectRow,
   collapsed,
   onToggleCollapse,
   onOpenDetail,
+  onUpdate,
   onSide,
   onAdd,
+  onDuplicate,
+  onRequestDelete,
+  onCreateBeneficiaryClick,
   onOpenEvidence,
   displayedTotals,
   marginPercent,
@@ -75,9 +90,161 @@ export default function WorksheetGrid({
   onPerformDrop,
   onDragStart,
   onDragEnd,
-  focusNextPrice
+  focusNextPrice,
+  focusNextCell
 }: WorksheetGridProps) {
   const [insertMenuId, setInsertMenuId] = useState<string | null>(null);
+  const tbodyRef = useRef<HTMLTableSectionElement>(null);
+
+  const handleGridKeyDown = (event: ReactKeyboardEvent<HTMLTableSectionElement>) => {
+    if (event.nativeEvent.isComposing) return;
+    const cell = (event.target as HTMLElement | null)?.closest<HTMLInputElement | HTMLSelectElement>(
+      "[data-grid-row][data-grid-col]"
+    );
+    if (!cell || !tbodyRef.current) return;
+
+    const rowId = cell.dataset.gridRow!;
+    const col = cell.dataset.gridCol!;
+    const isSelect = cell.tagName === "SELECT";
+
+    const getEditableCells = () =>
+      Array.from(
+        tbodyRef.current!.querySelectorAll<HTMLInputElement | HTMLSelectElement>(
+          "[data-grid-row][data-grid-col]:not(:disabled)"
+        )
+      );
+
+    const focusTarget = (target: HTMLInputElement | HTMLSelectElement | undefined) => {
+      if (!target) return false;
+      target.focus();
+      target.scrollIntoView({ block: "nearest", inline: "nearest" });
+      if (target.tagName === "INPUT" && target.dataset.gridCol !== "name") {
+        (target as HTMLInputElement).select();
+      }
+      return true;
+    };
+
+    const moveVertical = (delta: 1 | -1) => {
+      const colCells = getEditableCells().filter(el => el.dataset.gridCol === col);
+      const index = colCells.indexOf(cell);
+      if (index < 0) return false;
+      return focusTarget(colCells[index + delta]);
+    };
+
+    const moveHorizontal = (delta: 1 | -1, wrapRows: boolean) => {
+      const cells = wrapRows
+        ? getEditableCells()
+        : getEditableCells().filter(el => el.dataset.gridRow === rowId);
+      const index = cells.indexOf(cell);
+      if (index < 0) return false;
+      return focusTarget(cells[index + delta]);
+    };
+
+    if (event.key === "Tab") {
+      if (moveHorizontal(event.shiftKey ? -1 : 1, true)) {
+        event.preventDefault();
+      }
+      return;
+    }
+
+    if (event.key === "Enter") {
+      if ((event.ctrlKey || event.metaKey) && mode !== "ic") {
+        event.preventDefault();
+        const currentRow = rows.find(r => r.itemId === rowId);
+        if (currentRow?.rowType === "GROUP") {
+          onAdd("ITEM", currentRow.itemId);
+        } else {
+          onAdd("ITEM", currentRow?.parentItemId ?? null, rowId);
+        }
+        return;
+      }
+      if (!isSelect) {
+        event.preventDefault();
+        moveVertical(event.shiftKey ? -1 : 1);
+      }
+      return;
+    }
+
+    if (event.key === "ArrowDown" && (!isSelect || event.altKey)) {
+      event.preventDefault();
+      moveVertical(1);
+      return;
+    }
+
+    if (event.key === "ArrowUp" && (!isSelect || event.altKey)) {
+      event.preventDefault();
+      moveVertical(-1);
+      return;
+    }
+
+    if (event.key === "ArrowRight") {
+      if (isSelect) {
+        if (event.altKey || event.ctrlKey) {
+          event.preventDefault();
+          moveHorizontal(1, false);
+        }
+        return;
+      }
+      const input = cell as HTMLInputElement;
+      const atEnd =
+        input.selectionStart === null ||
+        (input.selectionStart === input.value.length && input.selectionEnd === input.value.length);
+      if (event.altKey || event.ctrlKey || atEnd) {
+        if (moveHorizontal(1, false)) event.preventDefault();
+      }
+      return;
+    }
+
+    if (event.key === "ArrowLeft") {
+      if (isSelect) {
+        if (event.altKey || event.ctrlKey) {
+          event.preventDefault();
+          moveHorizontal(-1, false);
+        }
+        return;
+      }
+      const input = cell as HTMLInputElement;
+      const atStart =
+        input.selectionStart === null || (input.selectionStart === 0 && input.selectionEnd === 0);
+      if (event.altKey || event.ctrlKey || atStart) {
+        if (moveHorizontal(-1, false)) event.preventDefault();
+      }
+      return;
+    }
+
+    if (event.key === "Escape") {
+      cell.blur();
+    }
+  };
+
+  useEffect(() => {
+    if (!insertMenuId) return;
+    const onPointerDown = (event: MouseEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (!target?.closest("[data-paired-menu]")) {
+        setInsertMenuId(null);
+      }
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setInsertMenuId(null);
+    };
+    document.addEventListener("mousedown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [insertMenuId]);
+
+  const showMarginCol = (mode === "paired" && viewFilter === "ALL") || mode === "ic";
+  const totalColSpan =
+    4 +
+    (viewFilter !== "BUY" ? 4 : 0) +
+    (viewFilter === "BUY" ? 3 : 0) +
+    (viewFilter !== "SELL" ? (mode === "ic" ? 3 : 2) : 0) +
+    (showMarginCol ? 1 : 0);
+
+  const vendorNameById = new Map(beneficiaryOptions.map(b => [b.id, b.name]));
 
   return (
     <div className="tf-worksheet-table-container">
@@ -85,7 +252,6 @@ export default function WorksheetGrid({
         <caption className="sr-only">Bảng tính Báo giá và IC song song</caption>
         <thead>
           <tr className="text-xs font-semibold text-[var(--color-brand-900)] bg-[var(--primary)] border-b border-[var(--border-strong)]">
-            {/* Checkbox select all */}
             <th scope="col" className="p-2 text-center w-16">
               <label className="inline-flex items-center cursor-pointer" title="Chọn tất cả">
                 <input
@@ -110,10 +276,22 @@ export default function WorksheetGrid({
               </>
             )}
 
+            {/* Buy-only context columns (ĐVT mua, SL mua, Nhà cung cấp) */}
+            {viewFilter === "BUY" && (
+              <>
+                <th scope="col" className="p-2 text-center w-20 border-l border-[var(--border)]">ĐVT mua</th>
+                <th scope="col" className="p-2 text-center w-16">SL mua</th>
+                <th scope="col" className="p-2 text-left w-40">Nhà cung cấp</th>
+              </>
+            )}
+
             {/* Buy Columns */}
             {viewFilter !== "SELL" && (
               <>
-                <th scope="col" className="p-2 text-right w-28 border-l border-[var(--border)]">
+                <th
+                  scope="col"
+                  className={`p-2 text-right w-28 ${viewFilter !== "BUY" ? "border-l border-[var(--border)]" : ""}`}
+                >
                   {mode === "ic" ? "Đơn giá vốn" : "Giá vốn"}
                 </th>
                 <th scope="col" className="p-2 text-right w-32 font-bold whitespace-nowrap">
@@ -128,20 +306,22 @@ export default function WorksheetGrid({
             )}
 
             {/* Margin Column */}
-            {((mode === "paired" && viewFilter === "ALL") || mode === "ic") && (
+            {showMarginCol && (
               <th scope="col" className="p-2 text-right w-24 border-l border-[var(--border)] whitespace-nowrap">
                 Margin
               </th>
             )}
 
-            <th scope="col" className="p-2 text-center w-16 border-l border-[var(--border)] whitespace-nowrap">Chi tiết</th>
+            <th scope="col" className="p-2 text-center w-24 border-l border-[var(--border)] whitespace-nowrap">
+              Thao tác
+            </th>
           </tr>
         </thead>
-        <tbody>
+        <tbody ref={tbodyRef} onKeyDown={handleGridKeyDown}>
           {visibleRows.length === 0 && (
             <tr>
               <td
-                colSpan={viewFilter === "ALL" ? 10 : 7}
+                colSpan={totalColSpan}
                 className="p-8 text-center text-xs text-[var(--text-secondary)] bg-[var(--surface)]"
               >
                 Chưa có hạng mục nào trong bảng tính. Bấm &ldquo;Thêm dòng&rdquo; để bắt đầu lập báo giá.
@@ -158,6 +338,7 @@ export default function WorksheetGrid({
             const buyAmount = groupAmount(rows, row, "buy")?.net;
             const collapsedRow = collapsed.includes(row.itemId);
             const rowMargin = calcRowMargin(groupAmount(rows, row, "sell"), groupAmount(rows, row, "buy"));
+            const isActiveDetail = activeDetailId === row.itemId;
 
             // ==========================================
             // CASE 1: GROUP LEVEL 1 (A, B, C...)
@@ -166,7 +347,9 @@ export default function WorksheetGrid({
               return (
                 <tr
                   key={row.itemId}
-                  className="bg-[var(--primary-soft)] font-bold border-t-2 border-[var(--color-brand-300)] border-b border-[var(--border)] group hover:bg-[var(--color-brand-100)] transition-colors"
+                  className={`bg-[var(--primary-soft)] font-bold border-t-2 border-[var(--color-brand-300)] border-b border-[var(--border)] group hover:bg-[var(--color-brand-100)] transition-colors ${
+                    isActiveDetail ? "tf-worksheet-row-active" : ""
+                  }`}
                   data-drop-position={drop?.id === row.itemId ? drop.position : undefined}
                   onDragOver={event => onDragOver(event, row.itemId)}
                   onDrop={event => onPerformDrop(event, row)}
@@ -178,7 +361,7 @@ export default function WorksheetGrid({
                           <button
                             type="button"
                             className={`p-1 rounded text-[var(--muted)] hover:text-[var(--foreground)] hover:bg-[var(--surface-muted)] transition-opacity ${
-                              insertMenuId === row.itemId ? "opacity-100 bg-[var(--surface-muted)]" : "opacity-0 group-hover:opacity-100"
+                              insertMenuId === row.itemId ? "opacity-100 bg-[var(--surface-muted)]" : "opacity-50 group-hover:opacity-100"
                             }`}
                             title={`Thêm dòng trong nhóm ${row.name || numberLabel}`}
                             aria-label={`Thêm dòng trong nhóm ${row.name || numberLabel}`}
@@ -239,25 +422,41 @@ export default function WorksheetGrid({
                   <td className="p-2 text-center text-xs font-mono font-bold text-[var(--color-brand-900)]">
                     <span className="tf-worksheet-outline-badge tf-worksheet-outline-level-1">{numberLabel}</span>
                   </td>
-                  <td className="p-2">
-                    <div className="flex items-center gap-1.5 flex-wrap">
+                  <td className="p-1.5">
+                    <div className="flex items-center gap-1.5">
                       <button
                         type="button"
-                        className="p-1 hover:bg-[var(--surface-muted)] rounded text-[var(--foreground)]"
+                        className="p-1 hover:bg-[var(--surface-muted)] rounded text-[var(--foreground)] shrink-0"
                         aria-label={(collapsedRow ? "Mở rộng nhóm " : "Thu gọn nhóm ") + row.name}
                         onClick={() => onToggleCollapse(row.itemId)}
                       >
                         {collapsedRow ? <ChevronRight size={14} aria-hidden="true" /> : <ChevronDown size={14} aria-hidden="true" />}
                       </button>
-                      <button
-                        type="button"
-                        className="font-bold text-[var(--foreground)] text-sm hover:underline text-left uppercase"
-                        onClick={() => onOpenDetail(row.itemId)}
-                      >
-                        {row.name || "Tên nhóm…"}
-                      </button>
+                      {mode === "ic" ? (
+                        <button
+                          type="button"
+                          className="font-bold text-[var(--foreground)] text-sm hover:underline text-left uppercase"
+                          onClick={() => onOpenDetail(row.itemId)}
+                        >
+                          {row.name || "Tên nhóm…"}
+                        </button>
+                      ) : (
+                        <input
+                          type="text"
+                          data-item-id={row.itemId}
+                          data-grid-row={row.itemId}
+                          data-grid-col="name"
+                          data-cell-row={row.itemId}
+                          data-cell-col="name"
+                          aria-label={`Tên nhóm ${numberLabel || i + 1}`}
+                          value={row.name}
+                          placeholder="Nhập tên nhóm…"
+                          className="tf-worksheet-inline-name font-bold uppercase text-sm text-[var(--foreground)] w-full min-w-0 py-1 px-1.5 rounded border border-transparent hover:border-[var(--border)] focus:border-[var(--focus-ring)] focus:bg-[var(--surface)] bg-transparent transition-colors"
+                          onChange={e => onUpdate(row.itemId, { name: e.target.value })}
+                        />
+                      )}
                       {row.description && (
-                        <span className="text-xs text-[var(--text-secondary)] italic ml-1">
+                        <span className="text-xs text-[var(--text-secondary)] italic shrink-0 max-w-xs truncate" title={row.description}>
                           ({row.description})
                         </span>
                       )}
@@ -276,10 +475,19 @@ export default function WorksheetGrid({
                     </>
                   )}
 
+                  {/* Buy-only context columns */}
+                  {viewFilter === "BUY" && (
+                    <>
+                      <td className="p-2 text-center text-xs text-[var(--muted)] border-l border-[var(--border)]">—</td>
+                      <td className="p-2 text-center text-xs text-[var(--muted)]">—</td>
+                      <td className="p-2 text-left text-xs text-[var(--muted)]">—</td>
+                    </>
+                  )}
+
                   {/* Buy Columns */}
                   {viewFilter !== "SELL" && (
                     <>
-                      <td className="p-2 text-right text-xs text-[var(--muted)] border-l border-[var(--border)]">—</td>
+                      <td className={`p-2 text-right text-xs text-[var(--muted)] ${viewFilter !== "BUY" ? "border-l border-[var(--border)]" : ""}`}>—</td>
                       <td className="p-2 text-right font-bold text-[var(--foreground)]">
                         {buyAmount === undefined ? "—" : displayMoney(buyAmount)}
                       </td>
@@ -288,7 +496,7 @@ export default function WorksheetGrid({
                   )}
 
                   {/* Margin Group Indicator */}
-                  {((mode === "paired" && viewFilter === "ALL") || mode === "ic") && (
+                  {showMarginCol && (
                     <td className="p-2 text-right font-mono text-xs border-l border-[var(--border)]">
                       {rowMargin && rowMargin.hasData ? (
                         <span
@@ -308,16 +516,29 @@ export default function WorksheetGrid({
                     </td>
                   )}
 
-                  <td className="p-2 text-center border-l border-[var(--border)]">
-                    <button
-                      type="button"
-                      onClick={() => onOpenDetail(row.itemId)}
-                      className="p-1 text-[var(--muted)] hover:text-[var(--foreground)] hover:bg-[var(--surface-muted)] rounded transition-colors"
-                      title="Thiết lập nhóm"
-                      aria-label="Thiết lập nhóm"
-                    >
-                      <Settings2 size={15} aria-hidden="true" />
-                    </button>
+                  <td className="p-1.5 text-center border-l border-[var(--border)]">
+                    <div className="inline-flex items-center justify-center gap-0.5">
+                      <button
+                        type="button"
+                        onClick={() => onOpenDetail(row.itemId)}
+                        className="p-1 text-[var(--muted)] hover:text-[var(--foreground)] hover:bg-[var(--surface-muted)] rounded transition-colors"
+                        title="Thiết lập nhóm"
+                        aria-label="Thiết lập nhóm"
+                      >
+                        <Settings2 size={15} aria-hidden="true" />
+                      </button>
+                      {mode !== "ic" && (
+                        <button
+                          type="button"
+                          onClick={() => onRequestDelete(row.itemId)}
+                          className="p-1 text-[var(--muted)] hover:text-[#dc2626] hover:bg-rose-50 rounded transition-colors opacity-40 group-hover:opacity-100 focus:opacity-100"
+                          title="Xóa nhóm"
+                          aria-label={`Xóa nhóm ${row.name || numberLabel}`}
+                        >
+                          <Trash2 size={14} aria-hidden="true" />
+                        </button>
+                      )}
+                    </div>
                   </td>
                 </tr>
               );
@@ -327,10 +548,13 @@ export default function WorksheetGrid({
             // CASE 2: ITEM WITH CHILDREN (LEVEL 2)
             // ==========================================
             if (group) {
+              const isPackagePriced = row.pricingMode === "PACKAGE" && !row.saleRemoved;
               return (
                 <tr
                   key={row.itemId}
-                  className="bg-[var(--surface-soft)] font-semibold border-t border-[var(--border)] hover:bg-[var(--surface-muted)] group transition-colors"
+                  className={`bg-[var(--surface-soft)] font-semibold border-t border-[var(--border)] hover:bg-[var(--surface-muted)] group transition-colors ${
+                    isActiveDetail ? "tf-worksheet-row-active" : ""
+                  }`}
                   data-drop-position={drop?.id === row.itemId ? drop.position : undefined}
                   onDragOver={event => onDragOver(event, row.itemId)}
                   onDrop={event => onPerformDrop(event, row)}
@@ -342,7 +566,7 @@ export default function WorksheetGrid({
                           <button
                             type="button"
                             className={`p-1 rounded text-[var(--muted)] hover:text-[var(--foreground)] hover:bg-[var(--surface-muted)] transition-opacity ${
-                              insertMenuId === row.itemId ? "opacity-100 bg-[var(--surface-muted)]" : "opacity-0 group-hover:opacity-100"
+                              insertMenuId === row.itemId ? "opacity-100 bg-[var(--surface-muted)]" : "opacity-50 group-hover:opacity-100"
                             }`}
                             title={`Thêm dòng tại ${row.name || numberLabel}`}
                             aria-label={`Thêm dòng tại ${row.name || numberLabel}`}
@@ -413,47 +637,125 @@ export default function WorksheetGrid({
                   <td className="p-2 text-center text-xs font-mono font-semibold text-[var(--foreground)]">
                     <span className="tf-worksheet-outline-badge tf-worksheet-outline-level-2">{numberLabel}</span>
                   </td>
-                  <td className="p-2">
-                    <div className="flex items-center gap-1.5 flex-wrap" style={{ paddingLeft: "16px" }}>
+                  <td className="p-1.5">
+                    <div className="flex items-center gap-1.5" style={{ paddingLeft: "16px" }}>
                       <button
                         type="button"
-                        className="p-1 hover:bg-[var(--surface-muted)] rounded text-[var(--foreground)]"
+                        className="p-1 hover:bg-[var(--surface-muted)] rounded text-[var(--foreground)] shrink-0"
                         aria-label={(collapsedRow ? "Mở rộng " : "Thu gọn ") + row.name}
                         onClick={() => onToggleCollapse(row.itemId)}
                       >
                         {collapsedRow ? <ChevronRight size={14} aria-hidden="true" /> : <ChevronDown size={14} aria-hidden="true" />}
                       </button>
-                      <button
-                        type="button"
-                        className="font-semibold text-[var(--foreground)] text-sm hover:underline text-left"
-                        onClick={() => onOpenDetail(row.itemId)}
-                      >
-                        {row.name || "Tên hạng mục…"}
-                      </button>
+                      {mode === "ic" ? (
+                        <button
+                          type="button"
+                          className="font-semibold text-[var(--foreground)] text-sm hover:underline text-left"
+                          onClick={() => onOpenDetail(row.itemId)}
+                        >
+                          {row.name || "Tên hạng mục…"}
+                        </button>
+                      ) : (
+                        <input
+                          type="text"
+                          data-item-id={row.itemId}
+                          data-grid-row={row.itemId}
+                          data-grid-col="name"
+                          data-cell-row={row.itemId}
+                          data-cell-col="name"
+                          aria-label={`Tên hạng mục ${numberLabel || i + 1}`}
+                          value={row.name}
+                          placeholder="Nhập tên hạng mục…"
+                          className="tf-worksheet-inline-name font-semibold text-sm text-[var(--foreground)] w-full min-w-0 py-1 px-1.5 rounded border border-transparent hover:border-[var(--border)] focus:border-[var(--focus-ring)] focus:bg-[var(--surface)] bg-transparent transition-colors"
+                          onChange={e => onUpdate(row.itemId, { name: e.target.value })}
+                        />
+                      )}
+                      {row.pricingMode === "PACKAGE" && (
+                        <span className="text-xs font-medium text-[var(--info)] bg-[var(--info-soft)] rounded px-1.5 py-0.5 shrink-0">
+                          Gói
+                        </span>
+                      )}
                       {row.description && (
-                        <span className="text-xs text-[var(--text-secondary)] truncate max-w-sm ml-1">
+                        <span className="text-xs text-[var(--text-secondary)] truncate max-w-xs shrink-0" title={row.description}>
                           ({row.description})
                         </span>
                       )}
                     </div>
                   </td>
 
-                  {/* Sell Columns */}
+                  {/* Sell Columns (editable when pricingMode === PACKAGE) */}
                   {viewFilter !== "BUY" && (
                     <>
-                      <td className="p-2 text-center text-xs text-[var(--muted)] border-l border-[var(--border)]">—</td>
-                      <td className="p-2 text-center text-xs text-[var(--muted)]">—</td>
-                      <td className="p-2 text-right text-xs text-[var(--muted)]">—</td>
+                      {isPackagePriced ? (
+                        <>
+                          <td className="p-1 border-l border-[var(--border)] text-center text-xs">
+                            <input
+                              aria-label={"ĐVT bán " + (i + 1)}
+                              data-grid-row={row.itemId}
+                              data-grid-col="sell-unit"
+                              data-cell-row={row.itemId}
+                              data-cell-col="sell-unit"
+                              value={row.sell.unit}
+                              disabled={mode === "ic"}
+                              placeholder="Gói"
+                              className="w-full text-center text-xs py-1 px-1 rounded border border-transparent hover:border-[var(--border)] focus:border-[var(--focus-ring)] focus:bg-[var(--surface)] bg-transparent transition-colors"
+                              onChange={e => onSide(row, "sell", "unit", e.target.value)}
+                            />
+                          </td>
+                          <td className="p-1 text-center text-xs">
+                            <input
+                              aria-label={"Số lượng bán " + (i + 1)}
+                              data-grid-row={row.itemId}
+                              data-grid-col="sell-qty"
+                              data-cell-row={row.itemId}
+                              data-cell-col="sell-qty"
+                              inputMode="decimal"
+                              value={row.sell.quantity}
+                              disabled={mode === "ic"}
+                              placeholder="1"
+                              className="w-full text-center text-xs py-1 px-1 rounded border border-transparent hover:border-[var(--border)] focus:border-[var(--focus-ring)] focus:bg-[var(--surface)] bg-transparent transition-colors tabular-nums"
+                              onChange={e => onSide(row, "sell", "quantity", e.target.value)}
+                            />
+                          </td>
+                          <td className="p-1 text-right">
+                            <div className="w-28 ml-auto flex items-center justify-end gap-1">
+                              <PairedPriceInput
+                                label={"Đơn giá bán " + (i + 1)}
+                                value={row.sell.unitPrice}
+                                disabled={mode === "ic"}
+                                rowId={row.itemId}
+                                scope="sell"
+                                onChange={val => onSide(row, "sell", "unitPrice", val)}
+                              />
+                            </div>
+                          </td>
+                        </>
+                      ) : (
+                        <>
+                          <td className="p-2 text-center text-xs text-[var(--muted)] border-l border-[var(--border)]">—</td>
+                          <td className="p-2 text-center text-xs text-[var(--muted)]">—</td>
+                          <td className="p-2 text-right text-xs text-[var(--muted)]">—</td>
+                        </>
+                      )}
                       <td className="p-2 text-right font-bold text-[var(--foreground)]">
                         {sellAmount === undefined ? "—" : displayMoney(sellAmount)}
                       </td>
                     </>
                   )}
 
+                  {/* Buy-only context columns */}
+                  {viewFilter === "BUY" && (
+                    <>
+                      <td className="p-2 text-center text-xs text-[var(--muted)] border-l border-[var(--border)]">—</td>
+                      <td className="p-2 text-center text-xs text-[var(--muted)]">—</td>
+                      <td className="p-2 text-left text-xs text-[var(--muted)]">—</td>
+                    </>
+                  )}
+
                   {/* Buy Columns */}
                   {viewFilter !== "SELL" && (
                     <>
-                      <td className="p-2 text-right text-xs text-[var(--muted)] border-l border-[var(--border)]">—</td>
+                      <td className={`p-2 text-right text-xs text-[var(--muted)] ${viewFilter !== "BUY" ? "border-l border-[var(--border)]" : ""}`}>—</td>
                       <td className="p-2 text-right font-bold text-[var(--foreground)]">
                         {buyAmount === undefined ? "—" : displayMoney(buyAmount)}
                       </td>
@@ -462,7 +764,7 @@ export default function WorksheetGrid({
                   )}
 
                   {/* Margin Item Indicator */}
-                  {((mode === "paired" && viewFilter === "ALL") || mode === "ic") && (
+                  {showMarginCol && (
                     <td className="p-2 text-right font-mono text-xs border-l border-[var(--border)]">
                       {rowMargin && rowMargin.hasData ? (
                         <span
@@ -482,16 +784,29 @@ export default function WorksheetGrid({
                     </td>
                   )}
 
-                  <td className="p-2 text-center border-l border-[var(--border)]">
-                    <button
-                      type="button"
-                      onClick={() => onOpenDetail(row.itemId)}
-                      className="p-1 text-[var(--muted)] hover:text-[var(--foreground)] hover:bg-[var(--surface-muted)] rounded transition-colors"
-                      title={`Mở chi tiết ${row.name || ""}`}
-                      aria-label={`Mở chi tiết ${row.name || ""}`}
-                    >
-                      <Settings2 size={15} aria-hidden="true" />
-                    </button>
+                  <td className="p-1.5 text-center border-l border-[var(--border)]">
+                    <div className="inline-flex items-center justify-center gap-0.5">
+                      <button
+                        type="button"
+                        onClick={() => onOpenDetail(row.itemId)}
+                        className="p-1 text-[var(--muted)] hover:text-[var(--foreground)] hover:bg-[var(--surface-muted)] rounded transition-colors"
+                        title={`Mở chi tiết ${row.name || ""}`}
+                        aria-label={`Mở chi tiết ${row.name || ""}`}
+                      >
+                        <Settings2 size={15} aria-hidden="true" />
+                      </button>
+                      {mode !== "ic" && (
+                        <button
+                          type="button"
+                          onClick={() => onRequestDelete(row.itemId)}
+                          className="p-1 text-[var(--muted)] hover:text-[#dc2626] hover:bg-rose-50 rounded transition-colors opacity-40 group-hover:opacity-100 focus:opacity-100"
+                          title={`Xóa ${row.name || "hạng mục"}`}
+                          aria-label={`Xóa ${row.name || "hạng mục"}`}
+                        >
+                          <Trash2 size={14} aria-hidden="true" />
+                        </button>
+                      )}
+                    </div>
                   </td>
                 </tr>
               );
@@ -504,10 +819,19 @@ export default function WorksheetGrid({
             const usesParameterBinding =
               (!!row.sell.parameterBinding && row.sell.parameterBinding.mode !== "MANUAL") ||
               (!!row.buy.parameterBinding && row.buy.parameterBinding.mode !== "MANUAL");
+            const buyDivergesFromSell =
+              mode !== "quote" &&
+              viewFilter === "ALL" &&
+              ((row.buy.quantity && row.sell.quantity && row.buy.quantity !== row.sell.quantity) ||
+                (row.buy.days && row.sell.days && row.buy.days !== row.sell.days));
+            const assignedVendorName = row.buy.vendorId ? vendorNameById.get(row.buy.vendorId) : undefined;
+
             return (
               <tr
                 key={row.itemId}
-                className="border-b border-[var(--border)] hover:bg-[var(--surface-soft)] transition-colors group"
+                className={`border-b border-[var(--border)] hover:bg-[var(--surface-soft)] transition-colors group ${
+                  isActiveDetail ? "tf-worksheet-row-active" : ""
+                }`}
                 data-drop-position={drop?.id === row.itemId ? drop.position : undefined}
                 onDragOver={event => onDragOver(event, row.itemId)}
                 onDrop={event => onPerformDrop(event, row)}
@@ -519,7 +843,7 @@ export default function WorksheetGrid({
                         <button
                           type="button"
                           className={`p-1 rounded text-[var(--muted)] hover:text-[var(--foreground)] hover:bg-[var(--surface-muted)] transition-opacity ${
-                            insertMenuId === row.itemId ? "opacity-100 bg-[var(--surface-muted)]" : "opacity-0 group-hover:opacity-100"
+                            insertMenuId === row.itemId ? "opacity-100 bg-[var(--surface-muted)]" : "opacity-50 group-hover:opacity-100"
                           }`}
                           title={`Thêm dòng tại ${row.name || numberLabel}`}
                           aria-label={`Thêm dòng tại ${row.name || numberLabel}`}
@@ -580,24 +904,66 @@ export default function WorksheetGrid({
                 <td className="p-2 text-center text-xs font-mono text-[var(--text-secondary)]">
                   <span className="tf-worksheet-outline-badge tf-worksheet-outline-level-3">{numberLabel}</span>
                 </td>
-                <td className="p-2">
-                  <div className="flex items-center gap-1.5 flex-wrap" style={{ paddingLeft: indentPx }}>
-                    <button
-                      type="button"
-                      className="text-[var(--foreground)] text-sm hover:text-[var(--primary)] text-left font-normal"
-                      onClick={() => onOpenDetail(row.itemId)}
-                    >
-                      {row.name || "Tên chi tiết…"}
-                    </button>
-                    {row.description && row.description.trim() !== (row.name || "").trim() && (
-                      <span className="text-xs text-[var(--text-secondary)] truncate max-w-sm ml-1" title={row.description}>
-                        ({row.description})
-                      </span>
-                    )}
-                    {row.saleRemoved && (
-                      <span className="text-xs text-[var(--warning)] bg-[var(--warning-soft)] rounded px-1.5 py-0.5 border border-[var(--warning)] ml-1">
-                        Đã bỏ khỏi báo giá
-                      </span>
+                <td className="p-1.5">
+                  <div style={{ paddingLeft: indentPx }}>
+                    <div className="flex items-center gap-1.5">
+                      {mode === "ic" ? (
+                        <button
+                          type="button"
+                          className="text-[var(--foreground)] text-sm hover:text-[var(--primary)] text-left font-normal"
+                          onClick={() => onOpenDetail(row.itemId, "buy")}
+                        >
+                          {row.name || "Tên chi tiết…"}
+                        </button>
+                      ) : (
+                        <input
+                          type="text"
+                          data-item-id={row.itemId}
+                          data-grid-row={row.itemId}
+                          data-grid-col="name"
+                          data-cell-row={row.itemId}
+                          data-cell-col="name"
+                          aria-label={`Tên hạng mục ${numberLabel || i + 1}`}
+                          value={row.name}
+                          placeholder="Nhập tên hạng mục…"
+                          className="tf-worksheet-inline-name text-sm text-[var(--foreground)] w-full min-w-0 py-1 px-1.5 rounded border border-transparent hover:border-[var(--border)] focus:border-[var(--focus-ring)] focus:bg-[var(--surface)] bg-transparent transition-colors font-normal"
+                          onChange={e => onUpdate(row.itemId, { name: e.target.value })}
+                        />
+                      )}
+                      {row.saleRemoved && (
+                        <span className="text-xs text-[var(--warning)] bg-[var(--warning-soft)] rounded px-1.5 py-0.5 border border-[var(--warning)] shrink-0">
+                          Đã bỏ khỏi báo giá
+                        </span>
+                      )}
+                    </div>
+                    {(assignedVendorName || buyDivergesFromSell || (row.description && row.description.trim() !== (row.name || "").trim())) && (
+                      <div className="flex items-center gap-2 mt-0.5 px-1.5 flex-wrap">
+                        {viewFilter !== "BUY" && assignedVendorName && mode !== "quote" && (
+                          <button
+                            type="button"
+                            onClick={() => onOpenDetail(row.itemId, "buy")}
+                            className="text-xs text-[var(--text-secondary)] hover:text-[var(--foreground)] truncate max-w-[200px]"
+                            title={`NCC: ${assignedVendorName}`}
+                          >
+                            NCC: {assignedVendorName}
+                          </button>
+                        )}
+                        {buyDivergesFromSell && (
+                          <button
+                            type="button"
+                            onClick={() => onOpenDetail(row.itemId, "buy")}
+                            className="text-xs text-[var(--info)] hover:underline"
+                            title={`Mua: ${row.buy.quantity || "—"} ${row.buy.unit || ""} × ${row.buy.days || "1"} ngày`}
+                          >
+                            SL/Ngày mua khác bán ({row.buy.quantity || "—"}×{row.buy.days || "1"}ng)
+                          </button>
+                        )}
+                        {row.description && row.description.trim() !== (row.name || "").trim() && (
+                          <span className="text-xs text-[var(--text-secondary)] truncate max-w-xs" title={row.description}>
+                            {row.description}
+                          </span>
+                        )}
+                      </div>
                     )}
                   </div>
                 </td>
@@ -608,6 +974,10 @@ export default function WorksheetGrid({
                     <td className="p-1 border-l border-[var(--border)] text-center text-xs">
                       <input
                         aria-label={"ĐVT bán " + (i + 1)}
+                        data-grid-row={row.itemId}
+                        data-grid-col="sell-unit"
+                        data-cell-row={row.itemId}
+                        data-cell-col="sell-unit"
                         value={row.sell.unit}
                         disabled={mode === "ic" || !!row.saleRemoved}
                         placeholder="—"
@@ -618,6 +988,10 @@ export default function WorksheetGrid({
                     <td className="p-1 text-center text-xs">
                       <input
                         aria-label={"Số lượng bán " + (i + 1)}
+                        data-grid-row={row.itemId}
+                        data-grid-col="sell-qty"
+                        data-cell-row={row.itemId}
+                        data-cell-col="sell-qty"
                         inputMode="decimal"
                         value={row.sell.quantity}
                         disabled={mode === "ic" || !!row.saleRemoved}
@@ -636,7 +1010,6 @@ export default function WorksheetGrid({
                           rowId={row.itemId}
                           scope="sell"
                           onChange={val => onSide(row, "sell", "unitPrice", val)}
-                          onNext={() => focusNextPrice(row.itemId, "sell")}
                         />
                       </div>
                     </td>
@@ -646,11 +1019,71 @@ export default function WorksheetGrid({
                   </>
                 )}
 
+                {/* Buy-only context columns: ĐVT mua, SL mua, Nhà cung cấp */}
+                {viewFilter === "BUY" && (
+                  <>
+                    <td className="p-1 border-l border-[var(--border)] text-center text-xs">
+                      <input
+                        aria-label={"ĐVT mua " + (i + 1)}
+                        data-grid-row={row.itemId}
+                        data-grid-col="buy-unit"
+                        data-cell-row={row.itemId}
+                        data-cell-col="buy-unit"
+                        value={row.buy.unit}
+                        disabled={locked}
+                        placeholder={row.sell.unit || "—"}
+                        className="w-full text-center text-xs py-1 px-1 rounded border border-transparent hover:border-[var(--border)] focus:border-[var(--focus-ring)] focus:bg-[var(--surface)] bg-transparent transition-colors"
+                        onChange={e => onSide(row, "buy", "unit", e.target.value)}
+                      />
+                    </td>
+                    <td className="p-1 text-center text-xs">
+                      <input
+                        aria-label={"Số lượng mua " + (i + 1)}
+                        data-grid-row={row.itemId}
+                        data-grid-col="buy-qty"
+                        data-cell-row={row.itemId}
+                        data-cell-col="buy-qty"
+                        inputMode="decimal"
+                        value={row.buy.quantity}
+                        disabled={locked}
+                        placeholder={row.sell.quantity || "—"}
+                        className={`w-full text-center text-xs py-1 px-1 rounded border border-transparent hover:border-[var(--border)] focus:border-[var(--focus-ring)] focus:bg-[var(--surface)] bg-transparent transition-colors tabular-nums ${usesParameterBinding ? "tf-worksheet-parameter-quantity" : ""}`}
+                        onChange={e => onSide(row, "buy", "quantity", e.target.value)}
+                      />
+                    </td>
+                    <td className="p-1 text-left text-xs">
+                      <select
+                        aria-label={"Nhà cung cấp " + (i + 1)}
+                        data-grid-row={row.itemId}
+                        data-grid-col="buy-vendor"
+                        value={row.buy.vendorId}
+                        disabled={locked}
+                        className="w-full text-xs py-1 px-1.5 rounded border border-transparent hover:border-[var(--border)] focus:border-[var(--focus-ring)] focus:bg-[var(--surface)] bg-transparent transition-colors text-[var(--foreground)] truncate"
+                        onChange={e => {
+                          if (e.target.value === "__CREATE_BENEFICIARY__") {
+                            onCreateBeneficiaryClick(row.itemId);
+                            return;
+                          }
+                          onSide(row, "buy", "vendorId", e.target.value);
+                        }}
+                      >
+                        <option value="">Chưa chọn NCC</option>
+                        {beneficiaryOptions.map(b => (
+                          <option key={b.id} value={b.id}>
+                            {b.name}
+                          </option>
+                        ))}
+                        <option value="__CREATE_BENEFICIARY__">＋ Tạo NCC mới…</option>
+                      </select>
+                    </td>
+                  </>
+                )}
+
                 {/* Buy Columns */}
                 {viewFilter !== "SELL" && (
                   <>
-                    <td className="p-1 text-right border-l border-[var(--border)]">
-                      <div className="w-32 ml-auto flex items-center justify-end gap-1">
+                    <td className={`p-1 text-right ${viewFilter !== "BUY" ? "border-l border-[var(--border)]" : ""}`}>
+                      <div className="w-28 ml-auto flex items-center justify-end gap-1">
                         <PairedPriceInput
                           label={"Giá vốn " + (i + 1)}
                           value={row.buy.unitPrice}
@@ -658,7 +1091,6 @@ export default function WorksheetGrid({
                           rowId={row.itemId}
                           scope="buy"
                           onChange={val => onSide(row, "buy", "unitPrice", val)}
-                          onNext={() => focusNextPrice(row.itemId, "buy")}
                         />
                       </div>
                     </td>
@@ -701,7 +1133,7 @@ export default function WorksheetGrid({
                 )}
 
                 {/* Margin Leaf Indicator */}
-                {((mode === "paired" && viewFilter === "ALL") || mode === "ic") && (
+                {showMarginCol && (
                   <td className="p-2 text-right font-mono text-xs border-l border-[var(--border)]">
                     {rowMargin && rowMargin.hasData ? (
                       <span
@@ -721,21 +1153,74 @@ export default function WorksheetGrid({
                   </td>
                 )}
 
-                {/* Edit Trigger */}
-                <td className="p-2 text-center border-l border-[var(--border)]">
-                  <button
-                    type="button"
-                    onClick={() => onOpenDetail(row.itemId)}
-                    className="p-1 text-[var(--muted)] hover:text-[var(--foreground)] hover:bg-[var(--surface-muted)] rounded transition-colors"
-                    title={`Mở chi tiết ${row.name || ""}`}
-                    aria-label={`Mở chi tiết ${row.name || ""}`}
-                  >
-                    <Settings2 size={15} aria-hidden="true" />
-                  </button>
+                {/* Row Quick Actions */}
+                <td className="p-1.5 text-center border-l border-[var(--border)]">
+                  <div className="inline-flex items-center justify-center gap-0.5">
+                    <button
+                      type="button"
+                      onClick={() => onOpenDetail(row.itemId, viewFilter === "BUY" ? "buy" : "general")}
+                      className="p-1 text-[var(--muted)] hover:text-[var(--foreground)] hover:bg-[var(--surface-muted)] rounded transition-colors"
+                      title={`Mở chi tiết ${row.name || ""}`}
+                      aria-label={`Mở chi tiết ${row.name || ""}`}
+                    >
+                      <Settings2 size={15} aria-hidden="true" />
+                    </button>
+                    {mode !== "ic" && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => onDuplicate(row.itemId)}
+                          className="p-1 text-[var(--muted)] hover:text-[var(--foreground)] hover:bg-[var(--surface-muted)] rounded transition-colors opacity-40 group-hover:opacity-100 focus:opacity-100"
+                          title="Nhân bản dòng"
+                          aria-label={`Nhân bản ${row.name || "hạng mục"}`}
+                        >
+                          <Copy size={14} aria-hidden="true" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onRequestDelete(row.itemId)}
+                          className="p-1 text-[var(--muted)] hover:text-[#dc2626] hover:bg-rose-50 rounded transition-colors opacity-40 group-hover:opacity-100 focus:opacity-100"
+                          title="Xóa dòng"
+                          aria-label={`Xóa ${row.name || "hạng mục"}`}
+                        >
+                          <Trash2 size={14} aria-hidden="true" />
+                        </button>
+                      </>
+                    )}
+                  </div>
                 </td>
               </tr>
             );
           })}
+
+          {/* Quick inline add bar at bottom of table */}
+          {mode !== "ic" && (
+            <tr className="bg-[var(--surface)] border-b border-[var(--border)]">
+              <td colSpan={totalColSpan} className="py-1.5 px-3">
+                <div className="flex items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={() => onAdd("ITEM")}
+                    className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--foreground)] py-1 px-2 rounded hover:bg-[var(--surface-soft)] transition-colors"
+                  >
+                    <Plus size={13} aria-hidden="true" />
+                    Thêm hạng mục mới
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onAdd("GROUP")}
+                    className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--foreground)] py-1 px-2 rounded hover:bg-[var(--surface-soft)] transition-colors"
+                  >
+                    <Plus size={13} aria-hidden="true" />
+                    Thêm nhóm mới
+                  </button>
+                  <span className="text-xs text-[var(--muted)] ml-auto hidden sm:inline">
+                    Phím tắt: ↑ ↓ ← → hoặc Tab chuyển ô · Enter xuống · Shift+Enter lên · Ctrl+Enter thêm dòng · Ctrl+S lưu
+                  </span>
+                </div>
+              </td>
+            </tr>
+          )}
         </tbody>
         <tfoot>
           {displayedTotals.map(row => {
@@ -763,9 +1248,12 @@ export default function WorksheetGrid({
                     </td>
                   </>
                 )}
+                {viewFilter === "BUY" && (
+                  <td colSpan={3} className="border-l border-[var(--border)]" />
+                )}
                 {viewFilter !== "SELL" && (
                   <>
-                    <td className="border-l border-[var(--border)]" />
+                    <td className={viewFilter !== "BUY" ? "border-l border-[var(--border)]" : ""} />
                     <td className="text-right font-bold text-xs py-2.5 px-3 text-[var(--info)]">
                       {row.buy === undefined ? (
                         "—"
@@ -778,7 +1266,7 @@ export default function WorksheetGrid({
                     {mode === "ic" && <td className="border-l border-[var(--border)]" />}
                   </>
                 )}
-                {((mode === "paired" && viewFilter === "ALL") || mode === "ic") && (
+                {showMarginCol && (
                   <td className="text-right font-mono font-bold text-xs py-2.5 px-3 border-l border-[var(--border)]">
                     {row.id === "SYSTEM_NET" && marginPercent !== null ? (
                       <span

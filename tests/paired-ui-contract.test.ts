@@ -148,13 +148,12 @@ test("paired UI contract: save choices live in the split-button menu and obsolet
   assert.doesNotMatch(service, /priceReviewRequired|priceReviewConfirmed/);
 });
 
-test("paired UI contract: successful saves use a centered dialog instead of an inline save-bar alert", () => {
+test("paired UI contract: successful saves use a non-blocking floating toast instead of a blocking dialog or inline save-bar alert", () => {
   const saveBar = source("components/costflow/paired/WorksheetSaveBar.tsx");
 
-  assert.match(saveBar, /import \{ Dialog \} from "@\/components\/ui\/Dialog"/);
-  assert.match(saveBar, /open=\{!!state\.success\}/);
-  assert.match(saveBar, /onClose=\{onDismissSuccess\}/);
-  assert.match(saveBar, /title=\{state\.success \?\? "Lưu thành công"\}/);
+  assert.match(saveBar, /className="tf-paired-save-toast"/);
+  assert.match(saveBar, /role="status"/);
+  assert.match(saveBar, /onClick=\{onDismissSuccess\}/);
   assert.match(saveBar, /Mở Internal Cost/);
   assert.match(saveBar, /Mở hồ sơ IC/);
   assert.doesNotMatch(saveBar, /<Alert tone="success"/);

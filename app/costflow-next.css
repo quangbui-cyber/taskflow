@@ -756,20 +756,71 @@ body:has(.cfn-subroute) main {
 }
 
 /* Clear editable cell affordance in paired grid */
-.cfn-subroute .tf-quotation-hierarchy-table tbody input:not([type="checkbox"]) {
+.cfn-subroute .tf-quotation-hierarchy-table tbody input:not([type="checkbox"]):not(.tf-worksheet-inline-name),
+.cfn-subroute .tf-quotation-hierarchy-table tbody select {
   background: #fafafa !important;
   border: 1px solid transparent !important;
   border-radius: 6px !important;
   transition: border-color 120ms ease, background-color 120ms ease;
 }
-.cfn-subroute .tf-quotation-hierarchy-table tbody input:not([type="checkbox"]):hover:not(:disabled) {
+.cfn-subroute .tf-quotation-hierarchy-table tbody input.tf-worksheet-inline-name {
+  background: transparent !important;
+  border: 1px solid transparent !important;
+  border-radius: 6px !important;
+  transition: border-color 120ms ease, background-color 120ms ease;
+}
+.cfn-subroute .tf-quotation-hierarchy-table tbody input:not([type="checkbox"]):hover:not(:disabled),
+.cfn-subroute .tf-quotation-hierarchy-table tbody select:hover:not(:disabled) {
   background: #ffffff !important;
   border-color: var(--cfn-border-strong) !important;
 }
-.cfn-subroute .tf-quotation-hierarchy-table tbody input:not([type="checkbox"]):focus {
+.cfn-subroute .tf-quotation-hierarchy-table tbody input:not([type="checkbox"]):focus,
+.cfn-subroute .tf-quotation-hierarchy-table tbody select:focus {
   background: #ffffff !important;
   border-color: var(--cfn-ink) !important;
   outline: none !important;
+}
+
+.tf-worksheet-row-active {
+  background: #f0f9ff !important;
+  box-shadow: inset 3px 0 0 #0284c7;
+}
+
+.tf-paired-dirty-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 500;
+  color: #b45309;
+  background: #fef3c7;
+  padding: 3px 9px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+.tf-paired-dirty-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: #d97706;
+}
+
+.tf-paired-save-toast {
+  position: fixed;
+  right: 24px;
+  bottom: 84px;
+  z-index: 60;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  max-width: 380px;
+  padding: 12px 14px;
+  background: #ffffff;
+  border: 1px solid #d1fae5;
+  border-left: 3px solid #059669;
+  border-radius: 10px;
+  box-shadow: 0 10px 28px rgba(17, 24, 39, 0.12);
 }
 
 /* Lighter totals config & centered floating save bar */

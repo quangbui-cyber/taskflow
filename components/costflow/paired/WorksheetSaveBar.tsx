@@ -1,10 +1,9 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
-import { ChevronDown } from "lucide-react";
+import { CheckCircle2, ChevronDown, X } from "lucide-react";
 import { Button } from "@/components/ui/Button";
-import { Dialog } from "@/components/ui/Dialog";
 import { Alert } from "@/components/ui/Presentation";
 import { displayMoney, source as moneySource } from "@/lib/costflow/money";
 import { workspaceSaveLabel, type PairedSaveScope } from "@/lib/costflow/workspaceFlow";
@@ -20,6 +19,7 @@ export interface WorksheetSaveBarProps {
   marginPercent: string | null;
   hasBuyInputs: boolean;
   dirty: boolean;
+  lastSavedAt?: string | null;
   pending: boolean;
   draftId: string;
   quotationId: string;
@@ -44,6 +44,7 @@ export default function WorksheetSaveBar({
   marginPercent,
   hasBuyInputs,
   dirty,
+  lastSavedAt,
   pending,
   draftId,
   quotationId,
@@ -59,6 +60,14 @@ export default function WorksheetSaveBar({
 }: WorksheetSaveBarProps) {
   const [saveMenuOpen, setSaveMenuOpen] = useState(false);
   const defaultScope: PairedSaveScope = mode === "quote" || locked ? "QUOTE" : mode === "ic" ? "IC" : "BOTH";
+
+  useEffect(() => {
+    if (!state.success) return;
+    const timer = window.setTimeout(() => {
+      onDismissSuccess();
+    }, 6000);
+    return () => window.clearTimeout(timer);
+  }, [state.success, onDismissSuccess]);
 
   const runSave = (scope: PairedSaveScope) => {
     setSaveMenuOpen(false);
@@ -91,6 +100,16 @@ export default function WorksheetSaveBar({
       </div>
 
       <div className="tf-paired-save-actions">
+        {dirty ? (
+          <span className="tf-paired-dirty-pill" title="Nhấn Ctrl+S để lưu nhanh">
+            <span className="tf-paired-dirty-dot" aria-hidden="true" />
+            Chưa lưu
+          </span>
+        ) : lastSavedAt ? (
+          <span className="text-xs text-[var(--muted)] whitespace-nowrap tabular-nums">
+            Cập nhật {lastSavedAt}
+          </span>
+        ) : null}
         <div className="tf-paired-save-buttons">
           {capabilities.previewCustomer && (
             <Button variant="secondary" size="sm" disabled={pending} onClick={onPreview}>Xem bản khách</Button>
@@ -138,22 +157,34 @@ export default function WorksheetSaveBar({
       </div>
 
       {state.error && <Alert tone="danger" title={state.error} />}
-      <Dialog
-        open={!!state.success}
-        onClose={onDismissSuccess}
-        title={state.success ?? "Lưu thành công"}
-        description="Dữ liệu đã được hệ thống xác nhận."
-        footer={<Button onClick={onDismissSuccess}>Đóng</Button>}
-      >
-        {mode !== "quote" && state.revisionId ? (
-          <div className="tf-paired-next-actions">
-            <Link href={`/projects/${projectId}/costflow?tab=ic`}>Mở Internal Cost</Link>
-            {state.requestId && <Link href={`/workflow#request-${state.requestId}`}>Mở hồ sơ IC</Link>}
+      {state.success && (
+        <div className="tf-paired-save-toast" role="status" aria-live="polite">
+          <CheckCircle2 size={16} className="text-[#059669] shrink-0" aria-hidden="true" />
+          <div className="min-w-0 flex-1">
+            <div className="text-xs font-semibold text-[#111827]">{state.success}</div>
+            {mode !== "quote" && state.revisionId && (
+              <div className="flex items-center gap-3 mt-1 text-xs">
+                <Link className="text-[#2563eb] hover:underline" href={`/projects/${projectId}/costflow?tab=ic`}>
+                  Mở Internal Cost
+                </Link>
+                {state.requestId && (
+                  <Link className="text-[#2563eb] hover:underline" href={`/workflow#request-${state.requestId}`}>
+                    Mở hồ sơ IC
+                  </Link>
+                )}
+              </div>
+            )}
           </div>
-        ) : (
-          <p className="tf-ui-help">Bạn có thể tiếp tục chỉnh sửa hoặc đóng cửa sổ này.</p>
-        )}
-      </Dialog>
+          <button
+            type="button"
+            onClick={onDismissSuccess}
+            aria-label="Đóng thông báo"
+            className="p-1 text-[#6b7280] hover:text-[#111827] rounded"
+          >
+            <X size={14} aria-hidden="true" />
+          </button>
+        </div>
+      )}
       {quotationId && (
         <a className="tf-link" target="_blank" rel="noopener" href={`/projects/${projectId}/costflow/quotations/${quotationId}/print`}>
           Mở báo giá đã xuất / lưu PDF ↗

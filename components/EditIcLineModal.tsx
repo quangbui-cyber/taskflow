@@ -21,6 +21,7 @@ import { Input, Select, Textarea } from "@/components/ui/Field";
 import { Badge, Alert } from "@/components/ui/Presentation";
 import { Dialog } from "@/components/ui/Dialog";
 import ActionForm from "@/components/CostFlowActionForm";
+import { SupplierEditor } from "@/components/costflow/suppliers/SupplierEditor";
 import { calculateLineCost, calculateMargin, displayMoney } from "@/lib/costflow/money";
 import { matchIcLineToQuotation } from "@/lib/costflow/budgetQuotation";
 import type { IcLine, IcRevision } from "@/lib/costflow/types";
@@ -52,6 +53,28 @@ export default function EditIcLineModal({
   const isCreateMode = !line;
   const quotations = useMemo(() => finance.data.quotations || [], [finance.data.quotations]);
   const beneficiaries = useMemo(() => finance.data.beneficiaries || [], [finance.data.beneficiaries]);
+  const [createdSuppliers, setCreatedSuppliers] = useState<{ id: string; name: string }[]>([]);
+  const [createSupplierOpen, setCreateSupplierOpen] = useState(false);
+  const vendorOptions = useMemo(() => {
+    const merged = new Map<string, { id: string; name: string; bank?: string; account?: string; verifiedVersion?: number | null }>();
+    for (const b of beneficiaries) {
+      merged.set(b.id, { id: b.id, name: b.name, bank: b.bank, account: b.account, verifiedVersion: b.verifiedVersion });
+    }
+    for (const s of finance.suppliers || []) {
+      const existing = merged.get(s.id);
+      merged.set(s.id, {
+        id: s.id,
+        name: s.version.legalName,
+        bank: existing?.bank,
+        account: existing?.account,
+        verifiedVersion: existing?.verifiedVersion,
+      });
+    }
+    for (const s of createdSuppliers) {
+      if (!merged.has(s.id)) merged.set(s.id, { id: s.id, name: s.name });
+    }
+    return [...merged.values()];
+  }, [beneficiaries, finance.suppliers, createdSuppliers]);
   const [fallbackId] = useState(() => (typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : "line-temp"));
 
   // 1. Initial matching with Quotation
@@ -72,11 +95,14 @@ export default function EditIcLineModal({
     line?.quotationLineId ?? initialMatch?.line.id ?? ""
   );
 
-  // Local state for IC fields (auto-inherit quantity and unit if empty)
+  // Local state for IC fields (auto-inherit quantity, days, and unit if empty)
+  const initialUnit = line?.unit?.trim() ? line.unit : (initialQuoteUnit || "Gói");
+  const initialQty = line?.quantity?.trim() ? line.quantity : (initialQuoteQty || "1");
+  const initialDays = line?.days?.trim() ? line.days : (initialQuoteDays || "1");
   const [description, setDescription] = useState(line?.description ?? "");
-  const [unit, setUnit] = useState(line?.unit?.trim() ? line.unit : (initialQuoteUnit || "Gói"));
-  const [quantity, setQuantity] = useState(line?.quantity?.trim() ? line.quantity : (initialQuoteQty || "1"));
-  const [days, setDays] = useState(line?.days ?? "");
+  const [unit, setUnit] = useState(initialUnit);
+  const [quantity, setQuantity] = useState(initialQty);
+  const [days, setDays] = useState(initialDays);
   const [unitPrice, setUnitPrice] = useState(line?.unitPrice ?? "");
   const [basis, setBasis] = useState<"NET" | "GROSS">((line?.basis as "NET" | "GROSS") || "NET");
   const [vatPercent, setVatPercent] = useState(line?.vatPercent ?? "8");
@@ -95,9 +121,9 @@ export default function EditIcLineModal({
   const hasUnsavedChanges = Boolean(
     isEditableDraft && (
       description !== (line?.description ?? "")
-        || unit !== (line?.unit?.trim() ? line.unit : (initialQuoteUnit || "Gói"))
-        || quantity !== (line?.quantity?.trim() ? line.quantity : (initialQuoteQty || "1"))
-        || days !== (line?.days ?? "")
+        || unit !== initialUnit
+        || quantity !== initialQty
+        || days !== initialDays
         || unitPrice !== (line?.unitPrice ?? "")
         || basis !== ((line?.basis as "NET" | "GROSS") || "NET")
         || vatPercent !== (line?.vatPercent ?? "8")
@@ -600,7 +626,7 @@ export default function EditIcLineModal({
                           <Building2 size={15} className="text-[#587216]" />
                           Chỉ định Nhà Cung Cấp (NCC) phụ trách
                         </label>
-                        {beneficiaries.length === 0 && (
+                        {vendorOptions.length === 0 && (
                           <span className="text-[11px] text-amber-600">
                             Chưa có NCC trong danh mục dự án
                           </span>
@@ -609,21 +635,28 @@ export default function EditIcLineModal({
 
                       <Select
                         value={vendorId}
-                        onChange={(e) => setVendorId(e.target.value)}
+                        onChange={(e) => {
+                          if (e.target.value === "__CREATE_SUPPLIER__") {
+                            setCreateSupplierOpen(true);
+                            return;
+                          }
+                          setVendorId(e.target.value);
+                        }}
                         className="w-full text-xs"
                       >
                         <option value="">-- Chưa chỉ định Nhà Cung Cấp --</option>
-                        {beneficiaries.map((b) => (
+                        {vendorOptions.map((b) => (
                           <option key={b.id} value={b.id}>
-                            {b.name} ({b.bank} - {b.account})
+                            {b.name}{b.bank && b.account ? ` (${b.bank} - ${b.account})` : ""}
                           </option>
                         ))}
+                        <option value="__CREATE_SUPPLIER__">＋ Tạo nhà cung cấp mới…</option>
                       </Select>
 
                       {vendorId ? (
                         (() => {
-                          const selectedBen = beneficiaries.find((b) => b.id === vendorId);
-                          return selectedBen ? (
+                          const selectedBen = vendorOptions.find((b) => b.id === vendorId);
+                          return selectedBen && selectedBen.account ? (
                             <div className="flex items-center gap-2 text-xs text-[var(--text-secondary)] bg-[var(--surface)] p-2 rounded-lg border border-[var(--border)]">
                               <CreditCard size={14} className="text-[#587216]" />
                               <span>
@@ -787,6 +820,26 @@ export default function EditIcLineModal({
           </div>
         )}
       </div>
+      <Dialog
+        open={createSupplierOpen}
+        onClose={() => setCreateSupplierOpen(false)}
+        title="Tạo nhà cung cấp trong danh bạ chung"
+        description="Tạo NCC dùng chung toàn công ty. Sau khi lưu, hệ thống sẽ chọn ngay NCC này cho dòng IC đang mở."
+      >
+        {createSupplierOpen && (
+          <SupplierEditor
+            embedded
+            projectId={finance.project.id}
+            onCreated={(supplier) => {
+              setCreatedSuppliers((current) =>
+                current.some((item) => item.id === supplier.id) ? current : [...current, supplier]
+              );
+              setVendorId(supplier.id);
+              setCreateSupplierOpen(false);
+            }}
+          />
+        )}
+      </Dialog>
     </Dialog>
   );
 }

@@ -251,8 +251,64 @@ export default function PairedQuotationIcEditor({
     setRows(current => current.map(row => (row.itemId === id ? { ...row, ...value } : row)));
 
   const side = (row: PairedRow, scope: "sell" | "buy", field: string, value: string) => {
-    const current = row[scope];
-    update(row.itemId, { [scope]: { ...current, [field]: value } });
+    setRows(current =>
+      current.map(r => {
+        if (r.itemId !== row.itemId) return r;
+        if (scope === "sell") {
+          const nextSell: PairedRow["sell"] = { ...r.sell, [field]: value };
+          // Auto-link Sell -> Buy for unit / quantity / days when Buy has not diverged from Sell
+          if ((field === "unit" || field === "quantity" || field === "days") && !locked) {
+            const buyField = r.buy[field];
+            const oldSellField = r.sell[field];
+            const buyMatchesSell = !buyField || buyField === oldSellField;
+            if (buyMatchesSell) {
+              return {
+                ...r,
+                sell: nextSell,
+                buy: { ...r.buy, [field]: value }
+              };
+            }
+          }
+          return { ...r, sell: nextSell };
+        }
+        const nextBuy: PairedRow["buy"] = { ...r.buy, [field]: value };
+        // When entering buy unitPrice for the first time, inherit missing buy quantity / days / unit from sell so IC total calculates immediately
+        if (field === "unitPrice" && value.trim()) {
+          return {
+            ...r,
+            buy: {
+              ...nextBuy,
+              unit: nextBuy.unit || r.sell.unit,
+              quantity: nextBuy.quantity || r.sell.quantity || "1",
+              days: nextBuy.days || r.sell.days || "1"
+            }
+          };
+        }
+        return { ...r, buy: nextBuy };
+      })
+    );
+  };
+
+  const duplicateRow = (id: string) => {
+    const sourceRow = rows.find(r => r.itemId === id);
+    if (!sourceRow || sourceRow.rowType === "GROUP") return;
+    const copy: PairedRow = {
+      ...structuredClone(sourceRow),
+      itemId: crypto.randomUUID(),
+      quotationLineId: undefined,
+      icLineId: undefined,
+      name: sourceRow.name ? `${sourceRow.name} (bản sao)` : "",
+      buy: {
+        ...structuredClone(sourceRow.buy),
+        evidenceIds: []
+      }
+    };
+    focusRow.current = copy.itemId;
+    setRows(current => {
+      const subtree = new Set([id, ...orderedRows(current, id).map(entry => entry.row.itemId)]);
+      const last = current.reduce((found, value, index) => (subtree.has(value.itemId) ? index : found), -1);
+      return [...current.slice(0, last + 1), copy, ...current.slice(last + 1)];
+    });
   };
 
   const add = (rowType: "GROUP" | "ITEM" = "ITEM", parent: string | null = null, after?: string) => {
@@ -487,11 +543,21 @@ export default function PairedQuotationIcEditor({
     setState({ success: `Đã xóa hẳn ${removedIds.size} dòng khỏi bản đang chỉnh. Bấm Lưu để ghi thay đổi.` });
   };
 
+  const [lastSavedAt, setLastSavedAt] = useState<string | null>(null);
+
   const focusNextPrice = (rowId: string, scope: "sell" | "buy") => {
     const inputs = Array.from(
       wrapper.current?.querySelectorAll<HTMLInputElement>(`input[data-price-scope="${scope}"]:not(:disabled)`) ?? []
     );
     const current = inputs.findIndex(input => input.dataset.priceRow === rowId);
+    inputs[current + 1]?.focus();
+  };
+
+  const focusNextCell = (rowId: string, col: string) => {
+    const inputs = Array.from(
+      wrapper.current?.querySelectorAll<HTMLInputElement>(`input[data-cell-col="${col}"]:not(:disabled)`) ?? []
+    );
+    const current = inputs.findIndex(input => input.dataset.cellRow === rowId);
     inputs[current + 1]?.focus();
   };
 
@@ -550,12 +616,28 @@ export default function PairedQuotationIcEditor({
           if (result.draftId) setDraftId(result.draftId);
           if (result.version !== undefined) setVersion(result.version);
           if (result.quotationId) setQuotationId(result.quotationId);
+          setLastSavedAt(
+            new Intl.DateTimeFormat("vi-VN", { hour: "2-digit", minute: "2-digit" }).format(new Date())
+          );
         }
       } catch {
         setState({ error: "Chưa lưu được. Dữ liệu đang nhập vẫn được giữ; kiểm tra kết nối rồi thử lại." });
       }
     });
   };
+
+  const defaultSaveScope: PairedSaveScope = mode === "quote" || locked ? "QUOTE" : mode === "ic" ? "IC" : "BOTH";
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s") {
+        event.preventDefault();
+        if (!pending) save("SAVE_PAIRED_DRAFT", defaultSaveScope);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  });
 
   const openReadinessIssue = (issue: QuotationReadinessIssue) => {
     setPreflightOpen(false);
@@ -695,6 +777,8 @@ export default function PairedQuotationIcEditor({
           mode={mode}
           viewFilter={viewFilter}
           locked={locked}
+          activeDetailId={detailId}
+          beneficiaryOptions={beneficiaryOptions}
           selected={selected}
           onSelectAll={checked => setSelected(checked ? rows.map(r => r.itemId) : [])}
           onSelectRow={(id, checked) =>
@@ -707,8 +791,12 @@ export default function PairedQuotationIcEditor({
             )
           }
           onOpenDetail={openDetail}
+          onUpdate={update}
           onSide={side}
           onAdd={add}
+          onDuplicate={duplicateRow}
+          onRequestDelete={setDeleteTargetId}
+          onCreateBeneficiaryClick={itemId => setNewBeneficiary({ itemId })}
           onOpenEvidence={targets => setEvidenceTargets(targets)}
           displayedTotals={displayedTotals}
           marginPercent={marginPercent}
@@ -728,6 +816,7 @@ export default function PairedQuotationIcEditor({
             setDrop(null);
           }}
           focusNextPrice={focusNextPrice}
+          focusNextCell={focusNextCell}
         />
 
         {mode !== "ic" && dragId && (
@@ -760,6 +849,7 @@ export default function PairedQuotationIcEditor({
         marginPercent={marginPercent}
         hasBuyInputs={hasBuyInputs}
         dirty={dirty}
+        lastSavedAt={lastSavedAt}
         pending={pending}
         draftId={draftId}
         quotationId={quotationId}

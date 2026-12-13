@@ -1,8 +1,8 @@
 "use client";
 
 import type { RefObject } from "react";
-import { Paperclip, ArrowUp, ArrowDown } from "lucide-react";
-import { Dialog } from "@/components/ui/Dialog";
+import { Paperclip, ArrowUp, ArrowDown, ChevronLeft, ChevronRight } from "lucide-react";
+import { Drawer } from "@/components/costflow/ui/Drawer";
 import { Button } from "@/components/ui/Button";
 import { Input, Select, Textarea } from "@/components/ui/Field";
 import { formatPriceInput, ungroupPriceInput } from "@/lib/costflow/inputFormat";
@@ -89,27 +89,38 @@ export default function WorksheetDetailDrawer({
       : "Thay đổi ở đây được giữ trong bảng. Bấm lưu nháp để lưu vào hệ thống.";
 
   const detailRole = outline.find(entry => entry.row.itemId === detail.itemId)?.role;
+  const sellSummary = detail.rowType === "ITEM" ? groupAmount(rows, detail, "sell") : null;
+  const buySummary = detail.rowType === "ITEM" ? groupAmount(rows, detail, "buy") : null;
 
   return (
-    <Dialog
+    <Drawer
       open={open}
       onClose={onClose}
+      size="lg"
       title={title}
       description={description}
       footer={
-        <>
-          <Button variant="ghost" disabled={detailIndex <= 0} onClick={() => onAdjacentDetail(-1)}>
-            Dòng trước
-          </Button>
-          <Button
-            variant="ghost"
-            disabled={detailIndex < 0 || detailIndex >= detailOrderLength - 1}
-            onClick={() => onAdjacentDetail(1)}
-          >
-            Dòng sau
-          </Button>
-          <Button onClick={onClose}>Xong</Button>
-        </>
+        <div className="flex items-center justify-between w-full gap-2">
+          <div className="flex items-center gap-1.5">
+            <Button variant="ghost" size="sm" disabled={detailIndex <= 0} onClick={() => onAdjacentDetail(-1)}>
+              <ChevronLeft size={14} aria-hidden="true" />
+              Dòng trước
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              disabled={detailIndex < 0 || detailIndex >= detailOrderLength - 1}
+              onClick={() => onAdjacentDetail(1)}
+            >
+              Dòng sau
+              <ChevronRight size={14} aria-hidden="true" />
+            </Button>
+            <span className="text-xs text-[var(--muted)] ml-1 tabular-nums">
+              {detailIndex >= 0 ? `${detailIndex + 1} / ${detailOrderLength}` : ""}
+            </span>
+          </div>
+          <Button size="sm" onClick={onClose}>Xong</Button>
+        </div>
       }
     >
       <fieldset
@@ -119,9 +130,35 @@ export default function WorksheetDetailDrawer({
           if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
             event.preventDefault();
             onAdjacentDetail(1);
+          } else if (event.altKey && event.key === "ArrowUp") {
+            event.preventDefault();
+            onAdjacentDetail(-1);
+          } else if (event.altKey && event.key === "ArrowDown") {
+            event.preventDefault();
+            onAdjacentDetail(1);
           }
         }}
       >
+        {detail.rowType === "ITEM" && (sellSummary || buySummary) && (
+          <div className="grid grid-cols-2 gap-3 rounded-lg border border-[var(--border)] bg-[var(--surface-soft)] px-3 py-2.5 text-xs">
+            {mode !== "ic" && (
+              <div>
+                <div className="text-[var(--text-secondary)]">Thành tiền bán (Net / Gross)</div>
+                <div className="font-semibold text-[var(--foreground)] mt-0.5 tabular-nums">
+                  {sellSummary ? `${displayMoney(sellSummary.net)} · ${displayMoney(sellSummary.gross)}` : "—"}
+                </div>
+              </div>
+            )}
+            {mode !== "quote" && (
+              <div>
+                <div className="text-[var(--text-secondary)]">Thành tiền IC (Net / Gross)</div>
+                <div className="font-semibold text-[var(--info)] mt-0.5 tabular-nums">
+                  {buySummary ? `${displayMoney(buySummary.net)} · ${displayMoney(buySummary.gross)}` : "—"}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
         <Input
           label={detail.rowType === "GROUP" ? "Tên nhóm" : "Tên hạng mục"}
           readOnly={mode === "ic"}
@@ -441,6 +478,6 @@ export default function WorksheetDetailDrawer({
           </div>
         )}
       </fieldset>
-    </Dialog>
+    </Drawer>
   );
 }

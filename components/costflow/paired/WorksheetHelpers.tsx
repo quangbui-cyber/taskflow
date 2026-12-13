@@ -85,7 +85,7 @@ export function PairedPriceInput({
   rowId: string;
   scope: "sell" | "buy";
   onChange: (value: string) => void;
-  onNext: () => void;
+  onNext?: () => void;
 }) {
   const input = useRef<HTMLInputElement>(null);
   const caret = useRef<number | null>(null);
@@ -109,13 +109,15 @@ export function PairedPriceInput({
       placeholder="—"
       data-price-row={rowId}
       data-price-scope={scope}
+      data-grid-row={rowId}
+      data-grid-col={scope === "sell" ? "sell-price" : "buy-price"}
       className={`w-full text-right font-mono text-xs py-1 px-1.5 rounded border border-transparent hover:border-[var(--border)] focus:border-[var(--focus-ring)] focus:bg-[var(--surface)] bg-transparent transition-colors tabular-nums${
         display ? "" : " text-[var(--muted)]"
       }`}
       value={display}
       disabled={disabled}
       onKeyDown={event => {
-        if (event.key === "Enter" && !event.nativeEvent.isComposing) {
+        if (onNext && event.key === "Enter" && !event.shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey && !event.nativeEvent.isComposing) {
           event.preventDefault();
           onNext();
         }
