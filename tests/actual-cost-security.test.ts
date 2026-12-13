@@ -16,9 +16,29 @@ test("actual cost evidence routes recheck Project, AC linkage and return non-dis
     assert.doesNotMatch(route, /loadFinance/);
   }
   assert.match(upload, /readProjectUpload/);
+  assert.match(upload, /loadProjectFileBytesForEvidence/);
+  assert.match(upload, /readBoundedFormData/);
+  assert.match(upload, /isSameOriginRequest/);
   assert.match(upload, /attachActualCostEvidence/);
   assert.match(upload, /same-origin|origin/i);
+  assert.match(download, /attachmentDisposition/);
+  assert.match(download, /nosniff/);
+  assert.match(preview, /inlineDisposition/);
   assert.doesNotMatch(`${download}\n${preview}`, /console\.(log|error).*evidence/i);
+
+  const invoiceRoute = source("app/api/projects/[id]/costflow/invoices/[invoiceId]/files/[fileId]/route.ts");
+  const supplierRoute = source("app/api/suppliers/[supplierId]/evidence/[evidenceId]/route.ts");
+  const physicalScanRoute = source("app/api/workflow/physical-scans/[fileId]/route.ts");
+  for (const route of [invoiceRoute, supplierRoute, physicalScanRoute]) {
+    assert.match(route, /getCurrentUser/);
+    assert.match(route, /status: 404/);
+    assert.match(route, /attachmentDisposition/);
+    assert.match(route, /nosniff/);
+    assert.match(route, /private, no-store/);
+    assert.doesNotMatch(route, /requireUser/);
+  }
+  assert.match(invoiceRoute, /inlineDisposition/);
+  assert.match(invoiceRoute, /sandbox; frame-ancestors 'self'; default-src 'none';/);
 });
 
 test("actual cost read DTO never returns file bytes", () => {

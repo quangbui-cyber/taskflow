@@ -1,50 +1,66 @@
 import assert from "node:assert/strict";
+import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
-import { SignJWT } from "jose";
-import { handleEvidenceRequest, type EvidenceGateway } from "../cloudflare/evidence-object";
 import { buildExportSourceSeal, persistExportSourceSeal, type ExportSourceSealInput } from "../lib/costflow/exportSourceProjection";
+import { isSameOriginRequest, readBoundedBodyBytes, readBoundedFormData } from "../lib/costflow/httpBoundary";
 import { deliverWorkflowNotifications, type WorkflowNotificationDeliveryStore } from "../lib/workflow/notificationDelivery";
 
-const secret = "paired-save-test-secret-with-at-least-32-bytes";
 const projectId = "project-1";
 
-async function sessionCookie() {
-  const token = await new SignJWT({ sessionVersion: 2 })
-    .setProtectedHeader({ alg: "HS256" })
-    .setSubject("account-1")
-    .setIssuedAt()
-    .setExpirationTime("5m")
-    .sign(new TextEncoder().encode(secret));
-  return `session=${token}`;
-}
+test("HTTP boundary enforces strict same-origin and rejects malformed Origin: null without throwing", () => {
+  const makeReq = (headers: Record<string, string>) =>
+    new Request(`https://taskflow.example/api/projects/${projectId}/costflow/paired-save`, {
+      method: "POST",
+      headers,
+    });
 
-function saveRequest(form: FormData, cookie?: string, origin = "https://taskflow.example") {
-  return new Request(`https://taskflow.example/api/projects/${projectId}/costflow/paired-save`, {
-    method: "POST",
-    headers: { ...(cookie ? { cookie } : {}), host: "taskflow.example", origin },
-    body: form,
-  });
-}
+  assert.equal(isSameOriginRequest(makeReq({ host: "taskflow.example" })), false);
+  assert.equal(isSameOriginRequest(makeReq({ origin: "https://taskflow.example" })), false);
+  assert.equal(isSameOriginRequest(makeReq({ host: "taskflow.example", origin: "null" })), false);
+  assert.equal(isSameOriginRequest(makeReq({ host: "taskflow.example", origin: ":::bad-url" })), false);
+  assert.equal(isSameOriginRequest(makeReq({ host: "taskflow.example", origin: "https://attacker.example" })), false);
+  assert.equal(isSameOriginRequest(makeReq({ host: "taskflow.example", origin: "https://taskflow.example" })), true);
+  assert.equal(isSameOriginRequest(makeReq({ host: "localhost:3000", origin: "http://localhost:3000" })), true);
+});
 
-test("paired save boundary is same-origin, session-bound and forwards only validated commands", async () => {
-  const calls: unknown[] = [];
-  const gateway: EvidenceGateway = {
-    async findAuthorizedEvidence() { return null; },
-    async savePaired(observedProjectId, session, version, form) {
-      calls.push({ observedProjectId, session, version, command: form.get("command") });
-      return { success: "saved", version: version + 1, draftId: "draft-1" };
+test("stream-bounded body reader rejects chunked streams exceeding maxBytes even without Content-Length", async () => {
+  let chunksPulled = 0;
+  const stream = new ReadableStream<Uint8Array>({
+    pull(controller) {
+      chunksPulled += 1;
+      if (chunksPulled > 5) {
+        controller.close();
+        return;
+      }
+      controller.enqueue(new Uint8Array(1024));
     },
-  };
+  });
+
+  const oversizedChunkedRequest = new Request("https://taskflow.example/upload", {
+    method: "POST",
+    body: stream,
+    // @ts-expect-error Node fetch requires duplex: "half" for stream bodies
+    duplex: "half",
+  });
+
+  const result = await readBoundedBodyBytes(oversizedChunkedRequest, 2500);
+  assert.deepEqual(result, { ok: false, reason: "PAYLOAD_TOO_LARGE" });
+  assert.equal(chunksPulled, 3, "reader stops pulling chunks immediately after passing maxBytes");
+
   const form = new FormData();
   form.set("command", "SAVE_PAIRED_DRAFT");
   form.set("version", "4");
-  assert.equal((await handleEvidenceRequest(saveRequest(form), secret, gateway)).status, 401);
-  assert.equal((await handleEvidenceRequest(saveRequest(form, await sessionCookie(), "https://attacker.example"), secret, gateway)).status, 403);
-  assert.equal(calls.length, 0);
-  const response = await handleEvidenceRequest(saveRequest(form, await sessionCookie()), secret, gateway);
-  assert.equal(response.status, 200);
-  assert.deepEqual(calls, [{ observedProjectId: projectId, session: { userId: "account-1", sessionVersion: 2 }, version: 4, command: "SAVE_PAIRED_DRAFT" }]);
+  const validReq = new Request("https://taskflow.example/upload", {
+    method: "POST",
+    body: form,
+  });
+  const parsed = await readBoundedFormData(validReq, 10_000);
+  assert.equal(parsed.ok, true);
+  if (parsed.ok) {
+    assert.equal(parsed.formData.get("command"), "SAVE_PAIRED_DRAFT");
+    assert.equal(parsed.formData.get("version"), "4");
+  }
 });
 
 const sealInput: ExportSourceSealInput = {
@@ -108,19 +124,15 @@ test("notification delivery remains idempotent and retryable behind a runtime-ne
   assert.deepEqual(calls, ["pending:request-1", "retry:delivery-1"]);
 });
 
-test("production paired adapter keeps serializable auth, workspace lock, CAS/history, seal and notification after commit", async () => {
-  const worker = await readFile(new URL("../cloudflare/evidence-object.ts", import.meta.url), "utf8");
+test("Next.js paired-save route is the sole production handler and Cloudflare worker files are retired", async () => {
   const editor = await readFile(new URL("../components/PairedQuotationIcEditor.tsx", import.meta.url), "utf8");
-  const nextFallback = await readFile(new URL("../app/api/projects/[id]/costflow/paired-save/route.ts", import.meta.url), "utf8");
-  assert.match(worker, /BEGIN ISOLATION LEVEL SERIALIZABLE/);
-  assert.match(worker, /CostFlowWorkspace[^]*FOR UPDATE/);
-  assert.match(worker, /WHERE "projectId" = \$2 AND "version" = \$3/);
-  assert.match(worker, /INSERT INTO "CostFlowHistory"/);
-  assert.match(worker, /persistExportSourceSeal/);
-  assert.ok(worker.indexOf('client.query("COMMIT")') < worker.indexOf("deliverWorkflowNotifications(neonNotificationStore"));
+  const nextRoute = await readFile(new URL("../app/api/projects/[id]/costflow/paired-save/route.ts", import.meta.url), "utf8");
   assert.match(editor, /costflow\/paired-save/);
   assert.match(editor, /credentials: "same-origin"/);
-  assert.match(nextFallback, /sameOrigin\(request\)/);
-  assert.match(nextFallback, /costFlowAction\(\{\}, form\)/);
-  assert.match(nextFallback, /4\.2 \* 1024 \* 1024/);
+  assert.match(nextRoute, /isSameOriginRequest\(request\)/);
+  assert.match(nextRoute, /readBoundedFormData\(request, MAX_PAIRED_BODY\)/);
+  assert.match(nextRoute, /costFlowAction\(\{\}, form\)/);
+  assert.match(nextRoute, /4\.2 \* 1024 \* 1024/);
+  assert.equal(existsSync(new URL("../cloudflare/evidence-object.ts", import.meta.url)), false);
+  assert.equal(existsSync(new URL("../cloudflare/free-router.ts", import.meta.url)), false);
 });

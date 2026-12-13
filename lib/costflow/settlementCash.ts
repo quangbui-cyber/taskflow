@@ -2,6 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import type { ProjectUpload } from "@/lib/projectFiles";
+import { loadProjectFileBytesForEvidence } from "./projectFileEvidence";
 
 export type SettlementCashDirection = "IN" | "OUT";
 export type SettlementCashProgress = "CHUA_CHI" | "DANG_CHI_MOT_PHAN" | "DA_CHI_DU";
@@ -194,7 +195,14 @@ function formText(form: FormData, key: string) {
   return String(form.get(key) ?? "").trim();
 }
 
-async function resolveEvidence(tx: Prisma.TransactionClient, projectId: string, actorId: string, form: FormData, upload: ProjectUpload | null) {
+async function resolveEvidence(
+  tx: Prisma.TransactionClient,
+  projectId: string,
+  actorId: string,
+  form: FormData,
+  upload: ProjectUpload | null,
+  prefetchedSource: ProjectUpload | null,
+) {
   if (upload) {
     const sha256 = createHash("sha256").update(upload.data).digest("hex");
     return tx.costFlowEvidence.create({ data: { projectId, requestId: null, sourceFileId: `settlement-cash:${randomUUID()}`, kind: "CASH", name: upload.name, mimeType: upload.mimeType, data: upload.data, sha256, createdBy: actorId } });
@@ -202,12 +210,18 @@ async function resolveEvidence(tx: Prisma.TransactionClient, projectId: string, 
   const sourceFileId = required(formText(form, "sourceFileId"), "chứng từ thu/chi");
   const source = await tx.projectFile.findFirst({ where: { id: sourceFileId, projectId } });
   if (!source) throw new Error("Chứng từ không thuộc Project này.");
-  if (!source.data) throw new Error("File trên Google Drive chưa có bản sao nội dung. Hãy tải file xuống rồi tải trực tiếp làm chứng từ.");
-  const sha256 = createHash("sha256").update(source.data).digest("hex");
-  return tx.costFlowEvidence.create({ data: { projectId, requestId: null, sourceFileId: source.id, kind: "CASH", name: source.name, mimeType: source.mimeType, data: source.data, sha256, createdBy: actorId } });
+  const resolved = prefetchedSource ?? await loadProjectFileBytesForEvidence(source);
+  const sha256 = createHash("sha256").update(resolved.data).digest("hex");
+  return tx.costFlowEvidence.create({ data: { projectId, requestId: null, sourceFileId: source.id, kind: "CASH", name: resolved.name, mimeType: resolved.mimeType, data: resolved.data, sha256, createdBy: actorId } });
 }
 
-async function executeSettlementCashOnce(projectId: string, actor: Actor, form: FormData, upload: ProjectUpload | null) {
+async function executeSettlementCashOnce(
+  projectId: string,
+  actor: Actor,
+  form: FormData,
+  upload: ProjectUpload | null,
+  prefetchedSource: ProjectUpload | null,
+) {
   return prisma.$transaction(async tx => {
     const actorRow = await tx.user.findFirst({ where: { id: actor.id, isActive: true }, select: { role: true } });
     if (!actorRow || !["ACCOUNT", "ADMIN"].includes(actorRow.role)) throw new Error("Chỉ Kế toán/Admin đang hoạt động được xác nhận tiền quyết toán.");
@@ -318,7 +332,7 @@ async function executeSettlementCashOnce(projectId: string, actor: Actor, form: 
       evidenceId: item.cash.evidenceId,
     }));
     const validated = validateSettlementCashCommand({ obligation, command, allocations });
-    const evidence = await resolveEvidence(tx, projectId, actor.id, form, upload);
+    const evidence = await resolveEvidence(tx, projectId, actor.id, form, upload, prefetchedSource);
     const cash = await tx.costFlowCash.create({ data: {
       projectId,
       requestId: obligationRow.dossierVersion.requestId,
@@ -363,9 +377,20 @@ async function executeSettlementCashOnce(projectId: string, actor: Actor, form: 
 }
 
 export async function executeSettlementCash(projectId: string, actor: Actor, form: FormData, upload: ProjectUpload | null) {
+  let prefetchedSource: ProjectUpload | null = null;
+  const sourceFileId = !upload ? formText(form, "sourceFileId") : "";
+  if (sourceFileId) {
+    const [currentActor, candidateFile] = await Promise.all([
+      prisma.user.findFirst({ where: { id: actor.id, isActive: true }, select: { role: true } }),
+      prisma.projectFile.findFirst({ where: { id: sourceFileId, projectId } }),
+    ]);
+    if (currentActor && ["ACCOUNT", "ADMIN"].includes(currentActor.role) && candidateFile && !candidateFile.data && candidateFile.driveFileId) {
+      prefetchedSource = await loadProjectFileBytesForEvidence(candidateFile);
+    }
+  }
   for (let attempt = 0; attempt < 3; attempt += 1) {
     try {
-      return await executeSettlementCashOnce(projectId, actor, form, upload);
+      return await executeSettlementCashOnce(projectId, actor, form, upload, prefetchedSource);
     } catch (error) {
       if (!(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== "P2034" || attempt === 2) throw error;
     }

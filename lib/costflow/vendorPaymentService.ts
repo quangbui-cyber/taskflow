@@ -112,11 +112,80 @@ export async function createVendorPaymentDossier(actor: { id: string; role: stri
     const attemptId = randomUUID();
     const frozenTuple = { recipientKey: supplier.recipientKey, supplierId: supplier.supplierId, frozenSupplierVersionId: supplier.frozenSupplierVersionId, frozenSupplierVersion: supplier.frozenSupplierVersion, bankAccountId: supplier.bankAccountId, frozenBankVersionId: supplier.frozenBankVersionId, frozenBankVersion: supplier.frozenBankVersion, accountFingerprint: supplier.accountFingerprint };
     const sourceManifest = selectionRows.map(row => ({ stableLineId: row.stableLineId, actualCostVersionId: row.versionId, approvalId: row.approvalId, approvalAttemptId: row.approvalAttemptId, icRevisionId: row.icRevisionId, icLineId: row.icLineId, icEvidenceIds: data?.revisions.find(revision => revision.id === row.icRevisionId)?.lines.find(line => line.id === row.icLineId)?.evidenceIds ?? [] }));
-    const request = await tx.workflowRequest.create({ data: { projectId: input.projectId, module: "COSTFLOW", kind: "VENDOR_PAYMENT", title: input.title.trim() || `ĐNTT hóa đơn ${invoice.invoiceNumber}`, creatorId: actor.id, cashAssigneeId: actor.id, state: "SUBMITTED", steps: JSON.parse(JSON.stringify(chain)), currentAttemptId: attemptId, currentStepArrivedAt: new Date(), payload: { normalizedPayment: true, postAcVendorPayment: true, amount: invoice.grossAmount, milestone: `Hóa đơn ${invoice.invoiceNumber}`, invoice: { ...invoice, files: files.map(file => ({ format: file.format, name: file.name, sha256: file.sha256 })) }, vendorSnapshots: [frozenTuple], actualCostManifest: sourceManifest } } });
-    const invoiceRow = await tx.vendorInvoice.create({ data: { projectId: input.projectId, supplierId: supplier.supplierId, supplierVersionId: supplier.frozenSupplierVersionId, bankAccountId: supplier.bankAccountId, bankAccountVersionId: supplier.frozenBankVersionId, businessKey: invoice.businessKey, invoiceNumber: invoice.invoiceNumber, symbol: invoice.symbol, issuedAt: new Date(`${invoice.issuedAt}T00:00:00.000Z`), sellerTaxCode: invoice.sellerTaxCode, netAmount: invoice.netAmount, vatAmount: invoice.vatAmount, grossAmount: invoice.grossAmount, state: "SUBMITTED", sourceSnapshot: { frozenTuple, verificationId: verification.id, sourceManifest }, createdById: actor.id, submittedAt: new Date(), files: { create: files.map(file => ({ format: file.format, name: file.name, mimeType: file.mimeType, byteLength: file.byteLength, data: file.data, sha256: file.sha256, metadataHash: createHash("sha256").update(JSON.stringify(invoice)).digest("hex"), createdById: actor.id })) } } });
+    const invoiceRow = await tx.vendorInvoice.create({
+      data: {
+        projectId: input.projectId,
+        supplierId: supplier.supplierId,
+        supplierVersionId: supplier.frozenSupplierVersionId,
+        bankAccountId: supplier.bankAccountId,
+        bankAccountVersionId: supplier.frozenBankVersionId,
+        businessKey: invoice.businessKey,
+        invoiceNumber: invoice.invoiceNumber,
+        symbol: invoice.symbol,
+        issuedAt: new Date(`${invoice.issuedAt}T00:00:00.000Z`),
+        sellerTaxCode: invoice.sellerTaxCode,
+        netAmount: invoice.netAmount,
+        vatAmount: invoice.vatAmount,
+        grossAmount: invoice.grossAmount,
+        state: "SUBMITTED",
+        sourceSnapshot: { frozenTuple, verificationId: verification.id, sourceManifest },
+        createdById: actor.id,
+        submittedAt: new Date(),
+        files: {
+          create: files.map(file => ({
+            format: file.format,
+            name: file.name,
+            mimeType: file.mimeType,
+            byteLength: file.byteLength,
+            data: file.data,
+            sha256: file.sha256,
+            metadataHash: createHash("sha256").update(JSON.stringify(invoice)).digest("hex"),
+            createdById: actor.id,
+          })),
+        },
+      },
+      include: {
+        files: { select: { id: true, format: true, name: true, sha256: true } },
+      },
+    });
+    const invoiceManifestFiles = invoiceRow.files.map(file => ({
+      invoiceId: invoiceRow.id,
+      invoiceFileId: file.id,
+      format: file.format,
+      name: file.name,
+      sha256: file.sha256,
+      kind: `VAT_${file.format}`,
+    }));
+    const request = await tx.workflowRequest.create({
+      data: {
+        projectId: input.projectId,
+        module: "COSTFLOW",
+        kind: "VENDOR_PAYMENT",
+        title: input.title.trim() || `ĐNTT hóa đơn ${invoice.invoiceNumber}`,
+        creatorId: actor.id,
+        cashAssigneeId: actor.id,
+        state: "SUBMITTED",
+        steps: JSON.parse(JSON.stringify(chain)),
+        currentAttemptId: attemptId,
+        currentStepArrivedAt: new Date(),
+        payload: {
+          normalizedPayment: true,
+          postAcVendorPayment: true,
+          amount: invoice.grossAmount,
+          milestone: `Hóa đơn ${invoice.invoiceNumber}`,
+          invoice: {
+            ...invoice,
+            invoiceId: invoiceRow.id,
+            files: invoiceRow.files.map(file => ({ id: file.id, format: file.format, name: file.name, sha256: file.sha256 })),
+          },
+          vendorSnapshots: [frozenTuple],
+          actualCostManifest: sourceManifest,
+        },
+      },
+    });
     await tx.paymentRecipientSnapshot.create({ data: { projectId: input.projectId, requestId: request.id, recipientKey: supplier.recipientKey, recipientType: "VENDOR", displayName: supplier.displayName, bankName: supplier.bankName, accountLast4: supplier.accountLast4, sourceVersion: supplier.frozenSupplierVersion, totalAmount: invoice.grossAmount } });
     for (const [position, row] of selectionRows.entries()) {
-      const paymentLine = await tx.paymentRequestLine.create({ data: { projectId: input.projectId, requestId: request.id, stableKey: `VAT:${invoiceRow.id}:${row.stableLineId}`, position, description: row.description ?? `Thanh toán AC ${row.stableLineId}`, amount: row.amount, icRevisionId: row.icRevisionId ?? "UNBUDGETED", icLineId: row.icLineId ?? "UNBUDGETED", sourceSnapshot: { invoiceId: invoiceRow.id, actualCostVersionId: row.versionId, approvalId: row.approvalId, approvalAttemptId: row.approvalAttemptId, icRevisionId: row.icRevisionId, icLineId: row.icLineId, icEvidenceIds: sourceManifest[position].icEvidenceIds }, recipientKey: supplier.recipientKey, evidenceManifest: files.map(file => ({ name: file.name, sha256: file.sha256, kind: `VAT_${file.format}` })) } });
+      const paymentLine = await tx.paymentRequestLine.create({ data: { projectId: input.projectId, requestId: request.id, stableKey: `VAT:${invoiceRow.id}:${row.stableLineId}`, position, description: row.description ?? `Thanh toán AC ${row.stableLineId}`, amount: row.amount, icRevisionId: row.icRevisionId ?? "UNBUDGETED", icLineId: row.icLineId ?? "UNBUDGETED", sourceSnapshot: { invoiceId: invoiceRow.id, actualCostVersionId: row.versionId, approvalId: row.approvalId, approvalAttemptId: row.approvalAttemptId, icRevisionId: row.icRevisionId, icLineId: row.icLineId, icEvidenceIds: sourceManifest[position].icEvidenceIds }, recipientKey: supplier.recipientKey, evidenceManifest: invoiceManifestFiles } });
       const allocation = await tx.vendorInvoiceActualCost.create({ data: { invoiceId: invoiceRow.id, projectId: input.projectId, actualCostLineId: row.lineId!, actualCostVersionId: row.versionId, approvalId: row.approvalId, approvalAttemptId: row.approvalAttemptId, stableLineId: row.stableLineId, icRevisionId: row.icRevisionId, icLineId: row.icLineId, recipientKey: row.recipientKey, approvedAmount: row.approvedAmount, allocatedAmount: row.amount, sourceSnapshot: sourceManifest[position] } });
       await tx.vendorInvoiceApplication.create({ data: { invoiceId: invoiceRow.id, invoiceActualCostId: allocation.id, projectId: input.projectId, requestId: request.id, paymentLineId: paymentLine.id, amount: row.amount, idempotencyKey: `${input.idempotencyKey}:${row.versionId}`, sourceSnapshot: sourceManifest[position] } });
     }

@@ -94,7 +94,7 @@ export type Finance = {
       icLineId: string;
       recipientKey: string;
       sourceSnapshot: unknown;
-      evidenceManifest: { id?: string; name: string; sha256?: string }[];
+      evidenceManifest: { id?: string; invoiceId?: string; invoiceFileId?: string; format?: string; kind?: string; name: string; sha256?: string }[];
     }[];
     recipients: {
       recipientKey: string;
@@ -123,6 +123,7 @@ export type Finance = {
       currentBankVersion: number | null;
       verificationStatus: "UNVERIFIED" | "VERIFIED" | "REJECTED" | "STALE";
       verificationReason: string;
+      verificationEvidence?: { id: string; name: string } | null;
     }[];
     discussions: { id: string; lineId: string; authorId: string; body: string; createdAt: string; author: { name: string } }[];
     diff: import("@/lib/costflow/paymentDiff").PaymentDossierDiff | null;

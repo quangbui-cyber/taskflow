@@ -5,10 +5,14 @@ export class IcEvidenceError extends Error {
     super("Mỗi dòng IC cần minh chứng hoặc lý do chưa có minh chứng.");
   }
 }
+
 export function validateIcEvidence(lines: IcLine[]) {
-  const errors = lines.filter(line => !line.evidenceIds?.length && !line.evidenceReason?.trim()).map(line => ({ lineId: line.id, message: `${line.description || "Dòng chưa đặt tên"}: thêm minh chứng hoặc nhập lý do.` }));
+  const errors = lines
+    .filter(line => !line.evidenceIds?.length && !line.evidenceReason?.trim())
+    .map(line => ({ lineId: line.id, message: `${line.description || "Dòng chưa đặt tên"}: thêm minh chứng hoặc nhập lý do.` }));
   if (errors.length) throw new IcEvidenceError(errors);
 }
+
 export function validateIcSubmissionEvidence(lines: IcLine[]) {
   const errors = lines
     .filter(line => !line.evidenceIds?.length)
@@ -19,13 +23,65 @@ export function validateIcSubmissionEvidence(lines: IcLine[]) {
     throw error;
   }
 }
+
 export function requestEvidenceIds(requests: { id: string; payload: unknown }[], supplements: IcEvidenceSupplement[]) {
   const requestIds = new Set(requests.map(r => r.id));
-  return [...new Set([...requests.flatMap(r => { const p = r.payload as RequestPayload; return [...(p.evidenceIds ?? []), ...(p.lines ?? []).flatMap(l => l.evidenceIds ?? [])]; }), ...supplements.filter(s => requestIds.has(s.requestId)).flatMap(s => s.evidenceIds)])];
+  const ids = new Set<string>();
+  for (const r of requests) {
+    if (!r.payload || typeof r.payload !== "object") continue;
+    const p = r.payload as RequestPayload & Record<string, unknown>;
+    for (const id of p.evidenceIds ?? []) {
+      if (typeof id === "string" && id) ids.add(id);
+    }
+    for (const line of p.lines ?? []) {
+      for (const id of line.evidenceIds ?? []) {
+        if (typeof id === "string" && id) ids.add(id);
+      }
+    }
+    if (typeof p.beneficiaryProofId === "string" && p.beneficiaryProofId) ids.add(p.beneficiaryProofId);
+    if (typeof p.proofId === "string" && p.proofId) ids.add(p.proofId);
+    if (Array.isArray(p.actualCostManifest)) {
+      for (const entry of p.actualCostManifest) {
+        if (!entry || typeof entry !== "object") continue;
+        const record = entry as Record<string, unknown>;
+        for (const key of ["icEvidenceIds", "evidenceIds"] as const) {
+          const list = record[key];
+          if (Array.isArray(list)) {
+            for (const id of list) {
+              if (typeof id === "string" && id) ids.add(id);
+            }
+          }
+        }
+      }
+    }
+  }
+  for (const s of supplements) {
+    if (!requestIds.has(s.requestId)) continue;
+    for (const id of s.evidenceIds) {
+      if (typeof id === "string" && id) ids.add(id);
+    }
+  }
+  return [...ids];
 }
+
+function hasPrefix(bytes: Uint8Array, expected: readonly number[], offset = 0): boolean {
+  if (bytes.byteLength < offset + expected.length) return false;
+  for (let i = 0; i < expected.length; i += 1) {
+    if (bytes[offset + i] !== expected[i]) return false;
+  }
+  return true;
+}
+
+const PDF_MAGIC = [0x25, 0x50, 0x44, 0x46, 0x2d] as const; // %PDF-
+const PNG_MAGIC = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a] as const;
+const JPEG_MAGIC = [0xff, 0xd8, 0xff] as const;
+const RIFF_MAGIC = [0x52, 0x49, 0x46, 0x46] as const; // RIFF
+const WEBP_MAGIC = [0x57, 0x45, 0x42, 0x50] as const; // WEBP at offset 8
+
 export function previewMime(mime: string, bytes: Uint8Array) {
-  if (mime === "application/pdf" && Buffer.from(bytes.slice(0, 5)).toString() === "%PDF-") return mime;
-  if (mime === "image/png" && Buffer.from(bytes.slice(0, 8)).equals(Buffer.from([137,80,78,71,13,10,26,10]))) return mime;
-  if (mime === "image/jpeg" && bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255) return mime;
+  if (mime === "application/pdf" && hasPrefix(bytes, PDF_MAGIC)) return mime;
+  if (mime === "image/png" && hasPrefix(bytes, PNG_MAGIC)) return mime;
+  if (mime === "image/jpeg" && hasPrefix(bytes, JPEG_MAGIC)) return mime;
+  if (mime === "image/webp" && hasPrefix(bytes, RIFF_MAGIC, 0) && hasPrefix(bytes, WEBP_MAGIC, 8)) return mime;
   return null;
 }

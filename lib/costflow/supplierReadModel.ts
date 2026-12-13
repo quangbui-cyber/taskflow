@@ -34,7 +34,7 @@ export async function resolveSupplierRecipient(client: SupplierReadClient, proje
     include: {
       versions: { orderBy: { version: "desc" }, take: 1 },
       bankAccounts: { where: { id: bankAccountId, status: "ACTIVE" }, include: { versions: { orderBy: { version: "desc" }, take: 1 } } },
-      verifications: { where: { bankAccountId }, orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: 20, select: { id: true, supplierVersionId: true, bankAccountVersionId: true, decision: true, reason: true, evidenceId: true, actorId: true, createdAt: true } },
+      verifications: { where: { bankAccountId }, orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: 20, select: { id: true, supplierVersionId: true, bankAccountVersionId: true, decision: true, reason: true, evidenceId: true, evidence: { select: { id: true, name: true } }, actorId: true, createdAt: true } },
     },
   });
   const supplierVersion = supplier?.versions[0];
@@ -76,7 +76,7 @@ export async function listCompanySuppliers(client: SupplierDirectoryClient) {
     include: {
       versions: { orderBy: { version: "desc" } },
       bankAccounts: { where: { status: "ACTIVE" }, orderBy: [{ isPrimary: "desc" }, { createdAt: "asc" }], include: { versions: { orderBy: { version: "desc" } } } },
-      verifications: { orderBy: [{ createdAt: "desc" }, { id: "desc" }], select: { id: true, supplierVersionId: true, bankAccountVersionId: true, decision: true, reason: true, evidenceId: true, actorId: true, createdAt: true } },
+      verifications: { orderBy: [{ createdAt: "desc" }, { id: "desc" }], select: { id: true, supplierVersionId: true, bankAccountVersionId: true, decision: true, reason: true, evidenceId: true, evidence: { select: { id: true, name: true } }, actorId: true, createdAt: true } },
     },
   });
   return suppliers.flatMap(supplier => {
@@ -91,7 +91,7 @@ export async function listCompanySuppliers(client: SupplierDirectoryClient) {
         const bank = account.versions[0];
         if (!bank) return [];
         const verification = supplier.verifications.find(item => item.supplierVersionId === version.id && item.bankAccountVersionId === bank.id);
-        return [{ id: account.id, isPrimary: account.isPrimary, version: bank.version, bankVersionId: bank.id, bankName: bank.bankName, bankCode: bank.bankCode, accountHolder: bank.accountHolder, accountLast4: bank.accountLast4, verificationStatus: verification?.decision === "VERIFIED" ? "VERIFIED" as const : verification?.decision === "REJECTED" ? "REJECTED" as const : "UNVERIFIED" as const, verificationReason: verification?.reason ?? "", recipientKey: supplierRecipientKey(supplier.id, account.id), versionHistory: account.versions.map(item => ({ id: item.id, version: item.version, bankName: item.bankName, accountHolder: item.accountHolder, accountLast4: item.accountLast4, changeReason: item.changeReason, createdAt: item.createdAt.toISOString() })) }];
+        return [{ id: account.id, isPrimary: account.isPrimary, version: bank.version, bankVersionId: bank.id, bankName: bank.bankName, bankCode: bank.bankCode, accountHolder: bank.accountHolder, accountLast4: bank.accountLast4, verificationStatus: verification?.decision === "VERIFIED" ? "VERIFIED" as const : verification?.decision === "REJECTED" ? "REJECTED" as const : "UNVERIFIED" as const, verificationReason: verification?.reason ?? "", verificationEvidence: verification?.evidence ? { id: verification.evidence.id, name: verification.evidence.name } : null, recipientKey: supplierRecipientKey(supplier.id, account.id), versionHistory: account.versions.map(item => ({ id: item.id, version: item.version, bankName: item.bankName, accountHolder: item.accountHolder, accountLast4: item.accountLast4, changeReason: item.changeReason, createdAt: item.createdAt.toISOString() })) }];
       }),
       bankLookupStatus: "PENDING_INTEGRATION" as const,
     }];

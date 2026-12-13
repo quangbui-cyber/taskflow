@@ -8,6 +8,7 @@ import { emptyFinance, type FinanceData, type IcLine, type QuotationLine, type R
 import { decide, validateSteps, type ApprovalStep, type Decision } from "@/lib/workflow/approval";
 import { ordinaryApprovalSteps } from "./approvalChain";
 import type { ProjectUpload } from "@/lib/projectFiles";
+import { loadProjectFileBytesForEvidence } from "./projectFileEvidence";
 import { currentPurchaseOrders } from "./budgetSources";
 import { completeIcLines, draftLineIssues } from "./budgetDraft";
 import { workingIcRevision } from "./budgetRevisions";
@@ -281,14 +282,27 @@ export async function loadFinance(projectId: string, actor: Actor) {
     },
   });
   const supplements = (savedData?.evidenceSupplements ?? []).filter(s => fullAccess || visible.some(r => r.id === s.requestId));
-  const linkedIds = requestEvidenceIds(visible, supplements);
+  const manifestEvidenceIds = normalizedPaymentRequests.flatMap(request =>
+    request.paymentLines.flatMap(line =>
+      Array.isArray(line.evidenceManifest)
+        ? line.evidenceManifest.flatMap(doc => (doc && typeof doc === "object" && "id" in doc && typeof doc.id === "string" ? [doc.id] : []))
+        : [],
+    ),
+  );
+  const cashEvidenceIds = cash.map(item => item.evidenceId).filter(Boolean);
+  const linkedIds = [...new Set([...requestEvidenceIds(visible, supplements), ...manifestEvidenceIds, ...cashEvidenceIds])];
   const evidence = await prisma.costFlowEvidence.findMany({ where: { projectId, ...(!fullAccess ? { OR: [{ requestId: { in: visible.map(r => r.id) } }, { id: { in: linkedIds } }] } : {}) }, select: { id: true, name: true, kind: true, requestId: true, sha256: true, mimeType: true } });
   const visibleActors = new Set(visible.flatMap(r => [r.creatorId, r.cashAssigneeId, ...(r.steps as ApprovalStep[]).map(s => s.assigneeId), ...r.decisions.map(d => d.actorId)]));
   const users = await prisma.user.findMany({ where: fullAccess ? { isActive: true } : { id: { in: [...visibleActors] } }, select: { id: true, name: true, role: true, managerId: true }, orderBy: { name: "asc" } });
   const files = fullAccess ? await prisma.projectFile.findMany({ where: { projectId }, select: { id: true, name: true }, orderBy: { createdAt: "desc" } }) : [];
   const history = fullAccess ? await prisma.costFlowHistory.findMany({ where: { projectId }, select: { id: true, actorId: true, action: true, version: true, createdAt: true }, orderBy: { version: "desc" }, take: 50 }) : [];
   const clients = fullAccess ? await prisma.client.findMany({ select: { id: true, name: true }, orderBy: { name: "asc" } }) : [];
-  const suppliers = fullAccess ? await listCompanySuppliers(prisma) : [];
+  const hasSupplierSnapshots = normalizedPaymentRequests.some(request => {
+    const paymentPayload = request.payload && typeof request.payload === "object" ? request.payload as Record<string, unknown> : {};
+    return Array.isArray(paymentPayload.vendorSnapshots) && paymentPayload.vendorSnapshots.length > 0;
+  });
+  const supplierLookup = fullAccess || hasSupplierSnapshots ? await listCompanySuppliers(prisma) : [];
+  const suppliers = fullAccess ? supplierLookup : [];
   const normalizedById = new Map(normalizedPaymentRequests.map(request => [request.id, request]));
   const paymentSnapshot = (request: typeof normalizedPaymentRequests[number]): PaymentDossierSnapshot => {
     const paymentPayload = request.payload && typeof request.payload === "object" ? request.payload as Record<string, unknown> : {};
@@ -329,7 +343,7 @@ export async function loadFinance(projectId: string, actor: Actor) {
         return { ...recipient, ...derivePaymentProgress(recipient.totalAmount, paidOut.toString()) };
       }),
       supplierSnapshots: submittedSupplierTuples.map(snapshot => {
-        const currentSupplier = suppliers.find(supplier => supplier.id === snapshot.supplierId);
+        const currentSupplier = supplierLookup.find(supplier => supplier.id === snapshot.supplierId);
         const currentAccount = currentSupplier?.accounts.find(account => account.id === snapshot.bankAccountId);
         const currentSupplierVersionId = currentSupplier?.version.id ?? null;
         const currentBankVersionId = currentAccount?.bankVersionId ?? null;
@@ -342,6 +356,7 @@ export async function loadFinance(projectId: string, actor: Actor) {
           currentBankVersion: currentAccount?.version ?? null,
           verificationStatus: stale ? "STALE" as const : currentAccount?.verificationStatus ?? "UNVERIFIED" as const,
           verificationReason: currentAccount?.verificationReason ?? "",
+          verificationEvidence: stale ? null : currentAccount?.verificationEvidence ?? null,
         };
       }),
       discussions: request.paymentDiscussions.map(discussion => ({ ...discussion, createdAt: discussion.createdAt.toISOString() })),
@@ -606,6 +621,29 @@ function correctionObligationIdsForRead(value: Prisma.JsonValue) {
 export async function executeFinance(projectId: string, expectedVersion: number, actor: Actor, form: FormData, upload: ProjectUpload | null) {
   const requestedCommand = requireValue(text(form, "command"), "thao tác");
   assertLegacyExpenseReadOnly(requestedCommand);
+  const requestedSourceFileIds = [
+    ...new Set(
+      [text(form, "sourceFileId"), ...form.getAll("sourceFileIds").map(value => String(value ?? "").trim())].filter(Boolean),
+    ),
+  ];
+  const prefetchedDriveFiles = new Map<string, ProjectUpload>();
+  if (requestedSourceFileIds.length > 0) {
+    const [actorRow, memberRow] = await Promise.all([
+      prisma.user.findFirst({ where: { id: actor.id, isActive: true }, select: { role: true } }),
+      prisma.projectMember.findUnique({ where: { projectId_userId: { projectId, userId: actor.id } }, select: { userId: true } }),
+    ]);
+    if (actorRow && (actorRow.role === "ADMIN" || !!memberRow)) {
+      const candidateFiles = await prisma.projectFile.findMany({
+        where: { projectId, id: { in: requestedSourceFileIds } },
+        select: { id: true, name: true, mimeType: true, size: true, data: true, driveFileId: true },
+      });
+      for (const candidate of candidateFiles) {
+        if (!candidate.data && candidate.driveFileId) {
+          prefetchedDriveFiles.set(candidate.id, await loadProjectFileBytesForEvidence(candidate));
+        }
+      }
+    }
+  }
   return prisma.$transaction(async tx => {
     const project = await tx.project.findUnique({ where: { id: projectId }, select: { ownerId: true, members: { select: { userId: true } } } });
     if (!project) throw new Error("Không tìm thấy project.");
@@ -682,8 +720,8 @@ export async function executeFinance(projectId: string, expectedVersion: number,
       if (!member && !isAdmin) throw new Error("Người ngoài project cần tải chứng từ mới vào hồ sơ được giao.");
       const file = await tx.projectFile.findFirst({ where: { id: fileId, projectId } });
       if (!file) throw new Error("Chứng từ phải thuộc đúng project.");
-      if (!file.data) throw new Error("File trên Google Drive chưa có bản sao nội dung. Hãy tải file xuống rồi tải trực tiếp làm chứng từ.");
-      const saved = await tx.costFlowEvidence.create({ data: { projectId, requestId, sourceFileId: file.id, kind, name: file.name, mimeType: file.mimeType, data: file.data, sha256: createHash("sha256").update(file.data).digest("hex"), createdBy: actor.id } });
+      const resolved = prefetchedDriveFiles.get(file.id) ?? await loadProjectFileBytesForEvidence(file);
+      const saved = await tx.costFlowEvidence.create({ data: { projectId, requestId, sourceFileId: file.id, kind, name: resolved.name, mimeType: resolved.mimeType, data: resolved.data, sha256: createHash("sha256").update(resolved.data).digest("hex"), createdBy: actor.id } });
       return saved.id;
     };
     const snapshotUpload = async (kind: string) => {
@@ -1640,6 +1678,22 @@ export async function executeFinance(projectId: string, expectedVersion: number,
           body.expenseIds = approvedActuals.map(line => line.stableLineId);
         } else body.amount = positive(text(form, "amount"));
         if (kind === "ADVANCE" && requests.some(r => r.kind === "ADVANCE" && (r.payload as RequestPayload).recipientKey === key && !["WITHDRAWN", "REJECTED", "CANCELLED"].includes(r.state))) requireValue(body.explanation ?? "", "giải trình tạm ứng bổ sung");
+        if (beneficiary?.proofId) {
+          const original = await tx.costFlowEvidence.findFirst({
+            where: { id: beneficiary.proofId, projectId },
+            select: { id: true, sha256: true },
+          });
+          if (!original) throw new Error("Thiếu căn cứ người thụ hưởng.");
+          body.beneficiaryProofId = original.id;
+          body.beneficiaryProofSha256 = original.sha256;
+        }
+        const referencedEvidenceIds = [...new Set((body.evidenceIds ?? []).filter(Boolean))];
+        if (referencedEvidenceIds.length > 0) {
+          const existingCount = await tx.costFlowEvidence.count({
+            where: { projectId, id: { in: referencedEvidenceIds } },
+          });
+          if (existingCount !== referencedEvidenceIds.length) throw new Error("Thiếu chứng từ đã lưu.");
+        }
         const saved = await createRequest(kind, body, await ordinarySteps());
         if (approvedActuals.length) {
           await applyActualCosts(saved.id, approvedActuals);
@@ -1649,16 +1703,6 @@ export async function executeFinance(projectId: string, expectedVersion: number,
           await tx.paymentRecipientSnapshot.create({ data: { projectId, requestId: saved.id, recipientKey: key, recipientType, displayName, totalAmount: body.amount! } });
           const source = await tx.actualCostLine.findUniqueOrThrow({ where: { id: approvedActuals[0].lineId! }, select: { icRevisionId: true, icLineId: true } });
           await tx.paymentRequestLine.create({ data: { projectId, requestId: saved.id, stableKey: `settlement:${saved.id}`, position: 0, description: kind === "REIMBURSEMENT" ? "Đối soát AC đã duyệt" : "Thanh toán AC đã duyệt", amount: body.amount!, icRevisionId: source.icRevisionId ?? revision.id, icLineId: source.icLineId ?? revision.lines[0]?.id ?? "UNBUDGETED", sourceSnapshot: json({ approvedActualRefs: approvedActuals.map(line => ({ stableLineId: line.stableLineId, versionId: line.versionId, approvalEventId: line.approvalEventId, approvalAttemptId: line.approvalAttemptId })) }), recipientKey: key, evidenceManifest: json([]) } });
-        }
-        if (beneficiary?.proofId) {
-          const original = await tx.costFlowEvidence.findUnique({ where: { id: beneficiary.proofId } });
-          if (!original) throw new Error("Thiếu căn cứ người thụ hưởng.");
-          await tx.costFlowEvidence.create({ data: { projectId, requestId: saved.id, sourceFileId: original.sourceFileId, kind: original.kind, name: original.name, mimeType: original.mimeType, data: original.data, sha256: original.sha256, createdBy: actor.id } });
-        }
-        for (const id of body.evidenceIds ?? []) {
-          const original = await tx.costFlowEvidence.findFirst({ where: { id, projectId } });
-          if (!original) throw new Error("Thiếu chứng từ đã lưu.");
-          await tx.costFlowEvidence.create({ data: { projectId, requestId: saved.id, sourceFileId: original.sourceFileId, kind: original.kind, name: original.name, mimeType: original.mimeType, data: original.data, sha256: original.sha256, createdBy: actor.id } });
         }
         break;
       }
