@@ -4,6 +4,8 @@ import { requireUser } from "@/lib/auth";
 import Sidebar from "@/components/Sidebar";
 import HubTabs from "@/components/HubTabs";
 import { ProfileInfoForm, ProfilePasswordForm } from "@/components/ProfileForms";
+import { ProfileSignatureForm } from "@/components/ProfileSignatureForm";
+import { readOwnSignatureAsset } from "@/lib/workflow/signatureAssets";
 import GoogleConnectionCard from "@/components/GoogleConnectionCard";
 import ExtensionTokensCard from "@/components/ExtensionTokensCard";
 import SeasonalThemeCard from "@/components/SeasonalThemeCard";
@@ -18,7 +20,7 @@ export default async function ProfilePage({
   searchParams: Promise<{ google?: string }>;
 }) {
   const [user, params] = await Promise.all([requireUser(), searchParams]);
-  const [profile, extensionTokens] = await Promise.all([
+  const [profile, extensionTokens, signatureAsset] = await Promise.all([
     prisma.user.findUnique({
       where: { id: user.id },
       select: {
@@ -26,9 +28,11 @@ export default async function ProfilePage({
         googleEmail: true,
         googleScopes: true,
         birthday: true,
+        signaturePinHash: true,
       },
     }),
     listUserExtensionTokens(user.id),
+    readOwnSignatureAsset(user.id),
   ]);
   const scopes = profile?.googleToken ? profile.googleScopes : [];
   const sidebarProjects = await prisma.project.findMany({
@@ -98,6 +102,10 @@ export default async function ProfilePage({
             }))}
           />
           {seasonAvailable() && <SeasonalThemeCard enabled={(await getActiveSeason()) !== null} />}
+          <ProfileSignatureForm
+            initialSignatureData={signatureAsset?.dataUrl ?? null}
+            initialHasPin={Boolean(profile?.signaturePinHash)}
+          />
           <ProfilePasswordForm />
         </div>
       </main>

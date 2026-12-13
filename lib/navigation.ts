@@ -6,6 +6,7 @@ export type ActiveSection =
   | "home"
   | "tasks"
   | "meetings"
+  | "workflow"
   | "documents"
   | "projects"
   | "suppliers"
@@ -64,6 +65,7 @@ export const HUBS: Hub[] = [
         href: "/meetings",
         visible: (flags) => flags.showMeetings,
       },
+      { key: "workflow", label: "Hồ sơ & Trình duyệt", href: "/workflow" },
     ],
   },
   {
@@ -74,9 +76,8 @@ export const HUBS: Hub[] = [
       { key: "projects", label: "Danh sách dự án", href: "/projects" },
       {
         key: "suppliers",
-        label: "Nhà cung cấp",
+        label: "Danh bạ NCC",
         href: "/suppliers",
-        visible: (flags) => flags.showSuppliers,
       },
       {
         key: "mail",
