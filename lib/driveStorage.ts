@@ -33,6 +33,7 @@ const VN_OFFSET_MS = 7 * 60 * 60 * 1000;
 export const DOCS_FOLDER_NAME = "Tài liệu";
 export const TASKS_FOLDER_NAME = "Công việc";
 export const COMPANY_DOCS_FOLDER_NAME = "Tài liệu công ty";
+export const DOSSIERS_FOLDER_NAME = "Hồ sơ thanh toán";
 export const MEETING_RECAPS_FOLDER_NAME = "Biên bản họp";
 
 export const driveFolderKeys = {
@@ -43,6 +44,9 @@ export const driveFolderKeys = {
   task: (taskId: string) => `task:${taskId}`,
   companyDocs: () => "company:docs",
   docSet: (setId: string) => `docset:${setId}`,
+  dossiers: () => "dossiers",
+  dossierClient: (clientId: string) => `dossiers:client:${clientId}`,
+  dossier: (dossierId: string) => `dossier:${dossierId}`,
   meetingRecaps: () => "meeting-recaps",
   meetingRecapsYear: (year: number) => `meeting-recaps:${year}`,
 };
@@ -115,6 +119,17 @@ export async function documentSetFolder(setId: string) {
   });
   const root = await companyDocsFolder();
   return ensureFolder(driveFolderKeys.docSet(set.id), set.name, root);
+}
+
+/** Tệp của hồ sơ thanh toán: "Hồ sơ thanh toán/<khách>/<hồ sơ>", không share theo thành viên dự án. */
+export async function dossierFolder(dossierId: string) {
+  const dossier = await prisma.dossier.findUniqueOrThrow({
+    where: { id: dossierId },
+    select: { id: true, name: true, client: { select: { id: true, name: true } } },
+  });
+  const root = await ensureFolder(driveFolderKeys.dossiers(), DOSSIERS_FOLDER_NAME, sharedDriveId());
+  const clientId = await ensureFolder(driveFolderKeys.dossierClient(dossier.client.id), dossier.client.name, root);
+  return ensureFolder(driveFolderKeys.dossier(dossier.id), dossier.name, clientId);
 }
 
 // ---------- Đẩy file lên Drive ----------
@@ -233,6 +248,39 @@ export async function pushDocumentFile(id: string): Promise<boolean> {
   }
 }
 
+async function pushDossierFile(id: string): Promise<boolean> {
+  const claimedAt = new Date();
+  const claim = await prisma.dossierFile.updateMany({ where: { id, ...pendingWhere() }, data: { driveSyncStartedAt: claimedAt } });
+  if (claim.count === 0) return false;
+  const release = () =>
+    prisma.dossierFile.updateMany({ where: { id, driveSyncStartedAt: claimedAt }, data: { driveSyncStartedAt: null } });
+  try {
+    const file = await prisma.dossierFile.findUniqueOrThrow({
+      where: { id },
+      select: { dossierId: true, name: true, mimeType: true, data: true, driveFileId: true },
+    });
+    if (!file.data) {
+      await release();
+      return false;
+    }
+    const driveFileId = await uploadDriveFile({
+      name: file.name,
+      mimeType: file.mimeType,
+      data: file.data,
+      fileId: file.driveFileId ?? undefined,
+      parentId: file.driveFileId ? undefined : await dossierFolder(file.dossierId),
+    });
+    const done = await prisma.dossierFile.updateMany({
+      where: { id, driveSyncStartedAt: claimedAt },
+      data: { driveFileId, data: null, driveSyncStartedAt: null },
+    });
+    return done.count > 0;
+  } catch (error) {
+    await release();
+    throw error;
+  }
+}
+
 /**
  * Đẩy các file còn nằm trong database lên Drive. Gọi sau mỗi lần tải lên (trong `after`),
  * trong cron hằng đêm và từ nút "Chuyển file cũ" của Admin. Không bao giờ ném lỗi ra ngoài.
@@ -264,10 +312,20 @@ export async function pushPendingFiles(options: { projectId?: string; limit?: nu
         take: Math.max(0, limit - projectFiles.length - taskFiles.length),
       });
 
+  const dossierFiles = options.projectId
+    ? []
+    : await prisma.dossierFile.findMany({
+        where: pendingWhere(),
+        select: { id: true },
+        orderBy: { createdAt: "asc" },
+        take: Math.max(0, limit - projectFiles.length - taskFiles.length - docFiles.length),
+      });
+
   const jobs = [
     ...projectFiles.map((row) => ({ projectId: row.projectId as string | null, run: () => pushProjectFile(row.id) })),
     ...taskFiles.map((row) => ({ projectId: row.task.projectId as string | null, run: () => pushTaskFile(row.id) })),
     ...docFiles.map((row) => ({ projectId: null as string | null, run: () => pushDocumentFile(row.id) })),
+    ...dossierFiles.map((row) => ({ projectId: null as string | null, run: () => pushDossierFile(row.id) })),
   ];
   // Dự án có file vừa lên Drive (thư mục có thể mới tạo) thì share quyền xem ngay.
   const touchedProjects = new Set<string>();
@@ -292,17 +350,19 @@ export async function pushPendingFiles(options: { projectId?: string; limit?: nu
 }
 
 export async function pendingDriveFileCounts() {
-  const [projectFiles, taskFiles, docFiles, onDrive] = await Promise.all([
+  const [projectFiles, taskFiles, docFiles, dossierFiles, onDrive] = await Promise.all([
     prisma.projectFile.count({ where: { data: { not: null } } }),
     prisma.taskFile.count({ where: { data: { not: null } } }),
     prisma.documentFile.count({ where: { data: { not: null } } }),
+    prisma.dossierFile.count({ where: { data: { not: null } } }),
     Promise.all([
       prisma.projectFile.count({ where: { driveFileId: { not: null }, data: null } }),
       prisma.taskFile.count({ where: { driveFileId: { not: null }, data: null } }),
       prisma.documentFile.count({ where: { driveFileId: { not: null }, data: null } }),
-    ]).then(([a, b, c]) => a + b + c),
+      prisma.dossierFile.count({ where: { driveFileId: { not: null }, data: null } }),
+    ]).then((counts) => counts.reduce((total, count) => total + count, 0)),
   ]);
-  return { pending: projectFiles + taskFiles + docFiles, onDrive };
+  return { pending: projectFiles + taskFiles + docFiles + dossierFiles, onDrive };
 }
 
 // ---------- Xoá ----------
@@ -358,6 +418,14 @@ export async function trashDocumentSetFolderSafe(setId: string) {
     await trashFolderKeys([driveFolderKeys.docSet(setId)]);
   } catch (error) {
     console.error("Drive document set cleanup failed", error);
+  }
+}
+
+export async function trashDossierFolderSafe(dossierId: string) {
+  try {
+    await trashFolderKeys([driveFolderKeys.dossier(dossierId)]);
+  } catch (error) {
+    console.error("Drive dossier cleanup failed", error);
   }
 }
 

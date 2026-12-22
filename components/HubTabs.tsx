@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { canViewRevenue } from "@/lib/auth";
 import { creativeEnabled, financeEnabled, meetingsEnabled } from "@/lib/features";
+import { canViewDossiers } from "@/lib/dossiers";
 import { canManageHr } from "@/lib/employeeRecords";
 import { hubForSection, visibleSections, type ActiveSection } from "@/lib/navigation";
 
@@ -20,6 +21,7 @@ export default function HubTabs({
     showMeetings: meetingsEnabled(),
     showRevenue: canViewRevenue(role ?? ""),
     showSuppliers: financeEnabled(),
+    showDossiers: canViewDossiers(role ?? ""),
     showHr: canManageHr({ role, isHrManager }),
     showCreative: creativeEnabled(),
     showMail: role === "ADMIN",
