@@ -141,12 +141,12 @@ function Totals({ totals }: { totals: DossierTotals }) {
   return (
     <section aria-label="Tiền chưa thu" className="flex flex-wrap items-end gap-x-14 gap-y-5">
       <div>
-        <div className="text-sm text-zinc-600">Đã xuất hoá đơn, chưa thu</div>
-        <div className="text-3xl font-semibold tabular-nums tracking-tight sm:text-4xl">{formatMoney(totals.receivable)}</div>
+        <div className="text-sm text-zinc-600">Tổng cộng</div>
+        <div className="text-2xl font-semibold tabular-nums">{formatMoney(totals.receivable)}</div>
       </div>
       <div>
         <div className="text-sm text-zinc-600">Chưa xuất hoá đơn</div>
-        <div className="text-xl font-semibold tabular-nums sm:text-2xl">{formatMoney(totals.uninvoiced)}</div>
+        <div className="text-xl font-semibold tabular-nums">{formatMoney(totals.uninvoiced)}</div>
       </div>
       {parts.length > 0 && (
         <div className="min-w-0 flex-1 basis-80">

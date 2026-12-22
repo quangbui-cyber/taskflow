@@ -1,6 +1,6 @@
-# TaskFlow
+# myCreative
 
-TaskFlow là ứng dụng quản lý project và task nội bộ cho nhóm. App hỗ trợ tạo project, chia việc theo bảng Kanban, theo dõi hạn chót, bình luận trong task, xem doanh số theo Client/Account và quản trị tài khoản nhân viên.
+myCreative là ứng dụng quản lý project và task nội bộ cho nhóm. App hỗ trợ tạo project, chia việc theo bảng Kanban, theo dõi hạn chót, bình luận trong task, xem doanh số theo Client/Account và quản trị tài khoản nhân viên.
 
 Ứng dụng không có đăng ký công khai. Tài khoản được tạo bởi admin.
 
@@ -27,7 +27,7 @@ TaskFlow là ứng dụng quản lý project và task nội bộ cho nhóm. App 
 
 ## Vai trò người dùng
 
-TaskFlow có 3 vai trò:
+myCreative có 3 vai trò:
 
 | Vai trò | Quyền chính |
 | --- | --- |

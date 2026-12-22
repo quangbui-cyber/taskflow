@@ -42,7 +42,7 @@ export async function GET() {
   });
 
   const workbook = new ExcelJS.Workbook();
-  workbook.creator = "TaskFlow";
+  workbook.creator = "myCreative";
   workbook.created = new Date();
 
   const worksheet = workbook.addWorksheet("Hồ sơ nhân sự", {
