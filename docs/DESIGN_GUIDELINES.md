@@ -1,6 +1,6 @@
 # myCreative — Quy chuẩn Thẩm mỹ & Thiết kế Giao diện (Design Guidelines)
 
-> Tài liệu định hướng thẩm mỹ và trải nghiệm thị giác cho hệ thống **myCreative (TaskFlow)**.  
+> Tài liệu định hướng thẩm mỹ và trải nghiệm thị giác cho hệ thống **myCreative**.  
 > Mọi trợ lý AI và lập trình viên khi xây dựng hoặc chỉnh sửa giao diện **phải tuân thủ nghiêm ngặt** các nguyên tắc dưới đây.
 
 ---

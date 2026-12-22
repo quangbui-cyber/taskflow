@@ -1,4 +1,4 @@
-# Hướng dẫn đưa TaskFlow lên mạng cho cả công ty dùng
+# Hướng dẫn đưa myCreative lên mạng cho cả công ty dùng
 
 Mục tiêu: 30 nhân viên truy cập app qua một địa chỉ web, dữ liệu chung một nơi.
 Cách làm dưới đây dùng **Vercel** (chạy app) + **Neon** (database PostgreSQL). Chi phí gói
@@ -23,7 +23,7 @@ Trong thư mục dự án, chạy:
 ```bash
 git init
 git add .
-git commit -m "TaskFlow"
+git commit -m "myCreative"
 ```
 
 Tạo một repository mới (để **Private**) trên GitHub, rồi:
