@@ -141,7 +141,7 @@ function Totals({ totals }: { totals: DossierTotals }) {
   return (
     <section aria-label="Tiền chưa thu" className="flex flex-wrap items-end gap-x-14 gap-y-5">
       <div>
-        <div className="text-sm text-zinc-600">Đã xuất hoá đơn, chưa thu</div>
+        <div className="text-sm text-zinc-600">Tổng cộng</div>
         <div className="text-3xl font-semibold tabular-nums tracking-tight sm:text-4xl">{formatMoney(totals.receivable)}</div>
       </div>
       <div>
