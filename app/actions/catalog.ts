@@ -144,6 +144,8 @@ export async function updateClient(
 
 export async function deleteClient(id: string): Promise<CatalogState> {
   await requireAdmin();
+  const dossiers = await prisma.dossier.count({ where: { clientId: id } });
+  if (dossiers > 0) return { error: `Client đang có ${dossiers} hồ sơ thanh toán nên không xoá được.` };
   // onDelete: SetNull ở Project.clientId → project cũ chỉ mất tham chiếu, không bị xoá
   await prisma.client.delete({ where: { id } });
   revalidatePath("/admin");

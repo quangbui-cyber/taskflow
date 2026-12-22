@@ -49,6 +49,9 @@ const MIME_BY_EXTENSION = new Map<string, string>([
   [".csv", "text/csv"],
 ]);
 
+/** Hoá đơn điện tử (XML) chỉ nhận trong hồ sơ thanh toán. */
+const XML_MIME = "application/xml";
+
 export type ProjectUpload = {
   name: string;
   mimeType: string;
@@ -63,6 +66,7 @@ function fileExtension(name: string) {
 
 export function projectFileTypeLabel(mimeType: string) {
   if (mimeType === "application/vnd.google-apps.document") return "Google Doc";
+  if (mimeType === XML_MIME) return "XML";
   return ALLOWED_FILE_TYPES.get(mimeType) ?? "Tài liệu";
 }
 
@@ -80,7 +84,8 @@ export type UploadMeta = { name: string; mimeType: string; size: number };
 /** Kiểm tra tên, loại và dung lượng file trước khi nhận (dùng chung cho tải qua app và tải thẳng lên Drive). */
 export function validateUploadMeta(
   input: { name: string; type: string; size: number },
-  maxSize = MAX_PROJECT_FILE_SIZE
+  maxSize = MAX_PROJECT_FILE_SIZE,
+  { allowXml = false }: { allowXml?: boolean } = {}
 ): UploadMeta {
   if (!Number.isFinite(input.size) || input.size <= 0) throw new Error("Vui lòng chọn một tài liệu.");
   if (input.size > maxSize) {
@@ -89,13 +94,15 @@ export function validateUploadMeta(
 
   const extension = fileExtension(input.name);
   const mimeType =
-    ALLOWED_FILE_TYPES.has(input.type) && input.type
-      ? input.type
-      : MIME_BY_EXTENSION.get(extension);
+    allowXml && extension === ".xml"
+      ? XML_MIME
+      : ALLOWED_FILE_TYPES.has(input.type) && input.type
+        ? input.type
+        : MIME_BY_EXTENSION.get(extension);
 
-  if (!mimeType || !ALLOWED_FILE_TYPES.has(mimeType)) {
+  if (!mimeType || (mimeType !== XML_MIME && !ALLOWED_FILE_TYPES.has(mimeType))) {
     throw new Error(
-      "Chỉ hỗ trợ PDF, hình ảnh, Word, Excel, PowerPoint, TXT hoặc CSV."
+      `Chỉ hỗ trợ PDF, hình ảnh, Word, Excel, PowerPoint, TXT${allowXml ? ", CSV hoặc XML" : " hoặc CSV"}.`
     );
   }
 
@@ -110,9 +117,10 @@ export function validateUploadMeta(
 }
 
 export async function readProjectUpload(
-  value: FormDataEntryValue | null
+  value: FormDataEntryValue | null,
+  options: { allowXml?: boolean } = {}
 ): Promise<ProjectUpload | null> {
   if (!(value instanceof File) || value.size === 0) return null;
-  const meta = validateUploadMeta(value);
+  const meta = validateUploadMeta(value, MAX_PROJECT_FILE_SIZE, options);
   return { ...meta, data: new Uint8Array(await value.arrayBuffer()) };
 }

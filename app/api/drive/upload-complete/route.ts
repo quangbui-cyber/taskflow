@@ -36,6 +36,7 @@ export async function POST(request: Request) {
   const already = await Promise.all([
     prisma.projectFile.findFirst({ where: { driveFileId }, select: { id: true } }),
     prisma.taskFile.findFirst({ where: { driveFileId }, select: { id: true } }),
+    prisma.dossierFile.findFirst({ where: { driveFileId }, select: { id: true } }),
   ]);
   if (already.some(Boolean)) return Response.json({ error: "Tệp này đã được lưu." }, { status: 409 });
 
@@ -58,6 +59,24 @@ export async function POST(request: Request) {
       after(() => syncProjectSharingSafe(access.projectId));
       revalidatePath(`/projects/${access.projectId}`);
       return Response.json({ file: { ...file, driveUrl: driveViewUrl(driveFileId, file.mimeType) } });
+    }
+
+    if (ticket.target.type === "dossier") {
+      const { dossierId, step } = ticket.target;
+      const file = await prisma.dossierFile.create({
+        data: {
+          dossierId,
+          step,
+          uploaderId: user.id,
+          name: ticket.name,
+          mimeType: ticket.mimeType,
+          size: ticket.size,
+          driveFileId,
+        },
+        select: { id: true, name: true },
+      });
+      revalidatePath(`/dossiers/${dossierId}`);
+      return Response.json({ file });
     }
 
     const file = await prisma.taskFile.create({

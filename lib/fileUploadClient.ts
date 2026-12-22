@@ -1,13 +1,14 @@
 import { MAX_PROJECT_FILE_SIZE } from "@/lib/projectFiles";
 
 /**
- * Tải một file của dự án hoặc task. Khi Google Drive đã kết nối, trình duyệt đẩy file thẳng lên Drive
+ * Tải một file của dự án, task hoặc hồ sơ thanh toán. Khi Google Drive đã kết nối, trình duyệt đẩy file thẳng lên Drive
  * (tối đa 100 MB); nếu chưa kết nối hoặc Drive lỗi thì gửi qua app như cũ (tối đa 4 MB).
  */
 
 export type UploadTargetInput =
   | { target: "project"; projectId: string }
-  | { target: "task"; taskId: string; kind: "BRIEF" | "RESULT" };
+  | { target: "task"; taskId: string; kind: "BRIEF" | "RESULT" }
+  | { target: "dossier"; dossierId: string; step: string };
 
 async function errorMessage(response: Response, fallback: string) {
   // Vercel trả 413 dạng văn bản (không phải JSON) khi request vượt giới hạn.
@@ -27,7 +28,13 @@ async function legacyUpload<T>(input: UploadTargetInput, file: File): Promise<T>
   const body = new FormData();
   body.append("file", file);
   if (input.target === "task") body.append("kind", input.kind);
-  const url = input.target === "project" ? `/api/projects/${input.projectId}/files` : `/api/tasks/${input.taskId}/files`;
+  if (input.target === "dossier") body.append("step", input.step);
+  const url =
+    input.target === "project"
+      ? `/api/projects/${input.projectId}/files`
+      : input.target === "task"
+        ? `/api/tasks/${input.taskId}/files`
+        : `/api/dossiers/${input.dossierId}/files`;
   const response = await fetch(url, { method: "POST", body });
   if (!response.ok) throw new Error(await errorMessage(response, "Không thể tải tệp lên."));
   const result = (await response.json()) as { file: T };
