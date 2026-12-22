@@ -11,31 +11,29 @@
 export type CronJob = "meeting-starts" | "customer-mail";
 
 /** Dù không thấy việc gì, cron vẫn tự kiểm tra lại database sau tối đa chừng này. */
-export const MAX_SLEEP_MS = 6 * 60 * 60 * 1000;
+export const MAX_SLEEP_MS = 7 * 60 * 1000;
 const REDIS_TIMEOUT_MS = 2_000;
 
 type Env = Record<string, string | undefined>;
 
 const keyOf = (job: CronJob) => `cron:wake:${job}`;
 
-// Ghi mốc mới nếu sớm hơn mốc đang có (hoặc mốc đang có hỏng/không có).
+// Lấy và xoá mốc đến hạn trong cùng một thao tác. Nếu tiến trình dừng, lượt sau
+// sẽ kiểm tra lại. Mốc cũ vượt giới hạn ngủ cũng không được phép chặn cron.
+const TAKE_DUE = `
+local current = redis.call('GET', KEYS[1])
+local n = current and tonumber(current)
+if n and n > tonumber(ARGV[1]) and n <= tonumber(ARGV[2]) then return current end
+redis.call('DEL', KEYS[1])
+return false`;
+
+// Sau khi nhận việc, cả cron và người đặt lịch chỉ ghi mốc sớm hơn.
+// Nhờ vậy cron không thể ghi đè lịch vừa đặt trong lúc nó truy vấn Postgres.
 const WAKE_EARLIER = `
 local current = redis.call('GET', KEYS[1])
 local n = current and tonumber(current)
 if not n or tonumber(ARGV[1]) < n then
-  redis.call('SET', KEYS[1], ARGV[1])
-  return 1
-end
-return 0`;
-
-// Sau một lượt chạy: ghi mốc kế tiếp, trừ khi trong lúc chạy đã có nơi khác ghi một mốc sớm hơn.
-const SLEEP_UNTIL = `
-local current = redis.call('GET', KEYS[1])
-local seen = ARGV[2]
-if seen == '' then seen = false end
-local n = current and tonumber(current)
-if current == seen or not n or tonumber(ARGV[1]) < n then
-  redis.call('SET', KEYS[1], ARGV[1])
+  redis.call('SET', KEYS[1], ARGV[1], 'PX', ARGV[2])
   return 1
 end
 return 0`;
@@ -63,33 +61,31 @@ async function redis(env: Env, command: (string | number)[]): Promise<unknown> {
   return body.result ?? null;
 }
 
-export type WakeCheck = {
-  /** Có cần vào database lượt này không. */
-  due: boolean;
-  /** Giá trị mốc đã đọc, đưa lại cho sleepUntil để không ghi đè mốc mới hơn. */
-  seen: string | null;
-};
-
-export async function readWake(job: CronJob, now = new Date(), env: Env = process.env): Promise<WakeCheck> {
-  if (!redisConfig(env)) return { due: true, seen: null };
+export async function readWake(job: CronJob, now = new Date(), env: Env = process.env) {
+  if (!redisConfig(env)) return { due: true };
   try {
-    const value = await redis(env, ["GET", keyOf(job)]);
-    const seen = typeof value === "string" ? value : null;
-    const at = seen === null ? NaN : Number(seen);
-    return { due: !Number.isFinite(at) || at <= now.getTime(), seen };
+    const until = now.getTime() + MAX_SLEEP_MS;
+    const value = await redis(env, ["EVAL", TAKE_DUE, 1, keyOf(job), now.getTime(), until]);
+    const at = typeof value === "string" ? Number(value) : NaN;
+    return { due: !(at > now.getTime() && at <= until) };
   } catch (error) {
     console.warn(`Cron wake check failed for ${job}; running anyway.`, error);
-    return { due: true, seen: null };
+    return { due: true };
   }
 }
 
-/** Báo cron cần chạy không muộn hơn `at`. Không bao giờ ném lỗi: cron vẫn tự kiểm tra sau MAX_SLEEP_MS. */
+/** Thử lại một lần. Nếu không thể ghi, TTL vẫn buộc đối soát trước khi hết cửa sổ nhắc họp. */
 export async function wakeAt(job: CronJob, at: Date, env: Env = process.env): Promise<void> {
   if (!redisConfig(env)) return;
-  try {
-    await redis(env, ["EVAL", WAKE_EARLIER, 1, keyOf(job), Math.floor(at.getTime())]);
-  } catch (error) {
-    console.warn(`Could not record cron wake for ${job}.`, error);
+  const command = ["EVAL", WAKE_EARLIER, 1, keyOf(job), Math.floor(at.getTime()), MAX_SLEEP_MS];
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const result = await redis(env, command);
+      if (result === 0 || result === 1) return;
+      throw new Error("Missing Redis write acknowledgement");
+    } catch (error) {
+      if (attempt === 1) console.warn(`Could not record cron wake for ${job}.`, error);
+    }
   }
 }
 
@@ -102,14 +98,8 @@ export function nextWakeTime(next: Date | null, now = new Date()) {
 export async function sleepUntil(
   job: CronJob,
   next: Date | null,
-  seen: string | null,
   now = new Date(),
   env: Env = process.env
 ): Promise<void> {
-  if (!redisConfig(env)) return;
-  try {
-    await redis(env, ["EVAL", SLEEP_UNTIL, 1, keyOf(job), Math.floor(nextWakeTime(next, now)), seen ?? ""]);
-  } catch (error) {
-    console.warn(`Could not record next cron wake for ${job}.`, error);
-  }
+  await wakeAt(job, new Date(nextWakeTime(next, now)), env);
 }

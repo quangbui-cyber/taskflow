@@ -64,7 +64,24 @@ function groqError(status: number): RecapServiceError {
   return new RecapServiceError(`Groq gặp lỗi (${status}). Thử lại sau ít phút.`);
 }
 
-/** Lý do Groq trả về, để ghi log: bỏ link (có chữ ký) và cắt ngắn. */
+/** `billed` = trong lượt này Gemini đã trả lời (tính tiền) ít nhất một lần trước khi lỗi. */
+function geminiError(status: number, billed: boolean): RecapServiceError {
+  if (status === 402) {
+    return new RecapServiceError(
+      "Tài khoản Gemini đã hết tiền (402). Nhờ quản trị viên nạp thêm, rồi bấm Thử viết lại.",
+      { billed }
+    );
+  }
+  if (status === 400 || status === 401 || status === 403 || status === 404) {
+    return new RecapServiceError("Gemini từ chối yêu cầu. Nhờ quản trị viên kiểm tra GEMINI_API_KEY và tên model.", { billed });
+  }
+  if (status === 429) {
+    return new RecapServiceError("Gemini đang quá tải hoặc đã hết hạn mức. Thử lại sau ít phút.", { billed });
+  }
+  return new RecapServiceError(`Gemini gặp lỗi (${status}). Thử lại sau ít phút.`);
+}
+
+/** Lý do Groq/Gemini trả về, để ghi log: bỏ link (có chữ ký) và cắt ngắn. */
 export function groqErrorDetail(body: string): string {
   let detail = body;
   try {
@@ -182,11 +199,12 @@ export async function summarizeTranscript({
   timeoutMs?: number;
 }): Promise<RecapSummary> {
   const apiKey = env.GEMINI_API_KEY?.trim();
-  if (!apiKey) throw new RecapServiceError("Chưa cấu hình GEMINI_API_KEY.");
+  if (!apiKey) throw new RecapServiceError("Chưa cấu hình GEMINI_API_KEY.", { billed: false });
   const model = recapModels(env).summary;
   const { thinkingLevel, maxOutputTokens } = recapSummarySettings(env);
   // Một hạn chót chung: lần thử lại chỉ dùng phần thời gian còn lại, không được cấp lại từ đầu.
   const deadline = Date.now() + timeoutMs;
+  let answered = false;
 
   for (let attempt = 1; ; attempt++) {
     const timeLeft = deadline - Date.now();
@@ -224,13 +242,11 @@ export async function summarizeTranscript({
         await wait(attempt * 5000);
         continue;
       }
-      console.warn(`Gemini summary failed with status ${res.status}.`);
-      if (res.status === 400 || res.status === 403) {
-        throw new RecapServiceError("Gemini từ chối yêu cầu. Nhờ quản trị viên kiểm tra GEMINI_API_KEY và tên model.");
-      }
-      if (res.status === 429) throw new RecapServiceError("Gemini đang quá tải hoặc đã hết hạn mức. Thử lại sau ít phút.");
-      throw new RecapServiceError(`Gemini gặp lỗi (${res.status}). Thử lại sau ít phút.`);
+      const detail = groqErrorDetail(await res.text().catch(() => ""));
+      console.warn(`Gemini summary failed with status ${res.status}: ${detail || "no details"}`);
+      throw geminiError(res.status, answered);
     }
+    answered = true;
 
     const data = (await res.json()) as GeminiResponse;
     const usage = data.usageMetadata;

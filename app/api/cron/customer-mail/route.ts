@@ -16,6 +16,6 @@ export async function GET(request: Request) {
   const wake = await readWake("customer-mail");
   if (!wake.due) return NextResponse.json({ ok: true, skipped: true });
   const result = await processCustomerMail();
-  await sleepUntil("customer-mail", await nextCustomerMailAt(), wake.seen);
+  await sleepUntil("customer-mail", await nextCustomerMailAt());
   return NextResponse.json({ ok: true, ...result });
 }

@@ -3,7 +3,7 @@
 import { useActionState, useCallback, useEffect, useMemo, useState, useTransition } from "react";
 import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
-import { Cake, Dices, FileDown, FileUp, Pencil, Plus, Search, TriangleAlert, UserPlus, X } from "lucide-react";
+import { Cake, Dices, FileUp, Pencil, Plus, Search, TriangleAlert, UserPlus, X } from "lucide-react";
 import {
   createEmployee,
   saveEmployeeRecord,
@@ -60,10 +60,7 @@ function Dialog({
   wide?: boolean;
   children: React.ReactNode;
 }) {
-  const [mounted, setMounted] = useState(false);
-
   useEffect(() => {
-    setMounted(true);
     const previous = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     const onKey = (event: KeyboardEvent) => {
@@ -76,7 +73,7 @@ function Dialog({
     };
   }, [busy, onClose]);
 
-  if (!mounted || typeof document === "undefined") return null;
+  if (typeof document === "undefined") return null;
 
   return createPortal(
     <div

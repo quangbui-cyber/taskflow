@@ -28,7 +28,6 @@ import { canCreateProjects, requireUser } from "@/lib/auth";
 import { daysUntil, isOverdue } from "@/lib/dates";
 import { creativeEnabled, meetingsEnabled } from "@/lib/features";
 import { isTextLine, type ArticleLine } from "@/lib/creative";
-import { ensureInitialCreativeArticles } from "@/lib/creativeSeed";
 import { getDailyInspiration } from "@/lib/daily-inspiration";
 import { daysUntilChristmas } from "@/lib/season";
 import { getActiveSeason } from "@/lib/seasonServer";
@@ -503,9 +502,6 @@ export default async function HomePage({
     leave.quota > 0 ? Math.min(100, Math.round((leave.used / leave.quota) * 100)) : 0;
 
   const showCreative = creativeEnabled();
-  if (showCreative) {
-    await ensureInitialCreativeArticles();
-  }
   // Hiển thị lần lượt các bài viết PUBLISHED mà user chưa đọc
   let todayCreativeArticle = showCreative
     ? await prisma.creativeArticle.findFirst({

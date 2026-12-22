@@ -1,3 +1,4 @@
+import type { Prisma } from "@prisma/client";
 import { prisma } from "../lib/prisma";
 import fs from "fs";
 import path from "path";
@@ -5,7 +6,8 @@ import path from "path";
 async function main() {
   const dir = path.join(process.cwd(), "scripts", "translations");
 
-  const translations: Record<string, any> = {};
+  type Translation = { titleVi?: string; tags?: string[]; linesVi?: Prisma.InputJsonValue[] };
+  const translations: Record<string, Translation | Prisma.InputJsonValue[]> = {};
 
   for (let b = 1; b <= 8; b++) {
     const bPath = path.join(dir, `batch-${b}-output.json`);
@@ -35,16 +37,13 @@ async function main() {
       await prisma.creativeArticle.updateMany({
         where: { slug },
         data: {
-          linesVi: item as any,
-          status: "PUBLISHED",
+          linesVi: item,
         },
       });
       updatedCount++;
     } else if (typeof item === "object") {
       // Định dạng mới ({ titleVi, tags, linesVi })
-      const updateData: any = {
-        status: "PUBLISHED",
-      };
+      const updateData: Prisma.CreativeArticleUpdateManyMutationInput = {};
       if (item.titleVi) updateData.titleVi = item.titleVi;
       if (Array.isArray(item.tags) && item.tags.length > 0) updateData.tags = item.tags;
       if (Array.isArray(item.linesVi) && item.linesVi.length > 0) updateData.linesVi = item.linesVi;
@@ -58,7 +57,7 @@ async function main() {
   }
   console.log(`🎉 Updated ${updatedCount} articles in database.`);
 
-  // Cập nhật lại file lib/creativeSeedData.json để Vercel deploy luôn có đủ 150 bài
+  // Lưu dữ liệu đầu vào cho lần khởi tạo tiếp theo.
   const allArticles = await prisma.creativeArticle.findMany({
     orderBy: { createdAt: "desc" },
   });

@@ -10,6 +10,7 @@ import {
   RECAP_ACTION_TITLE_MAX,
   canManageMeetingRecap,
   canReadMeetingRecap,
+  hasUsableTranscript,
   isRecapStale,
   normalizeRecapContent,
 } from "@/lib/meetingRecap";
@@ -73,7 +74,7 @@ export async function regenerateMeetingRecap(meetingId: string): Promise<Meeting
   const loaded = await loadManaged(meetingId);
   if ("error" in loaded) return { error: loaded.error };
   const recap = loaded.meeting.recap;
-  if (!recap?.transcript) return { error: "Chưa có bản chép lời. Hãy tải file ghi âm lên." };
+  if (!recap || !hasUsableTranscript(recap.transcript)) return { error: "Chưa có bản chép lời. Hãy tải file ghi âm lên." };
   if (recap.status === "PROCESSING" && !isRecapStale(recap)) {
     return { error: "Biên bản đang được xử lý. Đợi xong rồi thử lại." };
   }

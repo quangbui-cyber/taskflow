@@ -10,12 +10,12 @@ const seedDataPath = path.join(__dirname, "..", "lib", "creativeSeedData.json");
 async function main() {
   console.log("Reading all-150.json and flagships-10.json...");
   const all150 = JSON.parse(fs.readFileSync(all150Path, "utf-8"));
-  const flagships = JSON.parse(fs.readFileSync(flagshipsPath, "utf-8"));
+  const flagships: Record<string, { titleVi: string; linesVi: import("@prisma/client").Prisma.InputJsonArray }> = JSON.parse(fs.readFileSync(flagshipsPath, "utf-8"));
 
   // 1. Merge flagships into all150
   for (const [slug, data] of Object.entries(flagships)) {
     all150[slug] = data;
-    console.log(`Merged flagship 9.5: ${slug} -> "${(data as any).titleVi}"`);
+    console.log(`Merged flagship 9.5: ${slug} -> "${data.titleVi}"`);
   }
   fs.writeFileSync(all150Path, JSON.stringify(all150, null, 2) + "\n");
   console.log("Updated all-150.json.");
@@ -35,7 +35,7 @@ async function main() {
 
   // 3. Update PostgreSQL database
   console.log("Syncing updated articles into PostgreSQL database...");
-  for (const [slug, item] of Object.entries(flagships) as [string, any][]) {
+  for (const [slug, item] of Object.entries(flagships)) {
     await prisma.creativeArticle.update({
       where: { slug },
       data: {

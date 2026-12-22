@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import Image from "next/image";
 import { ArrowLeft, ArrowRight, ArrowUpRight, Award, BookOpen, Building2, MapPin, Sparkles } from "lucide-react";
 import { authorProfiles } from "./profiles";
 import styles from "./profiles.module.css";
@@ -34,7 +35,7 @@ export default async function AuthorsPage({ searchParams }: { searchParams: Prom
             <nav aria-label="Chọn tác giả" className={styles.authorList}>
               {authorProfiles.map((profile) => (
                 <Link key={profile.slug} href={`/creative/authors?author=${profile.slug}`} scroll={false} aria-current={profile.slug === author.slug ? "page" : undefined} className={`${styles.authorLink} ${profile.slug === author.slug ? styles.selected : ""}`}>
-                  <img
+                  <Image width={36} height={36}
                     src={profile.image}
                     alt={profile.name}
                     className="h-9 w-9 shrink-0 rounded-[10px] border border-zinc-200 object-cover"
@@ -56,7 +57,7 @@ export default async function AuthorsPage({ searchParams }: { searchParams: Prom
                 <div className={styles.heroActions}><Link href={`/creative?tac-gia=${author.slug}`} className={styles.primary}>Đọc bài của tác giả <ArrowUpRight size={16} /></Link><span className={styles.location}><MapPin size={13} /> {author.location}</span></div>
               </div>
               <div className="relative min-h-[260px] overflow-hidden rounded-[14px] border border-zinc-200 bg-zinc-900">
-                <img
+                <Image fill sizes="(min-width: 1024px) 360px, 92vw"
                   src={author.image}
                   alt={author.name}
                   style={{ objectPosition: "center 20%" }}

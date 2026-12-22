@@ -1,7 +1,7 @@
 import fs from "fs";
 import path from "path";
 import crypto from "crypto";
-import { PrismaClient } from "@prisma/client";
+import { PrismaClient, type Prisma } from "@prisma/client";
 import { paulArdenArticles } from "./data-paul-arden";
 import { paulArdenArticlesPart2 } from "./data-paul-arden-part2";
 import { georgeLoisArticles } from "./data-george-lois";
@@ -44,7 +44,7 @@ async function main() {
   console.log(`Bob Hoffman: ${hoffmanList.length} bài`);
 
   // Interleave round-robin để khi hiển thị theo thứ tự thời gian người đọc có trải nghiệm đa dạng phong phú
-  const allMasters: any[] = [];
+  const allMasters: (typeof ardenList)[number][] = [];
   const maxLen = Math.max(
     ardenList.length,
     loisList.length,
@@ -69,7 +69,7 @@ async function main() {
   console.log(`Seed data hiện tại: ${currentSeed.length} bài`);
 
   // Tạo map slug -> article để không trùng lặp
-  const seedMap = new Map<string, any>();
+  const seedMap = new Map<string, Prisma.CreativeArticleCreateManyInput>();
   for (const item of currentSeed) {
     seedMap.set(item.slug, item);
   }
@@ -77,7 +77,7 @@ async function main() {
   // Chuẩn bị ngày phát hành (từ 2026-10-31 lùi dần 2 tiếng mỗi bài)
   const baseDate = new Date("2026-10-31T12:00:00.000Z");
 
-  const newRecords: any[] = [];
+  const newRecords: Prisma.CreativeArticleCreateManyInput[] = [];
 
   allMasters.forEach((art, idx) => {
     // Parity check
@@ -118,47 +118,13 @@ async function main() {
   fs.writeFileSync(seedPath, JSON.stringify(updatedSeed, null, 2), "utf-8");
   console.log(`✅ Đã cập nhật ${seedPath}: tổng ${updatedSeed.length} bài (150 Dave Trott + 150 bài của 5 tác giả mới).`);
 
-  // Upsert vào cơ sở dữ liệu qua Prisma nếu DB đang chạy
+  // Giữ nguyên các bài đã biên tập, kể cả khi nạp lại danh sách nguồn.
   try {
-    console.log("📥 Đang upsert vào Database...");
-    let upsertedCount = 0;
-
-    for (const rec of newRecords) {
-      await prisma.creativeArticle.upsert({
-        where: { slug: rec.slug },
-        update: {
-          titleVi: rec.titleVi,
-          linesVi: rec.linesVi,
-          originalLines: rec.originalLines,
-          tags: rec.tags,
-          originalUrl: rec.originalUrl,
-          originalTitle: rec.originalTitle,
-          wordCount: rec.wordCount,
-          status: rec.status,
-          publishedDate: new Date(rec.publishedDate),
-        },
-        create: {
-          id: rec.id,
-          slug: rec.slug,
-          guid: rec.guid,
-          originalUrl: rec.originalUrl,
-          originalTitle: rec.originalTitle,
-          originalPublishedAt: new Date(rec.originalPublishedAt),
-          originalLines: rec.originalLines,
-          wordCount: rec.wordCount,
-          titleVi: rec.titleVi,
-          linesVi: rec.linesVi,
-          tags: rec.tags,
-          status: rec.status,
-          publishedDate: new Date(rec.publishedDate),
-        },
-      });
-      upsertedCount++;
-    }
-
-    console.log(`🎉 Hoàn tất upsert thành công ${upsertedCount} bài viết vào Database!`);
+    const { count } = await prisma.creativeArticle.createMany({ data: newRecords, skipDuplicates: true });
+    console.log(`Đã thêm ${count} bài mới vào cơ sở dữ liệu.`);
   } catch (dbError) {
-    console.warn("⚠️ Không thể kết nối cơ sở dữ liệu local (không sao, seedData.json đã cập nhật 300 bài để tự động nạp trên serverless):", (dbError as any).message);
+    console.warn("Chưa nạp được các bài mới. Có thể chạy lại npm run seed:creative.",
+      dbError instanceof Error ? dbError.message : String(dbError));
   }
 }
 

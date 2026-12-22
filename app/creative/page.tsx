@@ -3,6 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { CheckCircle2 } from "lucide-react";
 import { getCurrentUser } from "@/lib/auth";
+import { creativeArchiveRows } from "@/lib/creativeArchiveData";
 import { prisma } from "@/lib/prisma";
 import { creativeEnabled } from "@/lib/features";
 import {
@@ -12,9 +13,7 @@ import {
   isTextLine,
   toDisplayTitle,
   KNOWN_AUTHORS,
-  type ArticleLine,
 } from "@/lib/creative";
-import { ensureInitialCreativeArticles } from "@/lib/creativeSeed";
 import Sidebar from "@/components/Sidebar";
 import HubTabs from "@/components/HubTabs";
 import CreativeArchive, {
@@ -36,25 +35,9 @@ export default async function CreativeArchivePage({ searchParams }: CreativeArch
   }
 
   const user = await getCurrentUser();
-  await ensureInitialCreativeArticles();
 
   const [articles, sidebarProjects] = await Promise.all([
-    prisma.creativeArticle.findMany({
-      where: {
-        status: "PUBLISHED",
-      },
-      include: {
-        readers: {
-          select: {
-            userId: true,
-            likedAt: true,
-            savedAt: true,
-            readAt: true,
-          },
-        },
-      },
-      orderBy: [{ publishedDate: "desc" }, { createdAt: "desc" }],
-    }),
+    creativeArchiveRows(user?.id ?? null),
     user
       ? prisma.project.findMany({
           where: { members: { some: { userId: user.id } } },
@@ -74,16 +57,12 @@ export default async function CreativeArchivePage({ searchParams }: CreativeArch
   ]);
 
   const now = new Date();
-  const cardsData: CreativeCardData[] = articles.map((article) => {
-    const linesVi = (article.linesVi as unknown as ArticleLine[]) || [];
-    const origLines = (article.originalLines as unknown as ArticleLine[]) || [];
-    const lines = linesVi.length > 0 ? linesVi : origLines;
+  const cardsData: CreativeCardData[] = articles.map((article, index) => {
+    const lines = article.lines;
     const textLines = lines.filter(isTextLine).map((l) => l.t.replace(/[*_]/g, ""));
     const excerpt = textLines.slice(0, 4).join(" ");
     const day = article.publishedDate ? describeCreativeDay(article.publishedDate, now) : null;
 
-    const userReader = user ? article.readers.find((r) => r.userId === user.id) : null;
-    const likeCount = article.readers.filter((r) => r.likedAt !== null).length;
     const author = getArticleAuthor(article.tags);
 
     return {
@@ -96,17 +75,17 @@ export default async function CreativeArchivePage({ searchParams }: CreativeArch
       dateLabel: day?.label ?? "Sắp phát hành",
       groupKey: day?.groupKey ?? "upcoming",
       groupLabel: day?.groupLabel ?? "Sắp phát hành",
-      pullQuote: extractPullQuote(lines),
+      pullQuote: index === 0 ? extractPullQuote(lines) : null,
       wordCount: article.wordCount,
       publishedDate: article.publishedDate?.toISOString() ?? null,
       tags: article.tags,
       authorSlug: author.slug,
       authorName: author.name,
       excerpt,
-      likeCount,
-      isLiked: Boolean(userReader?.likedAt),
-      isSaved: Boolean(userReader?.savedAt),
-      isRead: Boolean(userReader?.readAt),
+      likeCount: article.likeCount,
+      isLiked: article.isLiked,
+      isSaved: article.isSaved,
+      isRead: article.isRead,
       status: article.status,
     };
   });

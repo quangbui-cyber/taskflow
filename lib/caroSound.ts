@@ -16,15 +16,21 @@ class SoundController {
     }
   }
 
-  public isEnabled(): boolean {
-    return this.enabled;
-  }
+  private readonly listeners = new Set<() => void>();
+
+  public readonly subscribe = (listener: () => void) => {
+    this.listeners.add(listener);
+    return () => { this.listeners.delete(listener); };
+  };
+
+  public readonly isEnabled = () => this.enabled;
 
   public toggle(): boolean {
     this.enabled = !this.enabled;
     if (typeof window !== "undefined") {
       localStorage.setItem("mycreative_caro_sound", String(this.enabled));
     }
+    this.listeners.forEach((listener) => listener());
     return this.enabled;
   }
 

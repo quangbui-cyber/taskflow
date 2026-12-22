@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
+import { MEETING_START_PROMPT_WINDOW_MS } from "../lib/meetingStartPromptText";
 import { MAX_SLEEP_MS, nextWakeTime, readWake, sleepUntil, wakeAt } from "../lib/cronWake";
 
 const env = { KV_REST_API_URL: "https://redis.example/", KV_REST_API_TOKEN: "token" };
@@ -32,35 +33,39 @@ function fakeRedis(reply: { result?: unknown; status?: number; error?: string } 
 
 test("without Redis configured the cron always runs, as before", async () => {
   const calls = fakeRedis({ result: String(now.getTime() + 60_000) });
-  assert.deepEqual(await readWake("customer-mail", now, {}), { due: true, seen: null });
+  assert.deepEqual(await readWake("customer-mail", now, {}), { due: true });
   await wakeAt("customer-mail", now, {});
-  await sleepUntil("customer-mail", null, null, now, {});
+  await sleepUntil("customer-mail", null, now, {});
   assert.equal(calls.length, 0);
 });
 
 test("skips the database while the next wake time is still ahead", async () => {
   const seen = String(now.getTime() + 60_000);
   const calls = fakeRedis({ result: seen });
-  assert.deepEqual(await readWake("meeting-starts", now, env), { due: false, seen });
-  assert.deepEqual(calls[0], { url: "https://redis.example", command: ["GET", "cron:wake:meeting-starts"], auth: "Bearer token" });
+  assert.equal((await readWake("meeting-starts", now, env)).due, false);
+  assert.equal(calls[0].url, "https://redis.example");
+  assert.equal(calls[0].auth, "Bearer token");
+  assert.equal(calls[0].command[0], "EVAL");
+  assert.match(calls[0].command[1], /redis.call\('DEL'/);
+  assert.deepEqual(calls[0].command.slice(2), ["1", "cron:wake:meeting-starts", String(+now), String(+now + MAX_SLEEP_MS)]);
 });
 
 test("runs once the wake time has come", async () => {
   const seen = String(now.getTime());
   fakeRedis({ result: seen });
-  assert.deepEqual(await readWake("meeting-starts", now, env), { due: true, seen });
+  assert.equal((await readWake("meeting-starts", now, env)).due, true);
 });
 
 test("runs when no wake time is stored yet or it is unreadable", async () => {
   fakeRedis({ result: null });
-  assert.deepEqual(await readWake("customer-mail", now, env), { due: true, seen: null });
+  assert.equal((await readWake("customer-mail", now, env)).due, true);
   fakeRedis({ result: "garbage" });
   assert.equal((await readWake("customer-mail", now, env)).due, true);
 });
 
 test("runs when Redis fails, so no reminder or email is lost", async () => {
   fakeRedis(new Error("network down"));
-  assert.deepEqual(await readWake("customer-mail", now, env), { due: true, seen: null });
+  assert.equal((await readWake("customer-mail", now, env)).due, true);
   fakeRedis({ status: 500, error: "boom" });
   assert.equal((await readWake("customer-mail", now, env)).due, true);
 });
@@ -68,7 +73,7 @@ test("runs when Redis fails, so no reminder or email is lost", async () => {
 test("wakeAt and sleepUntil never throw when Redis fails", async () => {
   fakeRedis(new Error("network down"));
   await wakeAt("customer-mail", now, env);
-  await sleepUntil("customer-mail", now, "1", now, env);
+  await sleepUntil("customer-mail", now, now, env);
 });
 
 test("wakeAt asks Redis to keep the earlier of the two wake times", async () => {
@@ -80,19 +85,27 @@ test("wakeAt asks Redis to keep the earlier of the two wake times", async () => 
   assert.deepEqual([keys, key, at], ["1", "cron:wake:customer-mail", String(now.getTime() + 5_000)]);
 });
 
-test("sleepUntil passes the value it read so a newer, earlier wake is kept", async () => {
+test("cron completion and a concurrent reservation both keep the earliest wake with a bounded TTL", async () => {
   const calls = fakeRedis({ result: 1 });
-  const next = new Date(now.getTime() + 30 * 60_000);
-  await sleepUntil("meeting-starts", next, "123", now, env);
-  assert.deepEqual(calls[0].command.slice(2), ["1", "cron:wake:meeting-starts", String(next.getTime()), "123"]);
-  await sleepUntil("meeting-starts", next, null, now, env);
-  assert.equal(calls[1].command[5], "");
+  const soon = new Date(+now + 60_000);
+  await wakeAt("meeting-starts", soon, env);
+  await sleepUntil("meeting-starts", null, now, env);
+  assert.equal(calls[0].command[1], calls[1].command[1]);
+  assert.match(calls[1].command[1], /'PX'/);
+  assert.deepEqual(calls[1].command.slice(4), [String(+now + MAX_SLEEP_MS), String(MAX_SLEEP_MS)]);
+  assert.equal(nextWakeTime(soon, now), +soon);
+  assert.equal(nextWakeTime(new Date(+now + 86_400_000), now), +now + MAX_SLEEP_MS);
 });
 
-test("the cron re-checks the database at least every few hours even with nothing scheduled", () => {
-  assert.equal(nextWakeTime(null, now), now.getTime() + MAX_SLEEP_MS);
-  const far = new Date(now.getTime() + 3 * 24 * 60 * 60 * 1000);
-  assert.equal(nextWakeTime(far, now), now.getTime() + MAX_SLEEP_MS);
-  const soon = new Date(now.getTime() + 10 * 60_000);
-  assert.equal(nextWakeTime(soon, now), soon.getTime());
+test("a lost wake retries immediately, and even a legacy six-hour sleep cannot hide a meeting", async () => {
+  let attempts = 0;
+  globalThis.fetch = async () => {
+    if (++attempts === 1) throw new Error("interrupted");
+    return Response.json({ result: 1 });
+  };
+  await wakeAt("meeting-starts", new Date(+now + 300_000), env);
+  assert.equal(attempts, 2);
+  fakeRedis({ result: String(+now + 6 * 3600_000) });
+  assert.equal((await readWake("meeting-starts", now, env)).due, true);
+  assert.ok(MAX_SLEEP_MS + 60_000 < MEETING_START_PROMPT_WINDOW_MS);
 });
