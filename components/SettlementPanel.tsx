@@ -4,6 +4,7 @@ import { useMemo, useState, type CSSProperties } from "react";
 import { CheckCircle2, FileClock, History, Landmark, ShieldCheck } from "lucide-react";
 import type { Finance } from "@/components/CostFlowPanel";
 import ActionForm from "@/components/CostFlowActionForm";
+import { DateTimeField } from "@/components/TemporalFields";
 import PaymentLedgerTable from "@/components/costflow/payments/PaymentLedgerTable";
 import SettlementProgressCards from "@/components/costflow/settlement/SettlementProgressCards";
 import ProjectSettlementTable, { type SettlementVersionView } from "@/components/costflow/settlement/ProjectSettlementTable";
@@ -285,7 +286,7 @@ export default function SettlementPanel({ finance: baseFinance, user, canCreate 
         <Alert tone="warning" title="Không vượt số dư server">Còn phải thực hiện: {displayMoney(selectedRemaining)} · người thụ hưởng {recipientName(selectedObligation.recipientKey)}.</Alert>
         <Input name="amount" label="Số tiền VND" inputMode="numeric" pattern="[1-9][0-9]*" defaultValue={selectedRemaining} required />
         <Select name="channel" label="Hình thức giao dịch" required><option value="BANK_TRANSFER">Chuyển khoản</option><option value="CASH">Tiền mặt</option><option value="OTHER">Khác</option></Select>
-        <Input name="reference" label="Mã giao dịch / chứng từ" required /><Input name="occurredAt" label="Thời điểm giao dịch" type="datetime-local" required /><Input name="idempotencyKey" label="Mã chống ghi trùng" hint="Dùng mã duy nhất từ chứng từ ngân hàng/phiếu quỹ." required /><Input className="min-h-11" name="proof" label="UNC / phiếu thu chi / biên lai" type="file" accept=".pdf,.jpg,.jpeg,.png" required />
+        <Input name="reference" label="Mã giao dịch / chứng từ" required /><DateTimeField name="occurredAt" label="Thời điểm giao dịch" required /><Input name="idempotencyKey" label="Mã chống ghi trùng" hint="Dùng mã duy nhất từ chứng từ ngân hàng/phiếu quỹ." required /><Input className="min-h-11" name="proof" label="UNC / phiếu thu chi / biên lai" type="file" accept=".pdf,.jpg,.jpeg,.png" required />
       </ActionForm></div>}
     </Dialog>
   </div>;

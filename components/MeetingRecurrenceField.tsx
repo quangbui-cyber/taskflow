@@ -12,6 +12,7 @@ import {
 } from "@/lib/meetingRecurrence";
 import { rangesOverlap, vnDateTimeToUtc } from "@/lib/meetings";
 import { formatDateVN } from "@/lib/dates";
+import { DateField } from "@/components/TemporalFields";
 
 export type RecurrenceValues = {
   repeat: string; // "none" hoặc một RecurrenceFrequency
@@ -199,14 +200,15 @@ export default function MeetingRecurrenceField({
                 />
                 Vào ngày
               </label>
-              <input
-                type="date"
-                aria-label="Ngày kết thúc lặp lại"
+              <DateField
+                hideLabel
+                compact
+                ariaLabel="Ngày kết thúc lặp lại"
                 value={values.repeatUntil}
-                min={date}
+                minDate={date}
                 disabled={values.repeatEnd !== "date"}
-                onChange={(event) => patch({ repeatUntil: event.target.value })}
-                className="tf-field !w-auto"
+                onChange={(repeatUntil) => patch({ repeatUntil })}
+                className="w-44"
               />
             </div>
           </div>

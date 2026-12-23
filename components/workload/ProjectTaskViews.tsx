@@ -94,6 +94,8 @@ export default function ProjectTaskViews({
           currentUserId={currentUserId}
           initialTaskId={initialTaskId}
           plans={plans}
+          groups={timeline.groups}
+          taskSteps={timeline.taskSteps}
           planSectionFor={planSectionFor}
           stepsSectionFor={stepsSectionFor}
           onOpenTaskChange={(taskId) => replaceParams({ task: taskId })}
@@ -103,6 +105,7 @@ export default function ProjectTaskViews({
           projectId={projectId}
           tasks={tasks}
           members={members}
+          currentUserId={currentUserId}
           timeline={timeline}
           window={range}
           plans={plans}

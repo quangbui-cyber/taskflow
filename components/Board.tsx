@@ -23,7 +23,7 @@ import { formatHour, hasTime, isOverdue } from "@/lib/dates";
 import Avatar from "@/components/Avatar";
 import NewTaskInline from "@/components/NewTaskInline";
 import TaskWorkspaceModal from "@/components/TaskWorkspaceModal";
-import type { TaskPlanDTO } from "@/lib/workload/stageAContract";
+import type { TaskPlanDTO, TaskStepSummaryDTO, TimelineGroupDTO } from "@/lib/workload/stageAContract";
 import { formatRange, isoToDateVN } from "@/lib/workload/timelineDates";
 
 const COLUMN_ACCENT: Record<string, string> = {
@@ -49,6 +49,8 @@ export default function Board({
   currentUserId,
   initialTaskId,
   plans,
+  groups,
+  taskSteps,
   planSectionFor,
   stepsSectionFor,
   onOpenTaskChange,
@@ -60,8 +62,12 @@ export default function Board({
   initialTaskId?: string | null;
   /** Phase 18: lịch kế hoạch theo taskId, chỉ có khi bật Điều phối. */
   plans?: Map<string, TaskPlanDTO>;
+  /** Phase 18: danh sách giai đoạn/mảng Gantt để chọn ngay khi tạo task. */
+  groups?: TimelineGroupDTO[];
+  /** W-63: tóm tắt bước theo taskId để Kanban mặc định ẩn bước và hiện n/m trên thẻ cha. */
+  taskSteps?: TaskStepSummaryDTO[];
   planSectionFor?: (task: TaskDTO) => ReactNode;
-  /** W-63: checklist và việc con; openTask mở việc khác (việc con, việc cha) trong cùng hộp thoại. */
+  /** W-63: các bước của một việc; openTask mở việc khác (bước, việc cha) trong cùng hộp thoại. */
   stepsSectionFor?: (task: TaskDTO, openTask: (taskId: string) => void) => ReactNode;
   onOpenTaskChange?: (taskId: string | null) => void;
 }) {
@@ -87,13 +93,19 @@ export default function Board({
     onOpenTaskChange?.(taskId);
   };
   const [visibleColumn, setVisibleColumn] = useState<string>(STATUSES[0].key);
+  const [showSteps, setShowSteps] = useState(false);
   const [todoComposerSignal, setTodoComposerSignal] = useState(0);
   const boardScrollerRef = useRef<HTMLDivElement>(null);
   const [, startTransition] = useTransition();
 
+  const stepByTaskId = new Map((taskSteps ?? []).map((item) => [item.taskId, item]));
+  const taskById = new Map(tasks.map((task) => [task.id, task]));
+  const hiddenStepCount = tasks.filter((task) => Boolean(stepByTaskId.get(task.id)?.parentTaskId)).length;
+  const boardTasks = showSteps ? tasks : tasks.filter((task) => !stepByTaskId.get(task.id)?.parentTaskId);
+
   const columns = STATUSES.map((s) => ({
     ...s,
-    tasks: tasks
+    tasks: boardTasks
       .filter((t) => t.status === s.key)
       .sort((a, b) => a.order - b.order),
   }));
@@ -198,6 +210,21 @@ export default function Board({
         })}
       </nav>
 
+      {hiddenStepCount > 0 && (
+        <div className="flex items-center justify-end px-4 pt-3 sm:px-6">
+          <label className="inline-flex cursor-pointer items-center gap-2 rounded-[8px] border border-zinc-200 bg-white px-2.5 py-1 text-xs font-medium text-zinc-700 hover:border-zinc-300">
+            <input
+              type="checkbox"
+              checked={showSteps}
+              onChange={(event) => setShowSteps(event.target.checked)}
+              className="h-3.5 w-3.5 accent-brand-500"
+            />
+            Hiện cả bước
+            <span className="tabular-nums text-zinc-400">({hiddenStepCount})</span>
+          </label>
+        </div>
+      )}
+
       {tasks.length === 0 && (
         <div className="mx-4 mt-4 flex flex-col gap-3 rounded-[8px] border border-blue-100 bg-blue-50/70 px-4 py-3 sm:mx-6 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex min-w-0 items-start gap-3">
@@ -265,6 +292,8 @@ export default function Board({
                       );
                       const due = task.dueDate ? formatDue(task.dueDate) : null;
                       const plan = plans?.get(task.id);
+                      const stepSummary = stepByTaskId.get(task.id);
+                      const parentTask = stepSummary?.parentTaskId ? taskById.get(stepSummary.parentTaskId) : null;
                       const planOverDue = Boolean(
                         plan?.plannedEndOn && task.dueDate && plan.plannedEndOn > isoToDateVN(task.dueDate) && task.status !== "DONE"
                       );
@@ -294,6 +323,11 @@ export default function Board({
                                   : ""
                               }`}
                             >
+                              {parentTask && (
+                                <p className="mb-1 truncate pl-[23px] text-[11px] font-medium text-zinc-400" title={`Bước của ${parentTask.title}`}>
+                                  Bước của {parentTask.title}
+                                </p>
+                              )}
                               <div className="flex items-start gap-2">
                                 <GripVertical
                                   size={15}
@@ -311,6 +345,11 @@ export default function Board({
                                 </p>
                               </div>
                               <div className="mt-3 flex flex-wrap items-center gap-2">
+                                {stepSummary && stepSummary.stepTotal > 0 && (
+                                  <span className="tf-badge bg-zinc-100 tabular-nums text-zinc-600" title="Tiến độ các bước">
+                                    {stepSummary.stepDone}/{stepSummary.stepTotal}
+                                  </span>
+                                )}
                                 {task.fromOpportunity && <span className="tf-badge bg-zinc-100 text-zinc-600">Từ Cơ hội</span>}
                                 {priority && (
                                   <span className={`tf-badge ${priority.className}`}>
@@ -398,6 +437,8 @@ export default function Board({
                   projectId={projectId}
                   status={col.key}
                   members={members}
+                  groups={groups}
+                  workloadEnabled={Boolean(plans)}
                   defaultOpen={
                     col.key === "TODO" && todoComposerSignal > 0
                   }

@@ -4,6 +4,7 @@ import { useState, useTransition } from "react";
 import { AlertTriangle, CalendarRange } from "lucide-react";
 import { saveTaskPlanAction } from "@/app/actions/workloadTimeline";
 import { useInteraction } from "@/components/InteractionProvider";
+import { DateField } from "@/components/TemporalFields";
 import type { TaskPlanDTO, TimelineConflictDTO, TimelineGroupDTO } from "@/lib/workload/stageAContract";
 import { formatDayMonth, isoToDateVN } from "@/lib/workload/timelineDates";
 
@@ -66,32 +67,29 @@ export default function TaskPlanPanel({
         <h3 id={`plan-${plan.taskId}`} className="text-xs font-medium text-zinc-500">Kế hoạch</h3>
       </div>
       <div className="grid grid-cols-2 gap-2">
-        <label className="block">
-          <span className="sr-only">Bắt đầu kế hoạch</span>
-          <input
-            type="date"
-            value={start}
-            disabled={!plan.canEditPlan || pending}
-            onChange={(event) => {
-              setStart(event.target.value);
-              if (!end || event.target.value > end) setEnd(event.target.value);
-            }}
-            className="tf-field !min-h-9 !px-2 text-sm"
-            aria-label="Bắt đầu kế hoạch"
-          />
-        </label>
-        <label className="block">
-          <span className="sr-only">Kết thúc kế hoạch</span>
-          <input
-            type="date"
-            value={end}
-            min={start || undefined}
-            disabled={!plan.canEditPlan || pending}
-            onChange={(event) => setEnd(event.target.value)}
-            className={`tf-field !min-h-9 !px-2 text-sm ${overDue ? "!border-red-300" : ""}`}
-            aria-label="Kết thúc kế hoạch"
-          />
-        </label>
+        <DateField
+          hideLabel
+          compact
+          ariaLabel="Bắt đầu kế hoạch"
+          placeholder="Bắt đầu"
+          value={start}
+          disabled={!plan.canEditPlan || pending}
+          onChange={(nextStart) => {
+            setStart(nextStart);
+            if (!end || (nextStart && nextStart > end)) setEnd(nextStart);
+          }}
+        />
+        <DateField
+          hideLabel
+          compact
+          ariaLabel="Kết thúc kế hoạch"
+          placeholder="Kết thúc"
+          value={end}
+          minDate={start || undefined}
+          disabled={!plan.canEditPlan || pending}
+          invalid={overDue}
+          onChange={setEnd}
+        />
       </div>
       {groups.length > 0 && (
         <select

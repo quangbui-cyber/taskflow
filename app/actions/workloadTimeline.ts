@@ -7,7 +7,6 @@ import type {
   ActionResult,
   ApplyTaskTemplateInput,
   ApplyTemplateInput,
-  ChecklistItemInput,
   CalendarInput,
   DependencyInput,
   GroupInput,
@@ -91,7 +90,7 @@ export async function deleteTemplateAction(id: string, expectedVersion: number) 
   return run(null, () => stageAApi().deleteTemplate({ id, expectedVersion }));
 }
 
-// ---------- W-63: template việc, checklist, việc con ----------
+// ---------- W-63: template việc và các bước ----------
 
 export async function listTaskTemplatesAction() {
   if (!workloadEnabled()) return disabled;
@@ -118,14 +117,6 @@ export async function getTaskStepsAction(taskId: string) {
 
 export async function applyTaskTemplateAction(projectId: string, input: ApplyTaskTemplateInput) {
   return run(`/projects/${projectId}`, () => stageAApi().applyTaskTemplate(input));
-}
-
-export async function saveChecklistItemAction(projectId: string, input: ChecklistItemInput) {
-  return run(`/projects/${projectId}`, () => stageAApi().saveChecklistItem(input));
-}
-
-export async function deleteChecklistItemAction(projectId: string, id: string, expectedVersion: number) {
-  return run(`/projects/${projectId}`, () => stageAApi().deleteChecklistItem({ id, expectedVersion }));
 }
 
 export async function addSubtaskAction(projectId: string, parentTaskId: string, title: string) {

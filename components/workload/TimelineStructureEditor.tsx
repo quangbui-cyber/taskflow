@@ -12,6 +12,7 @@ import {
   saveMilestoneAction,
 } from "@/app/actions/workloadTimeline";
 import { useInteraction } from "@/components/InteractionProvider";
+import { DateField } from "@/components/TemporalFields";
 import type { TaskDTO } from "@/lib/types";
 import {
   DEPENDENCY_LABELS,
@@ -246,7 +247,7 @@ function MilestonesTab({ projectId, milestones, busy, run }: { projectId: string
         }}
       >
         <input value={title} onChange={(event) => setTitle(event.target.value)} placeholder="Tên mốc" className="tf-field !min-h-9 text-sm" aria-label="Tên mốc mới" />
-        <input type="date" value={onDate} onChange={(event) => setOnDate(event.target.value)} className="tf-field !min-h-9 text-sm" aria-label="Ngày của mốc mới" />
+        <DateField hideLabel compact ariaLabel="Ngày của mốc mới" value={onDate} onChange={setOnDate} />
         <div className="flex items-center gap-3">
           <label className="flex shrink-0 items-center gap-1.5 text-sm text-zinc-700">
             <input type="checkbox" checked={isFixed} onChange={(event) => setIsFixed(event.target.checked)} className="h-4 w-4 accent-zinc-900" />
@@ -297,7 +298,7 @@ function MilestoneRow({ milestone, projectId, busy, run }: { milestone: Mileston
           <Trash2 size={15} aria-hidden="true" />
         </button>
       </div>
-      <input type="date" value={onDate} onChange={(event) => setOnDate(event.target.value)} className="tf-field !min-h-9 bg-white text-sm" aria-label={`Ngày của mốc ${milestone.title}`} />
+      <DateField hideLabel compact ariaLabel={`Ngày của mốc ${milestone.title}`} value={onDate} onChange={setOnDate} />
       {needsReason && (
         <input value={reason} onChange={(event) => setReason(event.target.value)} placeholder="Lý do đổi mốc cố định" className="tf-field !min-h-9 bg-white text-sm" aria-label="Lý do đổi mốc cố định" />
       )}
@@ -442,7 +443,7 @@ function CalendarTab({ projectId, timeline, busy, run }: { projectId: string; ti
           ))}
         </ul>
         <div className="flex flex-wrap items-center gap-2">
-          <input type="date" value={newDate} onChange={(event) => setNewDate(event.target.value)} className="tf-field !min-h-9 !w-40 text-sm" aria-label="Ngày ngoại lệ" />
+          <DateField hideLabel compact ariaLabel="Ngày ngoại lệ" value={newDate} onChange={setNewDate} className="w-44" />
           <select value={newWorking ? "1" : "0"} onChange={(event) => setNewWorking(event.target.value === "1")} className="tf-field !min-h-9 !w-28 text-sm" aria-label="Loại ngày ngoại lệ">
             <option value="0">Nghỉ</option>
             <option value="1">Làm bù</option>
@@ -464,10 +465,10 @@ function CalendarTab({ projectId, timeline, busy, run }: { projectId: string; ti
       </fieldset>
       {editable ? (
         <div className="flex flex-wrap items-center gap-2 border-t border-zinc-100 pt-4">
-          <label className="flex items-center gap-2 text-sm text-zinc-700">
-            Áp dụng từ
-            <input type="date" value={effectiveFrom} onChange={(event) => setEffectiveFrom(event.target.value)} className="tf-field !min-h-9 !w-40 text-sm" aria-label="Ngày bắt đầu áp dụng" />
-          </label>
+          <div className="flex items-center gap-2 text-sm text-zinc-700">
+            <span>Áp dụng từ</span>
+            <DateField hideLabel compact ariaLabel="Ngày bắt đầu áp dụng" value={effectiveFrom} onChange={setEffectiveFrom} className="w-44" />
+          </div>
           <button type="submit" disabled={busy || weekdays.length === 0} className="tf-button-primary !min-h-9 ml-auto !px-3 !py-1.5 text-sm">
             Lưu lịch
           </button>

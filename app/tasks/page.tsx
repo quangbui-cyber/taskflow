@@ -9,6 +9,7 @@ import {
 import { prisma } from "@/lib/prisma";
 import { activeDirectReportsWhere } from "@/lib/directReports";
 import { canCreateProjects, canViewRevenue, requireUser } from "@/lib/auth";
+import { workloadEnabled } from "@/lib/features";
 import { daysUntil, isOverdue } from "@/lib/dates";
 import Sidebar from "@/components/Sidebar";
 import HubTabs from "@/components/HubTabs";
@@ -314,7 +315,7 @@ export default async function DashboardPage({
               </div>
 
               <div className="mt-4">
-                <NewTaskInline status="TODO" triggerLabel="Thêm việc" projects={projects.map(({ id, name, status }) => ({ id, name, status }))} crmTargets={crmTargets} members={crmUsers.map((member) => ({ userId: member.id, role: "MEMBER", user: member }))} projectMembers={Object.fromEntries(projects.map((project) => [project.id, project.members]))} />
+                <NewTaskInline status="TODO" triggerLabel="Thêm việc" workloadEnabled={workloadEnabled()} projects={projects.map(({ id, name, status }) => ({ id, name, status }))} crmTargets={crmTargets} members={crmUsers.map((member) => ({ userId: member.id, role: "MEMBER", user: member }))} projectMembers={Object.fromEntries(projects.map((project) => [project.id, project.members]))} />
               </div>
 
               <nav

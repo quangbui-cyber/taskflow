@@ -5,6 +5,7 @@ import { ArrowDown, ArrowUp, Copy, Plus, Trash2, CheckCircle2, PenTool, ShieldCh
 import ActionForm from "@/components/CostFlowActionForm";
 import { Button, IconButton } from "@/components/ui/Button";
 import { Input, Select, Textarea } from "@/components/ui/Field";
+import { DateField } from "@/components/TemporalFields";
 import { Dialog } from "@/components/ui/Dialog";
 import { Alert, Panel, Table } from "@/components/ui/Presentation";
 import { SignaturePad } from "@/components/SignaturePad";
@@ -114,7 +115,7 @@ export function PaymentRequestEditor({ finance, onCreated, draft, initialSchedul
         <Input name="milestone" label="Mốc hồ sơ chung" value={milestone} onChange={event => setMilestone(event.target.value)} required placeholder="Ví dụ: Đợt chuẩn bị và đặt cọc" />
       </div>
       <Textarea name="explanation" label="Giải trình chung" value={explanation} onChange={event => setExplanation(event.target.value)} hint="Bắt buộc khi tổng một nguồn vượt số tham chiếu IC; không tự tạo revision IC." />
-      <Input name="expectedSettlementDate" type="date" label="Hạn hoàn ứng dự kiến" value={expectedSettlementDate} onChange={event => setExpectedSettlementDate(event.target.value)} required hint="Quá hạn sẽ hiển thị cảnh báo vàng; không tự động chặn hồ sơ tạm ứng mới có giải trình." />
+      <DateField name="expectedSettlementDate" label="Hạn hoàn ứng dự kiến" value={expectedSettlementDate} onChange={setExpectedSettlementDate} required helperText="Quá hạn sẽ hiển thị cảnh báo vàng; không tự động chặn hồ sơ tạm ứng mới có giải trình." />
       <div className="tf-payment-line-editor space-y-3">
         <div className="tf-payment-line-table" aria-label="Bảng nhập các khoản đề nghị trên desktop">
           <Table caption="Các khoản trong đề nghị tạm ứng" hideCaption>

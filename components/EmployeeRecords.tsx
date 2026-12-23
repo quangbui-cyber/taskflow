@@ -13,6 +13,7 @@ import {
 } from "@/app/actions/employeeRecords";
 import Avatar from "@/components/Avatar";
 import { useActionFeedback, useInteraction } from "@/components/InteractionProvider";
+import { DateField } from "@/components/TemporalFields";
 import { MIN_PASSWORD_LENGTH } from "@/lib/password";
 import {
   GENDERS,
@@ -149,10 +150,7 @@ function EditDialog({ row, onClose }: { row: EmployeeRow; onClose: () => void })
             className="tf-field"
           />
         </label>
-        <label className="block">
-          <span className="tf-label">Ngày sinh</span>
-          <input type="date" name="dateOfBirth" defaultValue={record?.dateOfBirth ?? ""} className="tf-field" />
-        </label>
+        <DateField label="Ngày sinh" name="dateOfBirth" defaultValue={record?.dateOfBirth ?? ""} />
         <label className="block">
           <span className="tf-label">Giới tính</span>
           <select name="gender" defaultValue={record?.gender ?? ""} className="tf-field">
@@ -196,10 +194,7 @@ function EditDialog({ row, onClose }: { row: EmployeeRow; onClose: () => void })
             className="tf-field resize-y leading-6"
           />
         </label>
-        <label className="block">
-          <span className="tf-label">Ngày bắt đầu làm việc</span>
-          <input type="date" name="startDate" defaultValue={record?.startDate ?? ""} className="tf-field" />
-        </label>
+        <DateField label="Ngày bắt đầu làm việc" name="startDate" defaultValue={record?.startDate ?? ""} />
         <div className="flex items-end justify-end gap-2.5 sm:col-span-2">
           <button type="button" className="tf-button-secondary" onClick={onClose} disabled={pending}>
             Huỷ
@@ -281,10 +276,7 @@ function CreateEmployeeDialog({ onClose }: { onClose: () => void }) {
 
         <div className="border-t border-zinc-100 sm:col-span-2" />
 
-        <label className="block">
-          <span className="tf-label">Ngày sinh</span>
-          <input type="date" name="dateOfBirth" className="tf-field" />
-        </label>
+        <DateField label="Ngày sinh" name="dateOfBirth" />
         <label className="block">
           <span className="tf-label">Giới tính</span>
           <select name="gender" defaultValue="" className="tf-field">
@@ -308,10 +300,7 @@ function CreateEmployeeDialog({ onClose }: { onClose: () => void }) {
           <span className="tf-label">Địa chỉ</span>
           <textarea name="address" maxLength={300} rows={2} className="tf-field resize-y leading-6" />
         </label>
-        <label className="block">
-          <span className="tf-label">Ngày bắt đầu làm việc</span>
-          <input type="date" name="startDate" className="tf-field" />
-        </label>
+        <DateField label="Ngày bắt đầu làm việc" name="startDate" />
         <div className="flex items-end justify-end gap-2.5 sm:col-span-2">
           <button type="button" className="tf-button-secondary" onClick={onClose} disabled={pending}>
             Đóng

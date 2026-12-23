@@ -19,7 +19,7 @@ import {
 import ClientSelect, { type ClientOption } from "@/components/ClientSelect";
 import QuickClientCreator from "@/components/QuickClientCreator";
 import ProjectAccountSelect, { preventMissingProjectAccount, type ProjectAccountOption } from "@/components/ProjectAccountSelect";
-import { DateRangeField } from "@/components/TemporalFields";
+import { DateField, DateRangeField } from "@/components/TemporalFields";
 import { useActionFeedback, useInteraction } from "@/components/InteractionProvider";
 import { type ProjectCategory } from "@/lib/types";
 import type { PurchaseOrderDraft } from "@/lib/purchaseOrder";
@@ -444,10 +444,16 @@ function ProjectDetailsForm({
             </select>
           </div>
           {sourceOpportunityId && (
-            <div className="block">
-              <label className="tf-label" htmlFor="project-po-date">Ngày PO</label>
-              <input id="project-po-date" name="purchaseOrderDate" type="date" className="tf-field" required max={vnDateKey(new Date())} value={purchaseOrderDate} disabled={pending || importing} onChange={(event) => setPurchaseOrderDate(event.target.value)} />
-            </div>
+            <DateField
+              id="project-po-date"
+              name="purchaseOrderDate"
+              label="Ngày PO"
+              required
+              maxDate={vnDateKey(new Date())}
+              value={purchaseOrderDate}
+              disabled={pending || importing}
+              onChange={setPurchaseOrderDate}
+            />
           )}
         </div>
       )}

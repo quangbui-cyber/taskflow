@@ -7,6 +7,13 @@
       "runtimeArgs": ["run", "dev"],
       "port": 3000,
       "autoPort": true
+    },
+    {
+      "name": "phase18-ui",
+      "runtimeExecutable": "node",
+      "runtimeArgs": [".codex-tmp/ui-review-start.mjs"],
+      "port": 3041,
+      "url": "http://127.0.0.1:3041"
     }
   ]
 }

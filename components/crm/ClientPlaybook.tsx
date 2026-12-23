@@ -3,6 +3,7 @@
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { useInteraction } from "@/components/InteractionProvider";
+import { DateField } from "@/components/TemporalFields";
 import { useClientEditSession } from "./ClientEditSession";
 import { saveClientPlaybookAction } from "@/app/actions/crmClientHub";
 import { PLAYBOOK_FIELD_LABELS, PLAYBOOK_SECTIONS, PLAYBOOK_TEXT_MAX, QUOTES_MAX, VENDOR_STATUSES, type PlaybookField, type PlaybookSection } from "@/lib/crm/clientHubLabels";
@@ -16,7 +17,7 @@ const LONG_TEXT = new Set<PlaybookField>(["paymentPractice", "invoiceNotes", "br
 function Field({ field, value, onChange }: { field: PlaybookField; value: string; onChange: (value: string) => void }) {
   const label = PLAYBOOK_FIELD_LABELS[field];
   if (field === "vendorStatus") return <label className="block text-sm">{label}<select className="tf-field mt-2" value={value} onChange={(event) => onChange(event.target.value)}><option value="">Chưa ghi</option>{VENDOR_STATUSES.map((status) => <option key={status.key} value={status.key}>{status.label}</option>)}</select></label>;
-  if (field === "vendorRegisteredUntil" || field === "frameworkContractUntil") return <label className="block text-sm">{label}<input type="date" className="tf-field mt-2" value={value} onChange={(event) => onChange(event.target.value)} /></label>;
+  if (field === "vendorRegisteredUntil" || field === "frameworkContractUntil") return <DateField label={label} value={value} onChange={onChange} />;
   if (field === "quotesRequired") return <label className="block text-sm">{label}<input type="number" inputMode="numeric" min={1} max={QUOTES_MAX} className="tf-field mt-2" value={value} onChange={(event) => onChange(event.target.value)} /></label>;
   if (LONG_TEXT.has(field)) return <label className="block text-sm">{label}<textarea className="tf-field mt-2 min-h-20" maxLength={PLAYBOOK_TEXT_MAX} value={value} onChange={(event) => onChange(event.target.value)} /></label>;
   return <label className="block text-sm">{label}<input className="tf-field mt-2" maxLength={field === "brandGuidelineUrl" ? 200 : PLAYBOOK_TEXT_MAX} value={value} onChange={(event) => onChange(event.target.value)} /></label>;

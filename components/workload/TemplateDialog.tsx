@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Trash2, X } from "lucide-react";
 import { useInteraction } from "@/components/InteractionProvider";
+import { DateField } from "@/components/TemporalFields";
 import {
   applyTemplateAction,
   deleteTemplateAction,
@@ -261,13 +262,21 @@ function ApplyPanel({
           )}
         </section>
 
-        <label className="block">
+        <div className="block">
           <span className="tf-label">Ngày sự kiện</span>
-          <span className="flex items-center gap-3">
-            <input type="date" value={eventDate} onChange={(event) => setEventDate(event.target.value)} className="tf-field !min-h-9 !w-44 text-sm" required />
+          <div className="flex items-center gap-3">
+            <DateField
+              hideLabel
+              compact
+              required
+              ariaLabel="Ngày sự kiện"
+              value={eventDate}
+              onChange={setEventDate}
+              className="w-48"
+            />
             {eventDate && <span className="text-sm font-semibold tabular-nums text-zinc-700">{countdownLabel(timeline.asOf, eventDate)}</span>}
-          </span>
-        </label>
+          </div>
+        </div>
 
         {draft && template && (
           <section className="space-y-3" aria-labelledby="tpl-preview" aria-busy={loading}>
@@ -290,11 +299,6 @@ function ApplyPanel({
                   <label key={task.key} className="flex items-center gap-2.5 rounded-[8px] px-1 py-1.5 text-sm hover:bg-zinc-50">
                     <input type="checkbox" checked={selected.has(task.key)} onChange={(event) => toggle([task.key], event.target.checked)} />
                     <span className={`min-w-0 flex-1 truncate ${task.inPast ? "text-zinc-400" : "text-zinc-800"}`}>{task.title}</span>
-                    {task.taskTemplate && (
-                      <span className="tf-badge shrink-0 bg-brand-50 text-brand-700" title={`Template việc: ${task.taskTemplate.name}`}>
-                        {task.taskTemplate.stepCount} bước
-                      </span>
-                    )}
                     {task.inPast && <span className="shrink-0 text-xs text-zinc-400">đã qua</span>}
                     <span className="w-12 shrink-0 text-right text-xs tabular-nums text-zinc-400">{offsetLabel(task.startOffset)}</span>
                     <span

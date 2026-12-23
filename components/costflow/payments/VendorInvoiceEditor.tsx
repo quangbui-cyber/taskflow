@@ -6,6 +6,7 @@ import type { Finance } from "@/components/CostFlowPanel";
 import { SignaturePad } from "@/components/SignaturePad";
 import { Button } from "@/components/ui/Button";
 import { Input, Select } from "@/components/ui/Field";
+import { DateField } from "@/components/TemporalFields";
 import { Alert, Panel, Table } from "@/components/ui/Presentation";
 import { displayMoney } from "@/lib/costflow/money";
 
@@ -43,7 +44,7 @@ export function VendorInvoiceEditor({ finance, onBack, onCreated }: { finance: F
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <Input name="invoiceNumber" label="Số hóa đơn" required />
         <Input name="symbol" label="Ký hiệu" required />
-        <Input name="issuedAt" type="date" label="Ngày hóa đơn" required />
+        <DateField name="issuedAt" label="Ngày hóa đơn" required />
         <Input name="sellerTaxCode" label="MST người bán" required defaultValue={supplier?.version.taxCode ?? ""} />
         <Input name="netAmount" label="Tiền trước VAT" inputMode="numeric" required />
         <Input name="vatAmount" label="Tiền VAT" inputMode="numeric" required />

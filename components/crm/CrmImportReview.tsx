@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useState, useTransition, type FormEvent } from "react";
 import { applyImportRunAction, resolveImportRowAction } from "@/app/actions/crmImport";
 import CrmDialog from "./CrmDialog";
+import { DateField } from "@/components/TemporalFields";
 import { IMPORT_STATUSES } from "@/lib/crm/importLabels";
 
 export type ImportReviewRow = { id: string; sheet: string; rowNumber: number; status: string; raw: Record<string, string>; proposed: Record<string, unknown>; legacyOutcome: string | null };
@@ -53,9 +54,9 @@ function RowEditor({ row, accounts, programs, reasons, pending, onSave, onClose 
     <label className="text-xs">Năm<input name="year" type="number" min={1900} max={2200} defaultValue={Number(period.year) || ""} className="tf-field mt-1" /></label>
     <label className="text-xs">Tháng<input name="month" type="number" min={1} max={12} defaultValue={Number(period.month) || ""} className="tf-field mt-1" /></label>
     <label className="text-xs">Quý<input name="quarter" type="number" min={1} max={4} defaultValue={Number(period.quarter) || ""} className="tf-field mt-1" /></label>
-    <label className="text-xs">Ngày dự kiến<input name="periodDate" type="date" defaultValue={dateInput(period.date)} className="tf-field mt-1" /></label>
-    <label className="text-xs">Ngày nhận Brief<input name="briefReceivedAt" type="date" defaultValue={dateInput(p.briefReceivedAt)} className="tf-field mt-1" /></label>
-    <label className="text-xs">Ngày điểm chạm<input name="occurredAt" type="date" defaultValue={dateInput(p.occurredAt)} className="tf-field mt-1" /></label>
+    <DateField label="Ngày dự kiến" name="periodDate" defaultValue={dateInput(period.date)} compact />
+    <DateField label="Ngày nhận Brief" name="briefReceivedAt" defaultValue={dateInput(p.briefReceivedAt)} compact />
+    <DateField label="Ngày điểm chạm" name="occurredAt" defaultValue={dateInput(p.occurredAt)} compact />
   </fieldset><div className="flex gap-2"><button type="submit" disabled={pending} className="tf-button-secondary">Lưu ánh xạ</button><button type="button" disabled={pending} onClick={onClose} className="tf-button-secondary">Hủy sửa</button></div></form>;
 }
 

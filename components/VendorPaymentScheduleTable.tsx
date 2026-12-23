@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useMemo } from "react";
+import { DateField } from "@/components/TemporalFields";
 import {
   Building2,
   Calendar,
@@ -574,11 +575,10 @@ export default function VendorPaymentScheduleTable({
 
                     <Input label="Số tiền (tự cộng từ IC)" value={m.amount} readOnly />
 
-                    <Input
-                      label="Hạn thanh toán (YYYY-MM-DD)"
-                      type="date"
+                    <DateField
+                      label="Hạn thanh toán"
                       value={m.dueDate || ""}
-                      onChange={(e) => handleUpdateMilestone(idx, "dueDate", e.target.value)}
+                      onChange={(value) => handleUpdateMilestone(idx, "dueDate", value)}
                     />
                   </div>
 
