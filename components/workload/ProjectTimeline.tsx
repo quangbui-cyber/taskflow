@@ -7,8 +7,10 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
   useTransition,
   type CSSProperties,
+  type DragEvent as ReactDragEvent,
   type ReactNode,
   type KeyboardEvent as ReactKeyboardEvent,
   type PointerEvent as ReactPointerEvent,
@@ -20,14 +22,15 @@ import {
   Check,
   ChevronDown,
   ChevronRight,
+  GripVertical,
   Plus,
   Settings2,
   UserRound,
 } from "lucide-react";
 import Avatar from "@/components/Avatar";
 import { useInteraction } from "@/components/InteractionProvider";
-import { addSubtaskAction, previewTaskPlanAction, saveTaskPlanAction } from "@/app/actions/workloadTimeline";
-import { createTask, updateTask } from "@/app/actions/tasks";
+import { addSubtaskAction, previewTaskPlanAction, saveTaskPlanAction, setStepParentAction } from "@/app/actions/workloadTimeline";
+import { createTask, moveTask, updateTask } from "@/app/actions/tasks";
 import { isClosedTaskStatus, STATUSES, TASK_CANCELLED, type MemberDTO, type TaskDTO } from "@/lib/types";
 import type {
   ISODate,
@@ -87,6 +90,22 @@ type Row =
     }
   | { kind: "add"; key: string; groupId: string | null; depth: number }
   | { kind: "addStep"; key: string; parentId: string; depth: number };
+
+/** Kéo dòng ở bảng trái: gắn vào việc cha, chèn giữa các bước, hoặc thả lên giai đoạn để tách khỏi việc cha. */
+type RowDrag = { taskId: string; parentId: string | null };
+type DropTarget =
+  | { kind: "attach"; parentId: string }
+  | { kind: "insert"; parentId: string; refId: string; side: "before" | "after" }
+  | { kind: "detach"; rowKey: string };
+
+const sameTarget = (a: DropTarget | null, b: DropTarget | null) => JSON.stringify(a) === JSON.stringify(b);
+
+const LG_QUERY = "(min-width: 1024px)";
+function subscribeLg(callback: () => void) {
+  const query = globalThis.matchMedia?.(LG_QUERY);
+  query?.addEventListener("change", callback);
+  return () => query?.removeEventListener("change", callback);
+}
 
 const LEVEL_LABEL: Record<GanttLevel, string> = {
   ALL: "Tất cả",
@@ -206,6 +225,13 @@ export default function ProjectTimeline({
   const scrollerRef = useRef<HTMLDivElement>(null);
   const dragRef = useRef<{ taskId: string; mode: "move" | "start" | "end"; x: number; start: ISODate; end: ISODate; moved: boolean } | null>(null);
   const previewSeq = useRef(0);
+  const [rowDrag, setRowDrag] = useState<RowDrag | null>(null);
+  const [dropTarget, setDropTarget] = useState<DropTarget | null>(null);
+  const [moveError, setMoveError] = useState<{ taskId: string; message: string } | null>(null);
+  const [movingId, setMovingId] = useState<string | null>(null);
+  const moveErrorTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const highlightTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const isWide = useSyncExternalStore(subscribeLg, () => Boolean(globalThis.matchMedia?.(LG_QUERY).matches), () => false);
 
   const dw = DAY_WIDTH[scale];
   const days = useMemo(() => eachDay(window.from, window.to), [window.from, window.to]);
@@ -407,10 +433,11 @@ export default function ProjectTimeline({
     const unplanned = roots.filter((task) => !rangeOfTask(task));
     let rootSeq = 0;
     const pushTask = (task: TaskDTO, plan: TaskPlanDTO, depth: number) => {
-      const stt = String(++rootSeq);
+      const stt = stableNo.get(task.id) ?? String(++rootSeq);
       const allKids = (allChildrenOf.get(task.id) ?? [])
         .map((child) => ({ child, plan: plans.get(child.id) ?? emptyPlan(child) }))
-        .sort((a, b) => (a.plan.plannedEndOn ?? "9999").localeCompare(b.plan.plannedEndOn ?? "9999") || a.child.order - b.child.order);
+        // Thứ tự bước do người dùng sắp (kéo thả), không theo ngày kết thúc.
+        .sort((a, b) => a.child.order - b.child.order || a.child.id.localeCompare(b.child.id));
       const hasChildren = allKids.length > 0;
       const isShell = allKids.some(({ child, plan: childPlan }) => child.status !== TASK_CANCELLED && Boolean(childPlan.plannedStartOn));
       const kidRows: Row[] = allKids
@@ -456,6 +483,33 @@ export default function ProjectTimeline({
       const children = timeline.groups.filter((group) => group.parentId === groupId).map((group) => group.id);
       return [groupId, ...children.flatMap(descendants)];
     };
+
+    // STT cố định theo bố cục đầy đủ (không lọc, không thu gọn), để lọc hay thu gọn không đổi số của việc và bước.
+    const stableNo = new Map<string, string>();
+    {
+      let seq = 0;
+      const number = (task: TaskDTO) => stableNo.set(task.id, String(++seq));
+      const allRoots = visibleTasks.filter((task) => !childIds.has(task.id));
+      const allPlanned = allRoots.filter((task) => rangeOfTask(task));
+      const allUnplanned = allRoots.filter((task) => !rangeOfTask(task));
+      const walk = (group: TimelineGroupDTO) => {
+        allPlanned.filter((task) => planOf(task)!.groupId === group.id).sort(byStart).forEach(number);
+        allUnplanned.filter((task) => planOf(task)?.groupId === group.id).sort((a, b) => a.order - b.order).forEach(number);
+        timeline.groups
+          .filter((child) => child.parentId === group.id)
+          .sort((a, b) => a.sortOrder - b.sortOrder)
+          .forEach(walk);
+      };
+      timeline.groups
+        .filter((group) => !group.parentId || !groupIds.has(group.parentId))
+        .sort((a, b) => a.sortOrder - b.sortOrder)
+        .forEach(walk);
+      allPlanned.filter((task) => !groupIds.has(planOf(task)!.groupId ?? "")).sort(byStart).forEach(number);
+      allUnplanned
+        .filter((task) => !groupIds.has(planOf(task)?.groupId ?? ""))
+        .sort((a, b) => a.order - b.order)
+        .forEach(number);
+    }
 
     const addGroup = (group: TimelineGroupDTO, depth: number, stt: string) => {
       const ids = new Set(descendants(group.id));
@@ -742,6 +796,151 @@ export default function ProjectTimeline({
       else next.add(taskId);
       return next;
     });
+  }
+
+  // ---------- Kéo dòng ở bảng trái: gắn bước, tách bước, sắp lại thứ tự bước ----------
+
+  /** Chỉ kéo khi xem đủ cấp (Tất cả, Việc của tôi) và màn hình rộng. Cảm ứng dùng hộp thoại việc. */
+  const canReorganize = isWide && (level === "ALL" || level === "MINE");
+
+  useEffect(
+    () => () => {
+      if (moveErrorTimer.current) clearTimeout(moveErrorTimer.current);
+      if (highlightTimer.current) clearTimeout(highlightTimer.current);
+    },
+    [],
+  );
+
+  function siblingsOf(parentId: string): TaskDTO[] {
+    const byId = new Map(allTasks.map((task) => [task.id, task]));
+    return timeline.taskSteps
+      .filter((item) => item.parentTaskId === parentId)
+      .map((item) => byId.get(item.taskId))
+      .filter((task): task is TaskDTO => Boolean(task))
+      .sort((a, b) => a.order - b.order || a.id.localeCompare(b.id));
+  }
+
+  function rowDropTarget(event: ReactDragEvent<HTMLElement>, row: Row): DropTarget | null {
+    const dragged = rowDrag;
+    if (!dragged) return null;
+    if (row.kind === "group" || row.kind === "section") {
+      return dragged.parentId ? { kind: "detach", rowKey: row.key } : null;
+    }
+    if (row.kind !== "task" || row.task.id === dragged.taskId || !row.plan.canEditPlan) return null;
+    if (row.sub) {
+      const parentId = parentOf.get(row.task.id);
+      if (!parentId || plans.get(parentId)?.canEditPlan === false) return null;
+      const rect = event.currentTarget.getBoundingClientRect();
+      return { kind: "insert", parentId, refId: row.task.id, side: event.clientY < rect.top + rect.height / 2 ? "before" : "after" };
+    }
+    if (dragged.parentId === row.task.id) return null;
+    return { kind: "attach", parentId: row.task.id };
+  }
+
+  function onRowDragOver(event: ReactDragEvent<HTMLElement>, row: Row) {
+    if (!rowDrag) return;
+    event.stopPropagation();
+    const target = rowDropTarget(event, row);
+    if (!target) {
+      event.dataTransfer.dropEffect = "none";
+      if (dropTarget) setDropTarget(null);
+      return;
+    }
+    event.preventDefault();
+    event.dataTransfer.dropEffect = "move";
+    if (!sameTarget(target, dropTarget)) setDropTarget(target);
+  }
+
+  function endRowDrag() {
+    setRowDrag(null);
+    setDropTarget(null);
+  }
+
+  function onRowDrop(event: ReactDragEvent<HTMLElement>, row: Row) {
+    const dragged = rowDrag;
+    const target = rowDropTarget(event, row);
+    endRowDrag();
+    if (!dragged || !target) return;
+    event.preventDefault();
+    event.stopPropagation();
+    applyRowMove(dragged, target);
+  }
+
+  function showMoveError(taskId: string, message: string) {
+    if (moveErrorTimer.current) clearTimeout(moveErrorTimer.current);
+    setMoveError({ taskId, message });
+    moveErrorTimer.current = setTimeout(() => setMoveError(null), 4000);
+  }
+
+  function flashRow(taskId: string) {
+    if (highlightTimer.current) clearTimeout(highlightTimer.current);
+    setJustCreated(taskId);
+    highlightTimer.current = setTimeout(() => setJustCreated((current) => (current === taskId ? null : current)), 1600);
+  }
+
+  function applyRowMove(dragged: RowDrag, target: DropTarget) {
+    const task = allTasks.find((item) => item.id === dragged.taskId);
+    if (!task) return;
+    const parentId = target.kind === "detach" ? null : target.parentId;
+    // Thứ tự mới trong khối bước của việc cha đích.
+    let reorder: { id: string; status: string; order: number }[] = [];
+    if (parentId) {
+      const current = siblingsOf(parentId);
+      const others = current.filter((item) => item.id !== task.id);
+      const index =
+        target.kind === "insert"
+          ? others.findIndex((item) => item.id === target.refId) + (target.side === "after" ? 1 : 0)
+          : others.length;
+      const sequence = [...others];
+      sequence.splice(index, 0, task);
+      const unchanged = dragged.parentId === parentId && sequence.every((item, i) => item.id === current[i]?.id);
+      if (unchanged) return;
+      const before = others[index - 1]?.order;
+      const after = others[index]?.order;
+      const order =
+        before !== undefined && after !== undefined
+          ? (before + after) / 2
+          : before !== undefined
+            ? before + 1
+            : after !== undefined
+              ? after - 1
+              : task.order;
+      if (before !== undefined && after !== undefined && !(before < order && order < after)) {
+        // Thứ tự trùng nhau: đánh lại cả khối.
+        reorder = sequence.map((item, i) => ({ id: item.id, status: item.status, order: i + 1 }));
+      } else if (order !== task.order) {
+        reorder = [{ id: task.id, status: task.status, order }];
+      }
+    }
+    setMovingId(task.id);
+    setMoveError(null);
+    void (async () => {
+      try {
+        if (dragged.parentId !== parentId) {
+          const result = await setStepParentAction(projectId, task.id, parentId);
+          if (!result.ok) {
+            showMoveError(task.id, result.blockers?.length ? `Gỡ trước: ${result.blockers.join(", ")}` : result.message);
+            return;
+          }
+        }
+        for (const item of reorder) await moveTask(item.id, item.status, item.order);
+        if (parentId) {
+          setCollapsedParents((current) => {
+            if (!current.has(parentId)) return current;
+            const next = new Set(current);
+            next.delete(parentId);
+            return next;
+          });
+        }
+        flashRow(task.id);
+        router.refresh();
+      } catch {
+        showMoveError(task.id, "Chưa chuyển được, thử lại");
+        router.refresh();
+      } finally {
+        setMovingId(null);
+      }
+    })();
   }
 
   function onResizePointerDown(event: ReactPointerEvent<HTMLDivElement>) {
@@ -1112,6 +1311,9 @@ export default function ProjectTimeline({
         className="tf-timeline relative min-h-0 flex-1 overflow-auto overscroll-contain"
         style={leftWidth !== null ? ({ "--tl-left-lg": `${leftWidth}px` } as CSSProperties) : undefined}
         data-testid="project-timeline"
+        onDragOver={() => {
+          if (rowDrag && dropTarget) setDropTarget(null);
+        }}
       >
         <div className="relative" style={{ width: `calc(${trackWidth}px + var(--tl-left))` }}>
           {/* Đầu bảng: cột bên trái và lịch theo tuần */}
@@ -1344,8 +1546,16 @@ export default function ProjectTimeline({
               return (
                 <div key={row.key} className={`group/head relative flex border-b border-zinc-100 ${top ? "bg-zinc-50/60" : "bg-white"}`} style={{ height: top ? ROW_H : SUB_H }}>
                   <div
+                    onDragOver={(event) => onRowDragOver(event, row)}
+                    onDrop={(event) => onRowDrop(event, row)}
                     className={`${leftW} sticky left-0 z-30 flex shrink-0 items-center border-r border-zinc-200 pr-2 ${
-                      top ? "bg-zinc-50 text-sm font-semibold text-zinc-800" : "bg-white text-xs font-medium text-zinc-600"
+                      top ? "text-sm font-semibold text-zinc-800" : "text-xs font-medium text-zinc-600"
+                    } ${
+                      dropTarget?.kind === "detach" && dropTarget.rowKey === row.key
+                        ? "bg-brand-50 ring-1 ring-inset ring-brand-400"
+                        : top
+                          ? "bg-zinc-50"
+                          : "bg-white"
                     }`}
                   >
                     <span className={`${COL.stt} pl-3 text-xs tabular-nums`}>{row.stt}</span>
@@ -1376,7 +1586,13 @@ export default function ProjectTimeline({
             if (row.kind === "section") {
               return (
                 <div key={row.key} className="group/head relative flex border-b border-zinc-100 bg-white" style={{ height: ROW_H }}>
-                  <div className={`${leftW} sticky left-0 z-30 flex shrink-0 items-center border-r border-zinc-200 bg-white pr-2 text-sm font-semibold text-zinc-600`}>
+                  <div
+                    onDragOver={(event) => onRowDragOver(event, row)}
+                    onDrop={(event) => onRowDrop(event, row)}
+                    className={`${leftW} sticky left-0 z-30 flex shrink-0 items-center border-r border-zinc-200 pr-2 text-sm font-semibold text-zinc-600 ${
+                      dropTarget?.kind === "detach" && dropTarget.rowKey === row.key ? "bg-brand-50 ring-1 ring-inset ring-brand-400" : "bg-white"
+                    }`}
+                  >
                     <span className={COL.stt} />
                     <span className="flex min-w-0 flex-1 items-center gap-1.5" style={{ paddingLeft: Math.max(4, indent(0) - 4) }}>
                       <button
@@ -1427,6 +1643,11 @@ export default function ProjectTimeline({
                 : "Đã qua ngày kết thúc";
             const canAddStep = !row.sub && plan.canEditPlan && level !== "TASKS" && level !== "STEPS";
             const status = STATUSES.find((item) => item.key === task.status);
+            const draggableRow = canReorganize && !row.hasChildren && plan.canEditPlan && movingId === null;
+            const isDropParent = dropTarget?.kind === "attach" && dropTarget.parentId === task.id;
+            const insertSide = dropTarget?.kind === "insert" && dropTarget.refId === task.id ? dropTarget.side : null;
+            const isDragged = rowDrag?.taskId === task.id || movingId === task.id;
+            const rowError = moveError?.taskId === task.id ? moveError.message : null;
             return (
               <div
                 key={row.key}
@@ -1435,9 +1656,47 @@ export default function ProjectTimeline({
                 onPointerEnter={() => setActiveTaskId(task.id)}
                 onPointerLeave={() => setActiveTaskId((current) => (current === task.id && !dragRef.current ? null : current))}
               >
-                <div className={`${leftW} sticky left-0 z-30 flex shrink-0 items-center border-r border-zinc-200 pr-2 text-xs ${justCreated === task.id ? "bg-brand-50" : "bg-white group-hover/row:bg-zinc-50"}`}>
-                  <span className={`${COL.stt} pl-3 tabular-nums text-zinc-400`}>{row.stt}</span>
-                  <span className="min-w-0 flex-1" style={{ paddingLeft: row.hasChildren && level !== "TASKS" ? Math.max(4, indent(row.depth) - 4) : indent(row.depth) }}>
+                <div
+                  draggable={draggableRow}
+                  onDragStart={(event) => {
+                    if (!draggableRow) return;
+                    event.dataTransfer.effectAllowed = "move";
+                    event.dataTransfer.setData("text/plain", task.id);
+                    const parentId = parentOf.get(task.id) ?? null;
+                    setOpenMenu(null);
+                    // Đổi DOM ngay trong dragstart có thể huỷ thao tác kéo trên Chrome.
+                    setTimeout(() => setRowDrag({ taskId: task.id, parentId }), 0);
+                  }}
+                  onDragEnd={endRowDrag}
+                  onDragOver={(event) => onRowDragOver(event, row)}
+                  onDrop={(event) => onRowDrop(event, row)}
+                  className={`${leftW} sticky left-0 z-30 flex shrink-0 items-center border-r border-zinc-200 pr-2 text-xs ${
+                    isDropParent
+                      ? "bg-brand-50 ring-1 ring-inset ring-brand-400"
+                      : justCreated === task.id
+                        ? "bg-brand-50"
+                        : "bg-white group-hover/row:bg-zinc-50"
+                  }`}
+                >
+                  {draggableRow && (
+                    <GripVertical
+                      size={12}
+                      className="absolute left-0.5 top-1/2 -translate-y-1/2 cursor-grab text-zinc-300 opacity-0 transition-opacity duration-150 group-hover/row:opacity-100 motion-reduce:transition-none"
+                      aria-hidden="true"
+                    />
+                  )}
+                  {insertSide && (
+                    <span
+                      className={`pointer-events-none absolute right-2 z-10 h-0.5 rounded-full bg-brand-500 ${insertSide === "before" ? "-top-px" : "-bottom-px"}`}
+                      style={{ left: 40 + indent(row.depth) }}
+                      aria-hidden="true"
+                    />
+                  )}
+                  <span className={`${COL.stt} pl-3 tabular-nums text-zinc-400 transition-opacity duration-150 motion-reduce:transition-none ${isDragged ? "opacity-40" : ""}`}>{row.stt}</span>
+                  <span
+                    className={`min-w-0 flex-1 transition-opacity duration-150 motion-reduce:transition-none ${isDragged ? "opacity-40" : ""}`}
+                    style={{ paddingLeft: row.hasChildren && level !== "TASKS" ? Math.max(4, indent(row.depth) - 4) : indent(row.depth) }}
+                  >
                     <span className={`flex min-w-0 items-center gap-1.5 ${row.sub ? "border-l border-zinc-200 pl-2" : ""}`}>
                       {row.hasChildren && level !== "TASKS" && (
                         <button
@@ -1460,6 +1719,11 @@ export default function ProjectTimeline({
                       {progress && (
                         <span className="shrink-0 text-[11px] tabular-nums text-zinc-400" title={row.isShell ? "Tiến độ các bước (tải tính ở việc con)" : "Bước đã xong"}>
                           {progress}
+                        </span>
+                      )}
+                      {rowError && (
+                        <span className="min-w-0 shrink truncate text-xs font-medium text-red-600" role="alert" title={rowError}>
+                          {rowError}
                         </span>
                       )}
                       {canAddStep && (

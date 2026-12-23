@@ -136,6 +136,13 @@ export default function Board({
             ? after - 1
             : 1;
 
+    // W-64: đóng việc cha khi còn bước mở thì cảnh báo, không chặn (cùng câu với hộp thoại việc).
+    if (destination.droppableId === "DONE" && source.droppableId !== "DONE") {
+      const summary = stepByTaskId.get(draggableId);
+      const openSteps = summary ? summary.stepTotal - summary.stepDone : 0;
+      if (openSteps > 0 && !window.confirm(`Còn ${openSteps} bước chưa xong. Vẫn đóng việc này?`)) return;
+    }
+
     startTransition(() => {
       moveTaskOptimistically({
         id: draggableId,

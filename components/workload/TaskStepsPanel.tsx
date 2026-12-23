@@ -28,7 +28,7 @@ import {
   type TaskTemplateSummaryDTO,
   type WorkCalendarDTO,
 } from "@/lib/workload/stageAContract";
-import { diffDays, formatDayMonth, stepOffsetLabel, templateDate, todayVN } from "@/lib/workload/timelineDates";
+import { diffDays, formatDayMonth, isoToDateVN, stepOffsetLabel, templateDate, todayVN } from "@/lib/workload/timelineDates";
 
 /** roleId: id trong danh mục vai trò, "" là không vai trò, LEGACY_ROLE là nhãn chữ cũ W-63 chưa map được. */
 type EditorStep = { id: number; title: string; offset: string; roleId: string; legacy: string | null };
@@ -293,11 +293,15 @@ export default function TaskStepsPanel({
             aria-label="Thuộc việc"
           >
             <option value="" disabled>Chọn việc cha</option>
-            {parentCandidates.map((item) => (
-              <option key={item.id} value={item.id}>
-                {item.title}
-              </option>
-            ))}
+            {parentCandidates.map((item) => {
+              const pic = item.assigneeId ? memberById.get(item.assigneeId)?.user.name : null;
+              const due = item.dueDate ? `hạn ${formatDayMonth(isoToDateVN(item.dueDate))}` : null;
+              return (
+                <option key={item.id} value={item.id}>
+                  {[item.title, pic ?? "Chưa giao", due].filter(Boolean).join(" · ")}
+                </option>
+              );
+            })}
           </select>
           <button type="button" onClick={() => { setAttaching(false); setError(null); }} className="tf-button-secondary !min-h-9 !px-3 text-xs">Huỷ</button>
         </div>
