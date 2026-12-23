@@ -8,6 +8,7 @@ datasource db {
 }
 
 model User {
+  sheetLinksCreated SheetLink[] @relation("SheetLinkCreator")
   scenarioLines              ScenarioCapacityLine[]       @relation("ScenarioLineExisting")
   scenarioRealizations       ScenarioRealization[]        @relation("ScenarioActualUser")
   scenarioConfirmations      ScenarioRealization[]        @relation("ScenarioActualConfirmer")
@@ -158,6 +159,7 @@ enum ProjectCategory {
 }
 
 model Project {
+  sheetLink SheetLink?
   timelineGroups      TaskTimelineGroup[]
   milestones          ProjectMilestone[]
   calendarVersions    WorkCalendarVersion[]
@@ -619,6 +621,7 @@ model ProjectFile {
 }
 
 model Task {
+  sheetRowLink SheetRowLink?
   executionParty        TaskExecutionParty        @default(COMPANY)
   externalPartyName     String?
   reviewApproverName    String?
@@ -1851,6 +1854,7 @@ enum EventTemplateKind {
 }
 
 model TaskTimelineGroup {
+  sheetRowLink SheetRowLink?
   id        String              @id @default(cuid())
   projectId String
   project   Project             @relation(fields: [projectId], references: [id], onDelete: Cascade)
@@ -2898,4 +2902,60 @@ model MailCampaignEvent {
   createdAt  DateTime     @default(now())
 
   @@index([campaignId, createdAt])
+}
+
+model SheetLink {
+  id               String         @id @default(cuid())
+  projectId        String         @unique
+  project          Project        @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  spreadsheetId    String
+  sheetGid         Int
+  spreadsheetTitle String
+  sheetTitle       String
+  columnMap        Json
+  createdById      String?
+  createdBy        User?          @relation("SheetLinkCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  lastImportedAt   DateTime?
+  // Đồng bộ sheet → app (GS-08): modifiedTime Drive đã xử lý, lần chạy cuối và lỗi gần nhất.
+  lastModifiedTime String?
+  lastSyncedAt     DateTime?
+  lastSyncError    String?
+  // Cảnh báo theo dòng của lần đồng bộ gần nhất [{ row, level, message }].
+  lastSyncIssues   Json?
+  version          Int            @default(1)
+  createdAt        DateTime       @default(now())
+  updatedAt        DateTime       @updatedAt
+  rows             SheetRowLink[]
+
+  @@index([spreadsheetId, sheetGid])
+}
+
+enum SheetRowKind {
+  GROUP
+  TASK
+}
+
+// Một dòng sheet (mã ở cột khóa) gắn với một nhóm hoặc một việc. Dòng nhóm kèm việc có hai bản ghi cùng rowKey.
+model SheetRowLink {
+  id             String             @id @default(cuid())
+  sheetLinkId    String
+  sheetLink      SheetLink          @relation(fields: [sheetLinkId], references: [id], onDelete: Cascade)
+  rowKey         String
+  kind           SheetRowKind
+  taskId         String?            @unique
+  task           Task?              @relation(fields: [taskId], references: [id], onDelete: SetNull)
+  groupId        String?            @unique
+  group          TaskTimelineGroup? @relation(fields: [groupId], references: [id], onDelete: SetNull)
+  lastSyncedHash String
+  lastSyncedAt   DateTime           @default(now())
+  // Giá trị lúc đồng bộ gần nhất ở hai phía { sheet, app }, để biết bên nào đã đổi.
+  snapshot       Json?
+  // Dòng không còn trong sheet (GS-02): chỉ đánh dấu, chờ người dùng xử lý.
+  missingSince   DateTime?
+  // Người dùng đã chọn giữ việc dù dòng không còn trên sheet.
+  missingAckAt   DateTime?
+  // Trường đổi ở cả hai phía đã giữ bản app, chưa ai xem [{ field, sheet }].
+  conflicts      Json?
+
+  @@unique([sheetLinkId, rowKey, kind])
 }
