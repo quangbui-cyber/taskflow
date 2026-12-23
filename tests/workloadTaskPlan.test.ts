@@ -26,5 +26,6 @@ test("the DTO preserves the unscheduled default and separate commitment timestam
   }, true), {
     taskId: "task-1", plannedStartOn: null, plannedEndOn: null, dueDate: dueDate.toISOString(),
     planningVersion: 0, groupId: null, canEditPlan: true, taskUpdatedAt: updatedAt.toISOString(),
+    parentDatesMode: null, rollupStartOn: null, rollupEndOn: null,
   });
 });

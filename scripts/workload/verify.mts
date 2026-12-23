@@ -59,6 +59,18 @@ const workloadByWave = [
   [39, ["workloadUnit39.integration.test.ts"]],
   [40, ["workloadUnit40.integration.test.ts"]],
   [41, ["workloadUnit41.integration.test.ts"]],
+  [46, ["workloadTaskSteps.test.ts", "workloadTaskStepsSchema.integration.test.ts"]],
+  [47, ["workloadTaskStepTemplates.integration.test.ts", "workloadUnit47.integration.test.ts"]],
+  [48, ["workloadTemplateSteps.integration.test.ts", "workloadUnit48.integration.test.ts"]],
+  [49, ["workloadShellParent.test.ts", "workloadUnit49.integration.test.ts"]],
+  [50, ["workloadUnit50.integration.test.ts"]],
+  [51, ["workloadStepHierarchy.test.ts", "workloadW64Schema.integration.test.ts"]],
+  [52, ["workloadWorkRoles.integration.test.ts", "workloadUnit52.integration.test.ts"]],
+  [53, ["workloadParentDates.integration.test.ts", "workloadGanttRows.test.ts"]],
+  [54, ["workloadStepOrder.test.ts", "workloadStepStructure.test.ts", "workloadUnit54.integration.test.ts"]],
+  [55, ["workloadStepShift.integration.test.ts", "workloadStepCloseGuard.test.ts"]],
+  [56, ["workloadStepNotifications.test.ts", "workloadUnit56.integration.test.ts"]],
+  [57, ["workloadUnit57.integration.test.ts"]],
 ] as const;
 const crmRegression = [
   "crmKpiInvariant.integration.test.ts",
@@ -129,11 +141,27 @@ type GateReport = {
   fingerprint: { tables: number; before: string; after: string; drift: readonly string[] };
 };
 
-export function assertWorkloadGateReport(scope: Scope, report: GateReport) {
+export function historicalWorkloadFiles(through: "40" | "41") {
+  const count = through === "40" ? 43 : 44;
+  assert.equal(workloadByWave[count - 1][0], Number(through));
+  return [...workloadByWave.slice(0, count).flatMap(([, files]) => files.map((file) => "tests/" + file)),
+    ...crmRegression.map((file) => "tests/" + file)];
+}
+
+export function fullWorkloadFilesThrough50() {
+  const wave50Count = workloadByWave.findIndex(([unit]) => unit === 50) + 1;
+  assert.equal(wave50Count, 49);
+  return [
+    ...workloadByWave.slice(0, wave50Count).flatMap(([, files]) => files.map((name) => "tests/" + name)),
+    ...crmRegression.map((file) => "tests/" + file),
+  ];
+}
+
+export function assertWorkloadGateReport(scope: Scope, report: GateReport, expected = requiredWorkloadFiles(scope)) {
   assert.equal(report.scope, scope);
   assert.equal(report.status, "passed");
   assert.equal(report.database, WORKLOAD_TEST_DATABASE);
-  assert.deepEqual(report.requiredFiles, requiredWorkloadFiles(scope));
+  assert.deepEqual(report.requiredFiles, expected);
   assert.deepEqual(report.results.map((item) => item.file), report.requiredFiles);
   assert.ok(report.results.every((item) => Number.isSafeInteger(item.tests) && item.tests > 0 && item.skipped === 0));
   assert.equal(report.tests, report.results.reduce((count, item) => count + item.tests, 0));
@@ -152,7 +180,8 @@ async function evidenceJson(file: string) {
 
 async function checkEvidence(through: "40" | "41") {
   const root = process.env.WORKLOAD_PLANNING_ROOT ?? planningDefault;
-  const waveCount = through === "40" ? workloadByWave.length - 1 : workloadByWave.length;
+  const lastEvidenceWave = through === "40" ? 40 : 41;
+  const waveCount = workloadByWave.findIndex(([unit]) => unit === lastEvidenceWave) + 1;
   const units = [1, ...workloadByWave.slice(0, waveCount).map(([unit]) => unit)];
   for (const unit of units) {
     const file = "18-wl-" + String(unit).padStart(2, "0") + "-SUMMARY.md";
@@ -173,14 +202,23 @@ async function checkEvidence(through: "40" | "41") {
 
   const foundation = JSON.parse(await readFile(resolve(root, phaseDirectory, "18-FOUNDATION-PORT-MANIFEST.json"), "utf8"));
   const git = (...args: string[]) => execFileSync("git", args, { encoding: "utf8", windowsHide: true, timeout: 20_000 }).trim();
-  assert.equal(git("rev-parse", "HEAD"), foundation.target_base_commit);
+  assert.equal(git("cat-file", "-t", foundation.target_base_commit), "commit");
+  git("merge-base", "--is-ancestor", foundation.target_base_commit, "HEAD");
   assert.equal(git("cat-file", "-t", foundation.source_commit), "commit");
   const stageAPin = "543ecdb50799cafd51931c342288eb7e51f8dfa3";
   assert.equal(git("cat-file", "-t", stageAPin), "commit");
   assert.ok(coverage.includes(stageAPin));
 
   assertWorkloadGateReport("core", await evidenceJson("workload-verify-core.json"));
-  if (through === "41") assertWorkloadGateReport("full", await evidenceJson("workload-verify-full.json"));
+  if (through === "41") {
+    const original = await readFile(resolve(evidenceDirectory, "workload-verify-full.before-review-fix.json"));
+    assert.equal(digest(original), "f259fd6630be9902ecf2fef2535eafe915ce38d5aca35054a587739d2820883c");
+    const report = JSON.parse(original.toString("utf8")) as GateReport;
+    assertWorkloadGateReport("full", report, historicalWorkloadFiles("41"));
+    const baseline = await evidenceJson("wl41-before-full.json");
+    assert.equal(report.fingerprint.tables, Object.keys(baseline).length);
+    assert.equal(report.fingerprint.before, digest(JSON.stringify(baseline)));
+  }
 
   const runtime = await evidenceJson("wl40-runtime-evidence.json");
   assert.equal(runtime.database, WORKLOAD_TEST_DATABASE);
@@ -225,7 +263,151 @@ async function checkEvidence(through: "40" | "41") {
   console.log("Workload evidence through wl-" + through + " passed");
 }
 
-async function verify(scope: Scope) {
+export const taskStepsBrowserCases = [
+  "private-shared-permissions", "four-unplanned-steps-with-pic", "gantt-indentation", "scheduled-step-load-and-counts",
+  "kanban-toggle", "status-progress-parent-unchanged", "parent-delete-denied", "event-template-independent",
+] as const;
+
+type TaskStepsBrowserReport = {
+  passed: boolean;
+  database: string;
+  fingerprintEqual: boolean;
+  cases: string[];
+  errors: string[];
+  checks: { name: string; width: number; status: number; scrollWidth: number; screenshot: string }[];
+};
+
+export function assertTaskStepsBrowserReport(report: TaskStepsBrowserReport) {
+  assert.equal(report.passed, true);
+  assert.equal(report.database, WORKLOAD_TEST_DATABASE);
+  assert.equal(report.fingerprintEqual, true);
+  assert.deepEqual(report.errors, []);
+  assert.deepEqual([...report.cases].sort(), [...taskStepsBrowserCases].sort());
+  const screens = report.checks.map(({ name, width, status, scrollWidth, screenshot }) => {
+    assert.equal(status, 200);
+    assert.ok(Number.isSafeInteger(scrollWidth) && scrollWidth > 0 && scrollWidth <= width);
+    assert.equal(screenshot, name + "-" + width + ".png");
+    return screenshot;
+  });
+  assert.deepEqual(screens.sort(), ["kanban-steps", "steps-dialog"].flatMap((name) =>
+    [1280, 390].map((width) => name + "-" + width + ".png")).sort());
+}
+
+async function checkTaskStepsEvidence(directory: string) {
+  const root = process.env.WORKLOAD_PLANNING_ROOT ?? planningDefault;
+  for (const unit of [46, 47, 48, 49]) {
+    const file = "18-wl-" + unit + "-SUMMARY.md";
+    assert.match(await readFile(resolve(root, phaseDirectory, file), "utf8"), /^status: complete\r?$/m, file);
+  }
+  const json = async (name: string) => JSON.parse(await readFile(resolve(directory, name), "utf8"));
+  const report: TaskStepsBrowserReport = await json("report.json");
+  assertTaskStepsBrowserReport(report);
+  const screenshots = report.checks.map(({ screenshot }) => screenshot);
+  const manifest: Record<string, string> = await json("browser-sha256.json");
+  assert.deepEqual(Object.keys(manifest).sort(), ["report.json", ...screenshots].sort());
+  for (const file of ["report.json", ...screenshots]) {
+    const bytes = await readFile(resolve(directory, file));
+    assert.equal(digest(bytes), manifest[file], file);
+    if (file !== "report.json") assert.equal(bytes.subarray(0, 8).toString("hex"), "89504e470d0a1a0a", file);
+  }
+  assertWorkloadGateReport("core", await json("workload-verify-core.json"));
+  assertWorkloadGateReport("full", await json("workload-verify-full.json"), fullWorkloadFilesThrough50());
+  assert.deepEqual(await json("historical-sha256-before.json"), await json("historical-sha256-after.json"));
+  const migration = await json("migration-baseline.json");
+  assert.deepEqual(migration.added, ["TaskStepTemplate", "TaskStepTemplateStep"]);
+  assert.deepEqual(migration.removedEmpty, ["TaskChecklistItem", "TaskTemplate", "TaskTemplateStep"]);
+  assert.deepEqual(migration.changedRetained, []);
+  assert.equal(migration.legacyEnumPresent, false);
+  const stageA = await json("stage-a/report.json");
+  assert.equal(stageA.status, "technical_pass");
+  assert.equal(stageA.database, WORKLOAD_TEST_DATABASE);
+  assert.equal(stageA.workloadPlanningEnabled, false);
+  assert.equal(stageA.fingerprintEqual, true);
+  assert.match(await readFile(resolve(directory, "stage-a/prisma-status.log"), "utf8"), /schema is up to date/i);
+  console.log("Workload evidence through wl-50 passed");
+}
+
+const w64Cases = [
+  "catalog-permissions", "project-role-assignments", "role-template-overrides", "parent-with-unscheduled-steps",
+  "manual-parent-range-and-reset", "gantt-numbering-preferences", "dependency-structural-guards", "dialog-parent-options",
+  "gantt-drag-attach-detach-reorder", "step-shift-preview-lock-and-apply", "parent-close-warning-and-prompt",
+  "person-balance-without-double-load", "step-notification-bell",
+] as const;
+
+const w64Screens = [
+  "role-catalog", "project-roles", "template-roles", "parent-unscheduled-steps", "parent-auto-rollup", "structure-blockers",
+  "attach-parent-options", "gantt-structure-drag", "shift-preview", "close-parent", "person-balance", "step-notification-bell",
+] as const;
+
+export async function assertW64BrowserEvidence(directory: string) {
+  const json = async (name: string) => JSON.parse(await readFile(resolve(directory, name), "utf8"));
+  const report: Omit<TaskStepsBrowserReport, "cases"> & { mock: string; observations: { name: string; width: number }[] } = await json("report.json");
+  assert.equal(report.passed, true);
+  assert.equal(report.database, WORKLOAD_TEST_DATABASE);
+  assert.equal(report.mock, "0094031");
+  assert.equal(report.fingerprintEqual, true);
+  assert.deepEqual(report.errors, []);
+  assert.deepEqual(report.observations.map(({ name, width }) => name + "-" + width).sort(), [1280, 390].flatMap((width) =>
+    w64Cases.filter((name) => width === 1280 || name !== "gantt-drag-attach-detach-reorder").map((name) => name + "-" + width)).sort());
+  const images = report.checks.map(({ name, width, status, scrollWidth, screenshot }) => {
+    assert.equal(status, 200);
+    assert.ok(Number.isSafeInteger(scrollWidth) && scrollWidth > 0 && scrollWidth <= width);
+    assert.equal(screenshot, name + "-" + width + ".png");
+    return screenshot;
+  });
+  const expected = [1280, 390].flatMap((width) =>
+    w64Screens.filter((name) => width === 1280 || name !== "gantt-structure-drag").map((name) => name + "-" + width + ".png"));
+  assert.deepEqual(images.sort(), expected.sort());
+  const manifest: Record<string, string> = await json("browser-sha256.json");
+  const files = ["report.json", ...expected];
+  assert.deepEqual(Object.keys(manifest).sort(), [...files].sort());
+  for (const name of files) {
+    const bytes = await readFile(resolve(directory, name));
+    assert.equal(digest(bytes), manifest[name], name);
+    if (name.endsWith(".png")) assert.equal(bytes.subarray(0, 8).toString("hex"), "89504e470d0a1a0a", name);
+  }
+}
+
+async function checkW64Evidence(directory: string) {
+  const json = async (name: string) => JSON.parse(await readFile(resolve(directory, name), "utf8"));
+  const root = process.env.WORKLOAD_PLANNING_ROOT ?? planningDefault;
+  for (let unit = 51; unit <= 56; unit++) {
+    const file = "18-wl-" + unit + "-SUMMARY.md";
+    assert.match(await readFile(resolve(root, phaseDirectory, file), "utf8"), /^status: complete\r?$/m, file);
+  }
+  await assertW64BrowserEvidence(directory);
+  const core = await json("workload-verify-core.json");
+  const full = await json("workload-verify-full.json");
+  assertWorkloadGateReport("core", core);
+  assertWorkloadGateReport("full", full);
+  assert.equal(full.fingerprint.before, core.fingerprint.before);
+  const migration = await json("migration-baseline.json");
+  assert.deepEqual(migration.addedTables, ["ProjectWorkRole", "WorkRole"]);
+  assert.deepEqual(migration.addedEnums, ["ParentDatesMode"]);
+  assert.deepEqual(migration.addedNullableColumns, ["Task.parentDatesMode", "TaskStepTemplateStep.roleId"]);
+  assert.deepEqual(migration.changedRetained, []);
+  assert.deepEqual(migration.verifiedChecksums, { applied: 97, matched: 97 });
+  assert.equal(migration.fingerprintEqualToWl51, true);
+  assert.equal(migration.fingerprintSha256, full.fingerprint.before);
+  const stageA = await json("stage-a/report.json");
+  assert.equal(stageA.status, "technical_pass");
+  assert.equal(stageA.workloadPlanningEnabled, false);
+  assert.equal(stageA.database, WORKLOAD_TEST_DATABASE);
+  assert.equal(stageA.fingerprintEqual, true);
+  assert.ok(stageA.testCount > 0);
+  assert.match(await readFile(resolve(directory, "migrate-status.log"), "utf8"), /schema is up to date/i);
+  const historical: Record<string, string> = await json("historical-sha256-before.json");
+  assert.deepEqual(historical, await json("historical-sha256-after.json"));
+  for (const [file, hash] of Object.entries(historical)) {
+    assert.ok(file.startsWith(".codex-tmp/") && !file.includes(".."), file);
+    assert.equal(digest(await readFile(resolve(file))), hash, file);
+  }
+  for (const unit of [40, 41, 50]) {
+    assert.match(await readFile(resolve(directory, "evidence-" + unit + ".log"), "utf8"), new RegExp("evidence through wl-" + unit + " passed"));
+  }
+  console.log("Workload evidence through wl-57 passed");
+}
+async function verify(scope: Scope, reportDirectory = evidenceDirectory) {
   // Preflight every required path before opening the database or starting a child.
   const files = await verifyWorkloadFiles(scope);
   if (!process.env.WORKLOAD_TEST_DATABASE_URL) process.loadEnvFile(resolve(evidenceDirectory, "workload-test.env"));
@@ -234,8 +416,8 @@ async function verify(scope: Scope) {
   const results: { file: string; tests: number; skipped: number }[] = [];
   const oracles = new Set<string>();
   try {
-    await mkdir(evidenceDirectory, { recursive: true });
-    const reportFile = resolve(evidenceDirectory, "workload-verify-" + scope + ".json");
+    await mkdir(reportDirectory, { recursive: true });
+    const reportFile = resolve(reportDirectory, "workload-verify-" + scope + ".json");
     const before = await fingerprintWorkloadDatabase(db);
     const failures: string[] = [];
     for (const file of files) {
@@ -283,11 +465,19 @@ async function main(args: string[]) {
   if (!args.length || (args.length === 2 && args[0] === "--scope" && (args[1] === "core" || args[1] === "full"))) {
     return verify(args[1] === "full" ? "full" : "core");
   }
+  if (args.length === 4 && args[0] === "--scope" && (args[1] === "core" || args[1] === "full") &&
+      args[2] === "--report-dir" && args[3]) {
+    return verify(args[1], args[3]);
+  }
   const through = args[2]?.replace(/^(?:18-)?wl-/, "");
   if (args.length === 3 && args[0] === "--evidence" && args[1] === "--through" && (through === "40" || through === "41")) {
     return checkEvidence(through);
   }
-  throw new Error("Usage: verify.mts [--scope core|full | --evidence --through 40|41]");
+  if (args.length === 5 && args[0] === "--evidence" && args[1] === "--through" && through === "50" &&
+      args[3] === "--report-dir" && args[4]) return checkTaskStepsEvidence(args[4]);
+  if (args.length === 5 && args[0] === "--evidence" && args[1] === "--through" && through === "57" &&
+      args[3] === "--report-dir" && args[4]) return checkW64Evidence(args[4]);
+  throw new Error("Usage: verify.mts [--scope core|full [--report-dir path] | --evidence --through 40|41 | --evidence --through 50|57 --report-dir path]");
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

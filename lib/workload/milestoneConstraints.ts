@@ -79,6 +79,9 @@ export async function saveMilestoneConstraintTx(tx: Tx, actor: Actor, input: Mil
 
   const projectId = await lockWritableTarget(tx, actor, input.taskId, input.milestoneId);
   if (!projectId) return forbidden;
+  if (await tx.task.findFirst({ where: { parentTaskId: input.taskId }, select: { id: true } })) {
+    return { ...invalid, message: "Việc có bước không gắn mốc được" };
+  }
   const existing = input.id ? await tx.milestoneTaskConstraint.findUnique({ where: { id: input.id } }) : null;
   if (input.id && (!existing || existing.taskId !== input.taskId || existing.milestoneId !== input.milestoneId)) return forbidden;
   if (existing && existing.version !== input.expectedVersion) return stale;

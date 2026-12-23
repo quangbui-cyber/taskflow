@@ -1,6 +1,7 @@
 import "server-only";
 import { requireUser } from "../auth";
 import { prisma } from "../prisma";
+import { notify } from "../notify";
 import { deleteMilestoneConstraintTx, saveMilestoneConstraintTx } from "./milestoneConstraints";
 import { queryPortfolio, querySchedule } from "./queries";
 import type { WorkloadStageAApi } from "./stageAContract";
@@ -13,11 +14,17 @@ import {
   applyTimelineTemplate, deleteTimelineTemplate, listTimelineTemplates, previewTimelineTemplate, saveTimelineTemplate,
 } from "./timelineTemplates";
 
-const taskStepsUnavailable = { ok: false, code: "UNAVAILABLE", message: "Các bước của việc chưa dùng được" } as const;
 
-export async function stageAApi(): Promise<WorkloadStageAApi> {
+import { listTaskTemplates, getTaskTemplate, saveTaskTemplate, deleteTaskTemplate } from "./taskStepTemplates";
+import { getTaskSteps, applyTaskTemplate, addSubtask, resetParentDates, setStepParent } from "./taskStepsService";
+import { listRoles, saveRole, getProjectRoles, saveProjectRole } from "./workRoles";
+import { previewShiftSteps, shiftSteps } from "./stepShift";
+import { notifyStepAssignees } from "./stepNotifications";
+
+export async function stageAApi() {
   const { id } = await requireUser();
   const actor = { id };
+  const onAssigned = (stepIds: readonly string[], actorId: string) => notifyStepAssignees(prisma, stepIds, actorId, notify);
   if ((process.env.WORKLOAD_DATA_SOURCE?.trim().toLowerCase() || "db") !== "db") {
     throw new Error("Workload Stage A requires WORKLOAD_DATA_SOURCE=db");
   }
@@ -41,18 +48,20 @@ export async function stageAApi(): Promise<WorkloadStageAApi> {
     deleteTemplate: (input) => deleteTimelineTemplate(prisma, actor, input),
     getPortfolioOverview: (filters) => queryPortfolio(prisma, actor, { ...filters, asOf: filters.asOf ?? todayVN() }),
     getCompanySchedule: (filters) => querySchedule(prisma, actor, { ...filters, asOf: filters.asOf ?? todayVN() }),
-    // W-63 mới có UI và contract. Backend (schema checklist, việc con, template việc) chưa làm:
-    // đọc trả rỗng, ghi báo chưa hỗ trợ, để màn hình không lỗi.
-    listTaskTemplates: async () => ({ ok: true, data: [] }),
-    getTaskTemplate: async () => taskStepsUnavailable,
-    saveTaskTemplate: async () => taskStepsUnavailable,
-    deleteTaskTemplate: async () => taskStepsUnavailable,
-    getTaskSteps: async ({ taskId }) => ({ ok: true, data: {
-      taskId, parentTaskId: null, checklist: [], subtasks: [], anchorDate: null, canEdit: false,
-    } }),
-    applyTaskTemplate: async () => taskStepsUnavailable,
-    saveChecklistItem: async () => taskStepsUnavailable,
-    deleteChecklistItem: async () => taskStepsUnavailable,
-    addSubtask: async () => taskStepsUnavailable,
+    listTaskTemplates: () => listTaskTemplates(prisma, actor),
+    getTaskTemplate: ({ id }) => getTaskTemplate(prisma, actor, id),
+    saveTaskTemplate: (input) => saveTaskTemplate(prisma, actor, input),
+    deleteTaskTemplate: (input) => deleteTaskTemplate(prisma, actor, input),
+    getTaskSteps: ({ taskId }) => getTaskSteps(prisma, actor, taskId),
+    applyTaskTemplate: (input) => applyTaskTemplate(prisma, actor, input, onAssigned),
+    addSubtask: (input) => addSubtask(prisma, actor, input, onAssigned),
+    resetParentDates: ({ taskId }) => resetParentDates(prisma, actor, taskId),
+    previewShiftSteps: (input) => previewShiftSteps(prisma, actor, input),
+    shiftSteps: (input) => shiftSteps(prisma, actor, input),
+    setStepParent: (input) => setStepParent(prisma, actor, input),
+    listRoles: () => listRoles(prisma, actor),
+    saveRole: (input) => saveRole(prisma, actor, input),
+    getProjectRoles: ({ projectId }) => getProjectRoles(prisma, actor, projectId),
+    saveProjectRole: (input) => saveProjectRole(prisma, actor, input),
   } satisfies WorkloadStageAApi;
 }

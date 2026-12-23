@@ -1,3 +1,4 @@
+import { lockStepParentTx, updateStepShellTx } from "./taskStepsService";
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { Prisma, type TaskPlanRevision } from "@prisma/client";
@@ -49,6 +50,8 @@ export async function activateDueRevisionTx(
   });
   if (!due || !due.approvedBy) return { status: "NO_DUE_REVISION" } as const;
   await tx.$queryRaw`SELECT id FROM "User" WHERE id = ${due.approvedBy} FOR SHARE`;
+  const step = await tx.task.findUnique({ where: { id: input.taskId }, select: { parentTaskId: true } });
+  if (step) await lockStepParentTx(tx, step);
   await tx.$queryRaw`SELECT id FROM "Task" WHERE id = ${input.taskId} FOR UPDATE`;
   await tx.$queryRaw`SELECT id FROM "TaskPlanRevision" WHERE id = ${due.id} FOR UPDATE`;
   const key = "revision:" + createHash("sha256").update(JSON.stringify([due.id, input.activationKey])).digest("hex");
@@ -150,13 +153,18 @@ export async function activateDueRevisionTx(
       await tx.taskDependency.create({ data: { predecessorId, successorId, type, lagWorkingDays, calendarVersionId } });
     }
   }
+  const changesDates = task.plannedStartOn?.getTime() !== due.plannedStartOn?.getTime() ||
+    task.plannedEndOn?.getTime() !== due.plannedEndOn?.getTime();
+  const parentDateEdit = changesDates && !task.parentTaskId && await tx.task.count({ where: { parentTaskId: task.id } }) > 0;
   const saved = await tx.task.update({ where: { id: task.id, planningVersion: task.planningVersion }, data: {
     plannedStartOn: due.plannedStartOn, plannedEndOn: due.plannedEndOn, workTypeCode: due.workTypeCode,
     ...party, planningVersion: { increment: 1 },
+    ...(parentDateEdit ? { parentDatesMode: "MANUAL" } : {}),
   } });
   await tx.taskPlanRevision.update({ where: { id: due.id, version: due.version, status: "APPROVED_FUTURE" }, data: {
     status: "APPLIED", validFrom: due.proposedFrom, activatedOn: due.proposedFrom, activationKey: key, version: { increment: 1 },
   } });
+  await updateStepShellTx(tx, actor, task, saved, workloadDay(due.proposedFrom));
   await audit("REVISION_ACTIVATED", { status: "APPLIED", asOf: workloadDay(date), validFrom: workloadDay(due.proposedFrom),
     previousRevisionId: previous.id, planningVersion: saved.planningVersion,
     executionParty: party.executionParty, previousExecutionParty: task.executionParty, dependencyChangeCount: proposedEdges.length });

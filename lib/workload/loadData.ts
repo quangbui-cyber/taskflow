@@ -1,3 +1,4 @@
+import { projectTaskStepLoad, readTaskStepLoadEvents } from "./taskStepLoadHistory";
 import { Prisma, type TaskPlanRevision } from "@prisma/client";
 import type { EffectiveTaskDay, ResponsibilityDay, WorkloadPersonDay } from "./coverage";
 import type { AllocationDay, CapacityDay } from "./engine";
@@ -102,7 +103,7 @@ async function load(tx: Tx, session: { id: string }, input: LoadRequest) {
     tx.opportunity.findMany({ where: { id: { in: opportunityIds } }, select: { id: true, programTypeCode: true } }),
     tx.expectedEvent.findMany({ where: { id: { in: eventIds } }, select: { id: true, programTypeCode: true } }),
     tx.workloadPeriodLock.findMany({ where: { month: { gte: workloadDate(startOfMonth(from)), lte: last } },
-      select: { month: true, openedAudit: { select: { createdAt: true } } } }),
+      select: { month: true, openedAuditId: true, openedAudit: { select: { createdAt: true } } } }),
     tx.workloadPolicyVersion.findMany({ where: { effectiveFrom: { lte: last } }, take: maxRows + 1,
       orderBy: [{ effectiveFrom: "desc" }, { version: "desc" }] }),
     tx.effortTemplateVersion.findMany({ where: { startsOn: { lte: last }, OR: [{ endsOn: null }, { endsOn: { gte: first } }] },
@@ -126,7 +127,7 @@ async function load(tx: Tx, session: { id: string }, input: LoadRequest) {
   // The live Task is used to discover IDs, including new tasks without a plan. All planning fields come from revisions.
   const live = await tx.task.findMany({ where: { OR: [
     { projectId: { in: projectIds } }, { opportunityId: { in: opportunityIds } }, { id: { in: [...linked.keys()] } },
-  ] }, select: { id: true, projectId: true, opportunityId: true, createdAt: true }, take: maxTasks + 1 });
+  ] }, select: { id: true, projectId: true, opportunityId: true, parentTaskId: true, createdAt: true }, take: maxTasks + 1 });
   const matches = [
     ...(projectIds.length ? [Prisma.sql`"baseRelevantSnapshot"->>'projectId' IN (${Prisma.join(projectIds)})`] : []),
     ...(opportunityIds.length ? [Prisma.sql`"baseRelevantSnapshot"->>'opportunityId' IN (${Prisma.join(opportunityIds)})`] : []),
@@ -144,7 +145,8 @@ async function load(tx: Tx, session: { id: string }, input: LoadRequest) {
     throw new Error("Workload input scope is too large");
   }
   if (input.prepareOfficial !== false) await ensureOfficialPlanningSnapshot(tx, { taskIds: ids, asOf });
-  const [revisions, transitions, priorParties] = await Promise.all([
+  const [revisions, transitions, priorParties, stepEvents] = await Promise.all([
+    // Keep current and retained revisions in the same projection, including deleted steps.
     tx.taskPlanRevision.findMany({
       where: { taskId: { in: ids }, OR: [
         { status: "APPLIED", OR: [{ validTo: null }, { validTo: { gte: first } }] },
@@ -159,6 +161,7 @@ async function load(tx: Tx, session: { id: string }, input: LoadRequest) {
       orderBy: [{ validFrom: "desc" }, { id: "asc" }],
       select: { taskId: true, executionParty: true, externalPartyName: true },
     }),
+    readTaskStepLoadEvents(tx, ids),
   ]);
   if ([revisions, transitions].some((rows) => rows.length > maxRows)) throw new Error("Workload history is too large");
 
@@ -203,6 +206,8 @@ async function load(tx: Tx, session: { id: string }, input: LoadRequest) {
     return [on, row && validateWorkloadPolicy(row.payload) ? row.payload : null] as [string, WorkloadPolicyPayload | null];
   }));
   const lockedMonths = new Set(lockedAtByMonth.keys());
+  const stepLoad = projectTaskStepLoad(stepEvents, new Map(lockRows.map(({ month, openedAuditId }) =>
+    [workloadDay(month), openedAuditId])));
   const priorPartyByTask = new Map(priorParties.map((row) => [row.taskId, row]));
   const programsById = new Map(programs.map((row) => [row.id, row]));
   const programsBySource = Map.groupBy(bindings, ({ kind, sourceId }) => kind + ":" + sourceId);
@@ -280,6 +285,7 @@ async function load(tx: Tx, session: { id: string }, input: LoadRequest) {
     }
     for (const taskId of ids) {
       const native = liveById.get(taskId);
+      if (!stepLoad.acceptsLoad(native ?? { id: taskId }, on)) continue;
       const history = revisionsByTask.get(taskId) ?? [];
       const official = selectApplied(history, date);
       const planned = on > today ? selectForecast(history, date) : undefined;

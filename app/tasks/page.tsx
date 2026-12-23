@@ -1,3 +1,4 @@
+import { workloadEnabled } from "@/lib/features";
 import { parseTaskExecutionParty, TASK_EXECUTION_PARTIES } from "@/lib/types";
 import { taskReviewEntryEnabled } from "@/lib/workload/taskReview";
 import Link from "next/link";
@@ -75,6 +76,7 @@ export default async function DashboardPage({
 }) {
   const user = await requireUser();
   const crmOn = await crmAllowed(user);
+  const showStepLabels = workloadEnabled();
   const params = await searchParams;
   const party = parseTaskExecutionParty(params.party);
   const partyWhere = party ? { executionParty: party } : {};
@@ -93,6 +95,7 @@ export default async function DashboardPage({
     client: taskOwnerSelect.client,
     assignee: { select: { name: true } },
     creator: { select: { name: true } },
+    parentTask: { select: { title: true, projectId: true } },
   } as const;
 
   const [projects, assignedToMe, delegatedByMe, followedTasks, directReports, crmTargets, crmUsers] = await Promise.all([
@@ -258,6 +261,7 @@ export default async function DashboardPage({
     dueDate: task.dueDate,
     owner: toTaskOwnerDisplay(task),
     personLabel: person,
+    parentTitle: showStepLabels && task.projectId && task.parentTask?.projectId === task.projectId ? task.parentTask.title : null,
   });
 
   const dateLabel = new Intl.DateTimeFormat("vi-VN", {

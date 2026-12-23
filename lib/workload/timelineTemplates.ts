@@ -1,5 +1,6 @@
+import type { WorkloadWriteDb } from "./programMutation";
 import { createHash } from "node:crypto";
-import { Prisma, type PrismaClient, type WorkCalendarVersion } from "@prisma/client";
+import { Prisma, type WorkCalendarVersion } from "@prisma/client";
 import { MAX_TIMELINE_EDGES, MAX_TIMELINE_TASKS, checkDependencyGraph } from "./dependencies";
 import type {
   ActionResult, ApplyTemplateInput, ISODate, SaveTemplateInput, TemplateDraftDTO, TimelineTemplateSummaryDTO,
@@ -11,6 +12,12 @@ import { timelineAudit, timelineForbidden } from "./timelineService";
 import { recordNewTaskRevisionsTx } from "./revisionBootstrap";
 import { toWorkCalendar } from "./workCalendar";
 
+function templateTransaction<T>(
+  db: WorkloadWriteDb, run: (tx: TimelineTx) => Promise<T>,
+  options?: { isolationLevel?: Prisma.TransactionIsolationLevel; timeout?: number },
+) {
+  return "$transaction" in db ? db.$transaction(run, options) : run(db);
+}
 const invalid = { ok: false, code: "INVALID", message: "Thông tin template hoặc ngày sự kiện không hợp lệ" } as const;
 const stale = { ok: false, code: "STALE", message: "Template hoặc lịch đã thay đổi. Hãy xem trước lại" } as const;
 const missing = { ok: false, code: "NOT_FOUND", message: "Không tìm thấy template" } as const;
@@ -123,7 +130,7 @@ function buildDraft(template: Template, targetGroups: TargetGroup[], rows: Calen
     if (end.date < start.date) return invalid;
     tasks.push({
       key, title, groupKey, startOffset, endOffset, plannedStartOn: start.date, plannedEndOn: end.date,
-      shifted: start.shifted || end.shifted, inPast: end.date < today, taskTemplate: null,
+      shifted: start.shifted || end.shifted, inPast: end.date < today,
     });
   }
   for (const { key, title, offset, isFixed, isEventDay } of template.milestones) {
@@ -138,8 +145,8 @@ function buildDraft(template: Template, targetGroups: TargetGroup[], rows: Calen
   } };
 }
 
-export async function listTimelineTemplates(db: PrismaClient, actor: TimelineActor): Promise<ActionResult<TimelineTemplateSummaryDTO[]>> {
-  return db.$transaction(async (tx) => {
+export async function listTimelineTemplates(db: WorkloadWriteDb, actor: TimelineActor): Promise<ActionResult<TimelineTemplateSummaryDTO[]>> {
+  return templateTransaction(db, async (tx) => {
     const user = await currentTimelineActor(tx, actor);
     if (!user) return timelineForbidden;
     const templates = await tx.timelineTemplate.findMany({
@@ -154,9 +161,9 @@ const targetGroupsFor = (tx: TimelineTx, projectId: string) => tx.taskTimelineGr
 });
 
 export async function previewTimelineTemplate(
-  db: PrismaClient, actor: TimelineActor, input: { projectId: string; templateId: string; eventDate: ISODate },
+  db: WorkloadWriteDb, actor: TimelineActor, input: { projectId: string; templateId: string; eventDate: ISODate },
 ): Promise<ActionResult<TemplateDraftDTO>> {
-  return db.$transaction(async (tx) => {
+  return templateTransaction(db, async (tx) => {
     const user = await projectTimelineAccess(tx, actor, input.projectId);
     if (!user) return timelineForbidden;
     const template = await tx.timelineTemplate.findFirst({ where: { id: input.templateId, ...visible(user) }, include: templateInclude });
@@ -180,7 +187,7 @@ function selectionGroups(draft: TemplateDraftDTO, taskKeys: Set<string>) {
 }
 
 export async function applyTimelineTemplate(
-  db: PrismaClient, actor: TimelineActor, input: ApplyTemplateInput,
+  db: WorkloadWriteDb, actor: TimelineActor, input: ApplyTemplateInput,
 ): Promise<ActionResult<{ createdTaskIds: string[] }>> {
   if (!isISODate(input.eventDate) || !versionRequired(input.templateVersion) ||
       typeof input.requestId !== "string" || !/^[A-Za-z0-9_-]{12,128}$/.test(input.requestId) ||
@@ -191,7 +198,7 @@ export async function applyTimelineTemplate(
   if (taskKeys.size !== input.taskKeys.length) return invalid;
   const payload = hash([input.templateId, input.templateVersion, input.eventDate, input.calendarFingerprint, [...taskKeys].sort()]);
   const receiptKey = "template:" + hash([actor.id, input.projectId, input.requestId]);
-  return db.$transaction(async (tx) => {
+  return templateTransaction(db, async (tx) => {
     const user = await projectTimelineAccess(tx, actor, input.projectId, true);
     if (!user) return timelineForbidden;
     const receipt = await tx.timelineAudit.findUnique({ where: { idempotencyKey: receiptKey }, select: { after: true } });
@@ -281,11 +288,11 @@ export async function applyTimelineTemplate(
   }, { timeout: 30_000 });
 }
 
-export async function saveTimelineTemplate(db: PrismaClient, actor: TimelineActor, input: SaveTemplateInput): Promise<ActionResult<TimelineTemplateSummaryDTO>> {
+export async function saveTimelineTemplate(db: WorkloadWriteDb, actor: TimelineActor, input: SaveTemplateInput): Promise<ActionResult<TimelineTemplateSummaryDTO>> {
   const name = typeof input.name === "string" ? input.name.trim() : "";
   if (!name || name.length > 160 || !Object.hasOwn(EVENT_TEMPLATE_KIND_LABELS, input.kind) ||
       (input.shared !== undefined && typeof input.shared !== "boolean") || (input.id && !versionRequired(input.expectedVersion))) return invalid;
-  return db.$transaction(async (tx) => {
+  return templateTransaction(db, async (tx) => {
     const user = await currentTimelineActor(tx, actor);
     if (!user) return timelineForbidden;
     if (input.id) {
@@ -307,7 +314,7 @@ export async function saveTimelineTemplate(db: PrismaClient, actor: TimelineActo
     const [project, tasks, groups, milestones, dependencies] = await Promise.all([
       tx.project.findUnique({ where: { id: projectId }, select: { executionStartAt: true } }),
       tx.task.findMany({
-        where: { projectId, plannedStartOn: { not: null }, plannedEndOn: { not: null } },
+        where: { projectId, parentTaskId: null, plannedStartOn: { not: null }, plannedEndOn: { not: null } },
         orderBy: [{ order: "asc" }, { id: "asc" }], take: MAX_TIMELINE_TASKS + 1,
       }),
       targetGroupsFor(tx, projectId),
@@ -351,10 +358,10 @@ export async function saveTimelineTemplate(db: PrismaClient, actor: TimelineActo
 }
 
 export async function deleteTimelineTemplate(
-  db: PrismaClient, actor: TimelineActor, input: { id: string; expectedVersion: number },
+  db: WorkloadWriteDb, actor: TimelineActor, input: { id: string; expectedVersion: number },
 ): Promise<ActionResult<null>> {
   if (!versionRequired(input.expectedVersion)) return invalid;
-  return db.$transaction(async (tx) => {
+  return templateTransaction(db, async (tx) => {
     const user = await currentTimelineActor(tx, actor);
     if (!user) return timelineForbidden;
     await lockTemplate(tx, input.id);

@@ -18,8 +18,10 @@ import { driveFolderKeys, queueOwnerDrivePush, renameDriveFolderSafe, trashTaskF
 import { after } from "next/server";
 import { validTaskTimeRange } from "@/lib/taskTimeRange";
 import { workloadEnabled, workloadPlanningEnabled } from "@/lib/features";
+import { deleteTaskWithSteps } from "@/lib/workload/taskStepsService";
 import { recordNewTaskRevisionsTx } from "@/lib/workload/revisionBootstrap";
 import { mutateTaskWithReview } from "@/lib/workload/taskReview";
+import { notifyParentIfStepsDone, notifyStepAssignees } from "@/lib/workload/stepNotifications";
 import { executionPartyProposalRequired, normalizeTaskExecutionParty } from "@/lib/workload/taskExecutionParty";
 
 async function projectChat(projectId: string) {
@@ -218,6 +220,20 @@ export async function createTask(
   return { taskId: task.id, taskUpdatedAt: task.updatedAt.toISOString() };
 }
 
+async function completionRecipients(task: { creatorId: string; parentTaskId: string | null; assigneeId: string | null }, followers: string[]) {
+  if (!task.parentTaskId || task.creatorId === task.assigneeId || followers.includes(task.creatorId)) {
+    return [task.creatorId, ...followers];
+  }
+  const parent = await prisma.task.findUnique({ where: { id: task.parentTaskId }, select: { assigneeId: true } });
+  return parent?.assigneeId === task.creatorId ? followers : [task.creatorId, ...followers];
+}
+
+async function notifyCompletedStep(stepId: string | null) {
+  if (stepId && workloadEnabled()) {
+    await notifyParentIfStepsDone(prisma, [stepId], notify).catch(() => console.warn("Could not notify the parent task assignee."));
+  }
+}
+
 export async function updateTask(
   taskId: string,
   data: {
@@ -291,6 +307,7 @@ export async function updateTask(
   if (!mutation.ok) return { error: mutation.error };
   if (mutation.replay) return {};
   const updatedTask = mutation.current;
+  await notifyCompletedStep(mutation.completedStepId);
 
   const title = data.title ?? task.title;
   const statusChanged =
@@ -310,18 +327,22 @@ export async function updateTask(
     assigneeChanged &&
     data.assigneeId !== actor.id
   ) {
-    await notify([data.assigneeId], {
-      type: "TASK_ASSIGNED",
-      message: `${actor.name} đã giao cho bạn task “${title}”`,
-      taskId,
-      ...ownerNotificationFields(owner),
-    });
+    if (updatedTask.parentTaskId) {
+      await notifyStepAssignees(prisma, [taskId], actor.id, notify);
+    } else {
+      await notify([data.assigneeId], {
+        type: "TASK_ASSIGNED",
+        message: `${actor.name} đã giao cho bạn task “${title}”`,
+        taskId,
+        ...ownerNotificationFields(owner),
+      });
+    }
   }
 
   // 🔔 Hoàn thành: báo người giao (creator) + người theo dõi
   if (data.status === "DONE" && statusChanged) {
     await notify(
-      [task.creatorId, ...followers].filter(
+      (await completionRecipients(task, followers)).filter(
         (id) =>
           id !== actor.id &&
           (!assigneeChanged || id !== data.assigneeId)
@@ -412,13 +433,14 @@ export async function moveTask(
   }
   if (mutation.replay) return {};
   const updatedTask = mutation.current;
+  await notifyCompletedStep(mutation.completedStepId);
 
   // 🔔 Thay đổi trạng thái: người theo dõi nhận cập nhật; hoàn thành báo thêm người giao
   if (status !== task.status) {
     const followers = await followerIds(taskId);
     if (status === "DONE") {
       await notify(
-        [task.creatorId, ...followers].filter((id) => id !== actor.id),
+        (await completionRecipients(task, followers)).filter((id) => id !== actor.id),
         {
           type: "TASK_COMPLETED",
           message: `${actor.name} đã hoàn thành task “${task.title}”`,
@@ -453,16 +475,16 @@ export async function moveTask(
   return {};
 }
 
-export async function deleteTask(taskId: string) {
-  const task = await prisma.task.findUnique({ where: { id: taskId } });
-  if (!task) return;
-  await taskActor(taskId, "DELETE");
-  const owner = ownerOf(task);
-
-  await prisma.task.delete({ where: { id: taskId } });
+export async function deleteTask(taskId: string): Promise<{ ok: true } | { ok: false; error: string }> {
+  const user = await requireUser();
+  const result = await deleteTaskWithSteps(prisma, user, taskId);
+  if (!result.ok) return result;
+  if (!result.task) return { ok: true };
+  const owner = ownerOf(result.task);
   if (owner.kind === "PROJECT") after(() => trashTaskFolderSafe(taskId));
   revalidateOwner(owner);
   revalidatePath("/");
+  return { ok: true };
 }
 
 export async function addComment(
@@ -593,4 +615,3 @@ export async function removeFollower(taskId: string, userId: string) {
   revalidateOwner(owner);
   revalidatePath("/");
 }
-

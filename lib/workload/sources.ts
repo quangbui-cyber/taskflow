@@ -1,3 +1,5 @@
+import { readOpenTaskShells } from "./taskStepLoadHistory";
+import { todayVN } from "./timelineDates";
 import type { Prisma } from "@prisma/client";
 import { crmEnabledForUser } from "../crm/access";
 import { loadCrmActorFrom } from "../crm/actor";
@@ -8,6 +10,14 @@ import { OPEN_TASK_STATUS_FILTER } from "../types";
 import type { PortfolioStatusFilter } from "./stageAContract";
 import type { TimelineTx } from "./timelineAccess";
 
+type ShellCountTask = { id: string };
+type ShellCountHistory = Awaited<ReturnType<typeof readOpenTaskShells>>;
+
+function withOpenTaskShell<T extends ShellCountTask>(task: T, history: ShellCountHistory): T & {
+  isShellAt?: (day: string) => boolean;
+} {
+  return { ...task, isShellAt: (day) => history.isShellAt(task.id, day) };
+}
 const sourceLimit = 2_000;
 const taskLimit = 10_000;
 const teamSelect = { id: true, name: true } as const;
@@ -45,7 +55,7 @@ const expectedEventSelect = {
 } as const satisfies Prisma.ExpectedEventSelect;
 
 export async function readPortfolioSources(
-  db: TimelineTx, user: { id: string; role: string }, status: PortfolioStatusFilter, includeForecast: boolean,
+  db: TimelineTx, user: { id: string; role: string }, status: PortfolioStatusFilter, includeForecast: boolean, asOf = todayVN(),
 ) {
   const statuses = status === "ALL" ? ["ON_PROCESS", "PENDING"] : [status];
   if (includeForecast) statuses.push("BIDDING");
@@ -97,12 +107,16 @@ export async function readPortfolioSources(
       }),
     };
   });
-  return { projects, opportunities: opportunitySources, expectedEvents: eventSources, legacyLinks, teams, source, pilotTeamIds: setting?.pilotTeamIds ?? [] };
+  const history = await readOpenTaskShells(db, projects.flatMap(({ tasks }) => tasks.map(({ id }) => id)), asOf, asOf);
+  const projectsWithShells = projects.map((project) => ({
+    ...project, tasks: project.tasks.map((task) => withOpenTaskShell(task, history)),
+  }));
+  return { projects: projectsWithShells, opportunities: opportunitySources, expectedEvents: eventSources, legacyLinks, teams, source, pilotTeamIds: setting?.pilotTeamIds ?? [] };
 }
 
 export type PortfolioSources = NonNullable<Awaited<ReturnType<typeof readPortfolioSources>>>;
 
-export async function readCompanyTaskAssignments(db: TimelineTx, from: string, to: string) {
+export async function readCompanyTaskAssignments(db: TimelineTx, from: string, to: string, asOf = todayVN()) {
   const tasks = await db.task.findMany({
     where: {
       projectId: { not: null },
@@ -118,5 +132,7 @@ export async function readCompanyTaskAssignments(db: TimelineTx, from: string, t
     orderBy: { id: "asc" },
     take: taskLimit + 1,
   });
-  return tasks.length > taskLimit ? null : tasks;
+  if (tasks.length > taskLimit) return null;
+  const history = await readOpenTaskShells(db, tasks.map(({ id }) => id), asOf < from ? asOf : from, asOf > to ? asOf : to);
+  return tasks.map((task) => withOpenTaskShell(task, history));
 }

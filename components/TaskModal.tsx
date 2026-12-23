@@ -166,7 +166,11 @@ export default function TaskModal({
     if (!confirm("Xoá task này?")) return;
     startSaving(async () => {
       try {
-        await deleteTask(task.id);
+        const result = await deleteTask(task.id);
+        if (!result.ok) {
+          notify({ message: result.error, tone: "error" });
+          return;
+        }
         notify({ message: "Đã xoá task.", tone: "success" });
         onClose();
       } catch {

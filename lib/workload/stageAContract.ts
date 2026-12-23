@@ -33,7 +33,18 @@ export type TaskPlanDTO = {
   groupId: string | null;
   /** Người xem có quyền sửa lịch/dependency của task này (Stage A: quyền EDIT Task native). */
   canEditPlan: boolean;
+  /**
+   * W-64: chỉ có ở việc có bước, null với việc không có bước và với chính bước.
+   * AUTO: ngày cha trải theo các bước có lịch (mặc định khi việc có bước đầu tiên).
+   * MANUAL: ngày cha do người sửa tay (lưu lịch thẳng lên việc cha hoặc kéo thanh cha).
+   */
+  parentDatesMode: ParentDatesMode | null;
+  /** W-64: khoảng từ ngày bắt đầu sớm nhất đến ngày kết thúc muộn nhất của các bước có lịch, bỏ bước huỷ. null khi chưa bước nào có lịch. */
+  rollupStartOn: ISODate | null;
+  rollupEndOn: ISODate | null;
 };
+
+export type ParentDatesMode = "AUTO" | "MANUAL";
 
 export type TimelineGroupDTO = {
   id: string;
@@ -126,7 +137,7 @@ export type ProjectTimelineDTO = {
   plans: TaskPlanDTO[];
   dependencies: DependencyDTO[];
   conflicts: TimelineConflictDTO[];
-  /** W-63: chỉ task có checklist, việc con hoặc là việc con. Gantt xếp việc con ngay dưới việc cha. */
+  /** W-63: tóm tắt việc cha và các bước. Gantt xếp việc con ngay dưới việc cha. */
   taskSteps: TaskStepSummaryDTO[];
   canEditStructure: boolean;
   canEditCalendar: boolean;
@@ -140,6 +151,12 @@ export type PlanPatch = {
   plannedEndOn: ISODate | null;
   /** undefined: giữ nhóm hiện tại. */
   groupId?: string | null;
+  /**
+   * W-64, chỉ dùng khi lưu lịch một bước mà việc cha đang MANUAL và lịch bước nằm ngoài khoảng ngày cha.
+   * undefined: từ chối với PARENT_RANGE để UI hỏi "Nới khoảng ngày việc cha?".
+   * true: lưu bước và nới ngày cha phủ lịch bước. false: lưu bước, giữ ngày cha.
+   */
+  extendParent?: boolean;
 };
 
 export type DependencyInput = {
@@ -180,11 +197,39 @@ export type CalendarInput = {
   exceptions: { date: ISODate; working: boolean; label: string | null }[];
 };
 
-export type ActionErrorCode = "STALE" | "FORBIDDEN" | "INVALID" | "NOT_FOUND" | "CYCLE" | "UNAVAILABLE" | "PLAN_APPROVAL_REQUIRED";
+export type ActionErrorCode =
+  | "STALE"
+  | "FORBIDDEN"
+  | "INVALID"
+  | "NOT_FOUND"
+  | "CYCLE"
+  | "UNAVAILABLE"
+  /** W-64: lịch bước nằm ngoài khoảng ngày của việc cha đang MANUAL. Kèm `data`. */
+  | "PARENT_RANGE"
+  /** W-64: việc còn phụ thuộc hoặc ràng buộc mốc nên không thêm hoặc gắn bước được. Kèm `blockers`. */
+   | "HAS_DEPENDENCIES"
+  | "PERIOD_LOCKED"
+  | "PLAN_APPROVAL_REQUIRED";
+
+/** W-64: kèm lỗi PARENT_RANGE. Khoảng rollup tính như sau khi lưu bước. */
+export type ParentRangeDTO = {
+  parentTaskId: string;
+  rollupStartOn: ISODate | null;
+  rollupEndOn: ISODate | null;
+};
 
 export type ActionResult<T> =
   | { ok: true; data: T }
-  | { ok: false; code: ActionErrorCode; message: string; conflicts?: TimelineConflictDTO[] };
+  | {
+      ok: false;
+      code: ActionErrorCode;
+      message: string;
+      conflicts?: TimelineConflictDTO[];
+      /** Chỉ có khi code = PARENT_RANGE. */
+      data?: ParentRangeDTO;
+      /** Tên phụ thuộc và mốc cần gỡ trước, khi code = HAS_DEPENDENCIES. */
+      blockers?: string[];
+    };
 
 export type PlanPreviewDTO = {
   plan: TaskPlanDTO;
@@ -301,8 +346,7 @@ export type EventTemplateKind = "CONFERENCE" | "LAUNCH" | "ROADSHOW" | "GALA" | 
  * Riêng offset 0 giữ đúng ngày sự kiện.
  */
 export type TemplateGroupDTO = { key: string; name: string; parentKey: string | null };
-/** W-63: `taskTemplateId` gắn template việc, áp template sự kiện thì việc tự kèm các bước. */
-export type TemplateTaskDTO = { key: string; title: string; groupKey: string | null; startOffset: number; endOffset: number; taskTemplateId?: string | null };
+export type TemplateTaskDTO = { key: string; title: string; groupKey: string | null; startOffset: number; endOffset: number };
 export type TemplateMilestoneDTO = { key: string; title: string; offset: number; isFixed: boolean; isEventDay: boolean };
 export type TemplateDependencyDTO = { predecessorKey: string; successorKey: string; type: DependencyType; lagWorkingDays: number };
 
@@ -343,8 +387,6 @@ export type TemplateDraftDTO = {
     shifted: boolean;
     /** Kết thúc trước asOf. UI mặc định bỏ chọn. */
     inPast: boolean;
-    /** W-63: template việc gắn kèm, null khi không có hoặc người xem không thấy template đó. */
-    taskTemplate: { id: string; name: string; stepCount: number } | null;
   })[];
   milestones: (TemplateMilestoneDTO & { onDate: ISODate })[];
   dependencyCount: number;
@@ -373,13 +415,7 @@ export type SaveTemplateInput = {
   shared: boolean;
 };
 
-// ---------- W-63: template việc (các bước của một việc) ----------
-
-/**
- * CHECKLIST: ô tick trong việc, cùng PIC với việc, không thành dòng Gantt, không sinh tải.
- * SUBTASK: Task thật có PIC, lịch, trạng thái riêng, hiện dưới việc cha, tính tải. Chỉ một cấp.
- */
-export type TaskStepKind = "CHECKLIST" | "SUBTASK";
+// ---------- W-63: template việc và các bước của một việc ----------
 
 /**
  * `dueOffset` là số ngày lịch so với ngày neo của việc cha (kết thúc kế hoạch, không có thì hạn cam kết).
@@ -388,10 +424,20 @@ export type TaskStepKind = "CHECKLIST" | "SUBTASK";
 export type TaskTemplateStepDTO = {
   key: string;
   title: string;
-  kind: TaskStepKind;
   dueOffset: number | null;
-  /** Vai trò phụ trách dạng nhãn chữ (Kế toán, Pháp chế...). Gợi ý người theo vai trò chờ dữ liệu vai trò W-39. */
+  /** W-64: vai trò phụ trách trong danh mục vai trò công ty. null khi bước không gắn vai trò. */
+  roleId: string | null;
+  /** Tên để hiện, server điền: tên vai trò trong danh mục, hoặc nhãn chữ cũ (W-63) khi chưa map được vào danh mục. */
   roleLabel: string | null;
+};
+
+/** Bước khi lưu template việc. */
+export type TaskTemplateStepInput = {
+  title: string;
+  dueOffset: number | null;
+  roleId: string | null;
+  /** Tương thích W-63, chỉ mock đọc: roleId null thì map theo tên vào danh mục, không khớp thì giữ làm nhãn cũ. */
+  roleLabel?: string | null;
 };
 
 /** Quyền như W-55: ai cũng tạo, mặc định riêng tư, người tạo hoặc Admin sửa/xoá. */
@@ -402,24 +448,11 @@ export type TaskTemplateSummaryDTO = {
   isMine: boolean;
   shared: boolean;
   canEdit: boolean;
-  checklistCount: number;
-  subtaskCount: number;
+  stepCount: number;
   version: number;
 };
 
 export type TaskTemplateDTO = TaskTemplateSummaryDTO & { steps: TaskTemplateStepDTO[] };
-
-export type ChecklistItemDTO = {
-  id: string;
-  taskId: string;
-  title: string;
-  done: boolean;
-  dueOn: ISODate | null;
-  /** Người lo bước này. null = theo PIC của việc. Không sinh tải. */
-  assigneeId: string | null;
-  sortOrder: number;
-  version: number;
-};
 
 export type SubtaskDTO = {
   taskId: string;
@@ -427,13 +460,13 @@ export type SubtaskDTO = {
   status: string;
   assigneeId: string | null;
   plannedEndOn: ISODate | null;
+  dueOn?: ISODate | null;
 };
 
-/** Các bước của một việc. Việc con chỉ một cấp: việc đang là việc con thì không thêm việc con được. */
+/** Các bước của một việc. Chỉ một cấp: việc đang là bước thì không thêm bước được. */
 export type TaskStepsDTO = {
   taskId: string;
   parentTaskId: string | null;
-  checklist: ChecklistItemDTO[];
   subtasks: SubtaskDTO[];
   /** Ngày neo tính hạn bước: kết thúc kế hoạch, không có thì hạn cam kết. */
   anchorDate: ISODate | null;
@@ -443,10 +476,8 @@ export type TaskStepsDTO = {
 export type TaskStepSummaryDTO = {
   taskId: string;
   parentTaskId: string | null;
-  checklistDone: number;
-  checklistTotal: number;
-  subtaskDone: number;
-  subtaskTotal: number;
+  stepDone: number;
+  stepTotal: number;
 };
 
 export type ApplyTaskTemplateInput = {
@@ -455,7 +486,7 @@ export type ApplyTaskTemplateInput = {
   templateVersion: number;
   /** Bước được chọn; thêm nối tiếp sau các bước đã có, không xoá bước cũ. */
   stepKeys: string[];
-  /** PIC chọn lúc áp theo stepKey. Thiếu hoặc null: checklist theo PIC việc, việc con lấy PIC việc cha. */
+  /** PIC chọn lúc áp theo stepKey. Thiếu hoặc null thì lấy PIC việc cha. */
   assignees: Record<string, string | null>;
 };
 
@@ -464,22 +495,68 @@ export type SaveTaskTemplateInput = {
   expectedVersion?: number;
   name: string;
   shared: boolean;
-  steps: Omit<TaskTemplateStepDTO, "key">[];
+  steps: TaskTemplateStepInput[];
 };
 
-export type ChecklistItemInput = {
-  id?: string;
-  expectedVersion?: number;
+// ---------- W-64: hệ bước trên Gantt và vai trò dự án ----------
+
+export type StepShiftConflictKind = "LOCKED_PERIOD" | "FIXED_MILESTONE";
+
+export type StepShiftConflictDTO = {
+  kind: StepShiftConflictKind;
+  milestoneId?: string;
+  /** Câu ngắn tiếng Việt. */
+  message: string;
+};
+
+/** Một bước sẽ dời (hoặc đã dời) khi đổi hạn cam kết việc cha. Giữ khoảng cách tương đối so với hạn cũ của cha. */
+export type StepShiftDTO = {
   taskId: string;
   title: string;
-  done: boolean;
-  dueOn: ISODate | null;
   assigneeId: string | null;
+  from: { plannedStartOn: ISODate | null; plannedEndOn: ISODate | null; dueDate: string | null };
+  to: { plannedStartOn: ISODate | null; plannedEndOn: ISODate | null; dueDate: string | null };
+  conflicts: StepShiftConflictDTO[];
 };
 
-export const TASK_STEP_KIND_LABELS: Record<TaskStepKind, string> = {
-  CHECKLIST: "Checklist",
-  SUBTASK: "Việc con",
+export type StepShiftPreviewDTO = {
+  parentTaskId: string;
+  /** Timestamp ISO hạn cam kết cũ và mới của việc cha. */
+  fromDueDate: string;
+  toDueDate: string;
+  /** Số ngày lịch dời, âm là kéo sớm. */
+  deltaDays: number;
+  /** Chỉ bước đang mở và có lịch hoặc hạn. */
+  moves: StepShiftDTO[];
+};
+
+export type ShiftStepsInput = {
+  parentTaskId: string;
+  /** Hạn cam kết mới của việc cha: timestamp ISO, hoặc YYYY-MM-DD (giữ giờ của hạn cũ). */
+  newDueDate: string;
+};
+
+/** Danh mục vai trò cố định toàn công ty, Admin quản lý trong Cài đặt. Khác vai trò cân tải (WorkloadSizingRole). */
+export type RoleDTO = {
+  id: string;
+  name: string;
+  sortOrder: number;
+  active: boolean;
+};
+
+export type RoleInput = {
+  /** Có id: đổi tên, thứ tự hoặc bật tắt. Không id: thêm vai trò mới cuối danh sách. */
+  id?: string;
+  name: string;
+  /** Vị trí mới (1 là đầu). undefined: giữ vị trí. */
+  sortOrder?: number;
+  active?: boolean;
+};
+
+/** Người giữ một vai trò trong một dự án. userId null: dự án chưa gán người cho vai trò này. */
+export type ProjectRoleDTO = {
+  roleId: string;
+  userId: string | null;
 };
 
 export const EVENT_TEMPLATE_KIND_LABELS: Record<EventTemplateKind, string> = {
@@ -520,12 +597,45 @@ export interface WorkloadStageAApi {
   saveTaskTemplate(input: SaveTaskTemplateInput): Promise<ActionResult<TaskTemplateSummaryDTO>>;
   deleteTaskTemplate(input: { id: string; expectedVersion: number }): Promise<ActionResult<null>>;
   getTaskSteps(input: { taskId: string }): Promise<ActionResult<TaskStepsDTO>>;
-  /** Tạo checklist và việc con (Task thật, cùng dự án, nhóm của việc cha, PIC theo việc cha) trong một transaction. */
+  /** Tạo các bước (Task thật, cùng dự án, nhóm của việc cha, chỉ có hạn, chưa có lịch) trong một transaction. */
   applyTaskTemplate(input: ApplyTaskTemplateInput): Promise<ActionResult<TaskStepsDTO>>;
-  saveChecklistItem(input: ChecklistItemInput): Promise<ActionResult<ChecklistItemDTO>>;
-  deleteChecklistItem(input: { id: string; expectedVersion: number }): Promise<ActionResult<null>>;
   addSubtask(input: { parentTaskId: string; title: string }): Promise<ActionResult<SubtaskDTO>>;
+  /** W-64: bật lại ngày cha tự trải theo bước (AUTO). */
+  resetParentDates(input: { taskId: string }): Promise<ActionResult<TaskPlanDTO>>;
+  /** W-64: xem trước dời các bước theo hạn cam kết mới của việc cha, chưa ghi gì. */
+  previewShiftSteps(input: ShiftStepsInput): Promise<ActionResult<StepShiftPreviewDTO>>;
+  /** W-64: đổi hạn cam kết việc cha và dời lịch, hạn các bước đang mở. Mỗi bước dời có revision mới. */
+  shiftSteps(input: ShiftStepsInput): Promise<ActionResult<StepShiftPreviewDTO>>;
+  /**
+   * W-64: gắn việc làm bước của parentTaskId, hoặc gỡ bước ra thành việc thường khi parentTaskId null.
+   * Từ chối INVALID khi việc đích là bước, việc đang gắn đã có bước, khác dự án.
+   * Từ chối HAS_DEPENDENCIES kèm blockers khi một trong hai bên có phụ thuộc hoặc ràng buộc mốc.
+   * Trả các bước của taskId sau khi đổi.
+   */
+  setStepParent(input: { taskId: string; parentTaskId: string | null }): Promise<ActionResult<TaskStepsDTO>>;
+  /** W-64: danh mục vai trò, gồm cả vai trò đã tắt, theo sortOrder. */
+  listRoles(): Promise<ActionResult<RoleDTO[]>>;
+  /** W-64: chỉ Admin. */
+  saveRole(input: RoleInput): Promise<ActionResult<RoleDTO>>;
+  /** W-64: một dòng cho mỗi vai trò đang bật, theo sortOrder. */
+  getProjectRoles(input: { projectId: string }): Promise<ActionResult<ProjectRoleDTO[]>>;
+  /** W-64: người sửa được dự án. userId phải là thành viên dự án, null để bỏ gán. */
+  saveProjectRole(input: { projectId: string; roleId: string; userId: string | null }): Promise<ActionResult<ProjectRoleDTO>>;
 }
+
+/** W-64: các hàm mới, nguồn DB trả UNAVAILABLE cho tới wl-51. */
+export const W64_API_KEYS = [
+  "resetParentDates",
+  "previewShiftSteps",
+  "shiftSteps",
+  "setStepParent",
+  "listRoles",
+  "saveRole",
+  "getProjectRoles",
+  "saveProjectRole",
+] as const satisfies readonly (keyof WorkloadStageAApi)[];
+
+export type W64ApiKey = (typeof W64_API_KEYS)[number];
 
 export const DEPENDENCY_LABELS: Record<DependencyType, { short: string; label: string }> = {
   FS: { short: "Xong → bắt đầu", label: "Việc trước xong thì việc sau mới bắt đầu" },

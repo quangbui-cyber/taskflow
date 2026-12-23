@@ -3,23 +3,29 @@
 import {
   Fragment,
   useLayoutEffect,
+  useEffect,
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
   useTransition,
   type ReactNode,
+  type DragEvent as ReactDragEvent,
   type KeyboardEvent as ReactKeyboardEvent,
   type PointerEvent as ReactPointerEvent,
 } from "react";
 import { useRouter } from "next/navigation";
 import {
   AlertTriangle,
+  ChevronDown,
+  ChevronRight,
+  GripVertical,
   Plus,
   Settings2,
 } from "lucide-react";
 import Avatar from "@/components/Avatar";
 import { useInteraction } from "@/components/InteractionProvider";
-import { previewTaskPlanAction, saveTaskPlanAction } from "@/app/actions/workloadTimeline";
+import { addSubtaskAction, previewTaskPlanAction, reorderStepsAction, saveTaskPlanAction, setStepParentAction } from "@/app/actions/workloadTimeline";
 import { createTask } from "@/app/actions/tasks";
 import { isClosedTaskStatus, taskStatusLabel, taskExecutionPartyLabel, TASK_CANCELLED, type MemberDTO, type TaskDTO } from "@/lib/types";
 import type {
@@ -27,7 +33,6 @@ import type {
   ProjectTimelineDTO,
   TaskPlanDTO,
   TimelineConflictDTO,
-  TimelineGroupDTO,
 } from "@/lib/workload/stageAContract";
 import {
   addDays,
@@ -43,6 +48,8 @@ import {
 import TimelineStructureEditor, { type StructureTab } from "@/components/workload/TimelineStructureEditor";
 import TemplateDialog, { type TemplateMode } from "@/components/workload/TemplateDialog";
 import EventCountdown from "@/components/workload/EventCountdown";
+import { readGanttPrefs, writeGanttPrefs, type GanttLevel, type GanttPrefs } from "./ganttPrefs";
+import { baseGanttRange, buildGanttRows, type GanttRow } from "./ganttRows";
 
 type Scale = "week" | "month" | "quarter";
 const DAY_WIDTH: Record<Scale, number> = { week: 48, month: 28, quarter: 12 };
@@ -55,12 +62,7 @@ const ADD_H = 32;
 type Draft = { taskId: string; start: ISODate; end: ISODate };
 type Pending = Draft & { expectedPlanningVersion: number; expectedTaskUpdatedAt: string; conflicts: TimelineConflictDTO[] | null; error: string | null };
 
-type Row =
-  | { kind: "milestones"; key: string }
-  | { kind: "group"; key: string; group: TimelineGroupDTO; depth: number; stt: string; span: [ISODate, ISODate] | null; taskCount: number }
-  | { kind: "section"; key: string; label: string; count: number }
-  | { kind: "task"; key: string; task: TaskDTO; plan: TaskPlanDTO; depth: number; sub?: boolean }
-  | { kind: "add"; key: string; groupId: string | null; depth: number };
+type Row = GanttRow;
 
 /** Chữ trạng thái. Cần làm để xám vì đỏ dành cho ô Kết thúc trễ hạn. */
 const STATUS_TEXT: Record<string, string> = {
@@ -82,12 +84,26 @@ const COL = {
 const indent = (depth: number) => 12 + depth * 12;
 
 /** Tên gọi: chữ cuối của họ tên tiếng Việt. */
+type RowDrag = { taskId: string; parentId: string | null };
+type DropTarget =
+  | { kind: "attach"; parentId: string }
+  | { kind: "insert"; parentId: string; refId: string; side: "before" | "after" }
+  | { kind: "detach"; rowKey: string };
+
+const LG_QUERY = "(min-width: 1024px)";
+function subscribeLg(callback: () => void) {
+  const query = globalThis.matchMedia?.(LG_QUERY);
+  query?.addEventListener("change", callback);
+  return () => query?.removeEventListener("change", callback);
+}
+
 function shortName(name: string): string {
   return name.trim().split(/\s+/).pop() ?? name;
 }
 
 export default function ProjectTimeline({
   projectId,
+  currentUserId,
   tasks,
   members,
   timeline,
@@ -101,6 +117,7 @@ export default function ProjectTimeline({
   toolbarEnd,
 }: {
   projectId: string;
+  currentUserId?: string;
   tasks: TaskDTO[];
   members: MemberDTO[];
   showExecutionParty?: boolean;
@@ -117,6 +134,22 @@ export default function ProjectTimeline({
   const router = useRouter();
   const { notify } = useInteraction();
   const [scale, setScale] = useState<Scale>("month");
+  const [prefs, setPrefs] = useState<GanttPrefs>({ collapsed: [], level: "ALL" });
+  const [prefsReady, setPrefsReady] = useState(false);
+  const [addingStep, setAddingStep] = useState<string | null>(null);
+  const [stepTitle, setStepTitle] = useState("");
+  const [stepError, setStepError] = useState<string | null>(null);
+  const [parentRange, setParentRange] = useState(false);
+  useEffect(() => {
+    const id = globalThis.requestAnimationFrame(() => {
+      setPrefs(readGanttPrefs(currentUserId, projectId) ?? { collapsed: [], level: "ALL" });
+      setPrefsReady(true);
+    });
+    return () => globalThis.cancelAnimationFrame(id);
+  }, [currentUserId, projectId]);
+  useEffect(() => {
+    if (prefsReady) writeGanttPrefs(currentUserId, projectId, prefs);
+  }, [currentUserId, projectId, prefs, prefsReady]);
   const [placementRetry, setPlacementRetry] = useState<{ taskId: string; groupId: string } | null>(null);
   const [pending, setPending] = useState<Pending | null>(null);
   const [drag, setDrag] = useState<Draft | null>(null);
@@ -145,91 +178,119 @@ export default function ProjectTimeline({
   const visibleTasks = useMemo(() => tasks.filter((task) => task.status !== TASK_CANCELLED), [tasks]);
   const memberById = new Map(members.map((member) => [member.userId, member]));
 
-  const rows = useMemo<Row[]>(() => {
-    const result: Row[] = [{ kind: "milestones", key: "milestones" }];
-    const planOf = (task: TaskDTO) => plans.get(task.id);
-    // W-63: việc con đi ngay dưới việc cha, không xếp theo nhóm riêng.
-    const visibleIds = new Set(visibleTasks.map((task) => task.id));
-    const childrenOf = new Map<string, TaskDTO[]>();
-    for (const item of timeline.taskSteps) {
-      const child = visibleTasks.find((task) => task.id === item.taskId);
-      if (!child || !item.parentTaskId || !visibleIds.has(item.parentTaskId)) continue;
-      childrenOf.set(item.parentTaskId, [...(childrenOf.get(item.parentTaskId) ?? []), child]);
+  const rows = useMemo(() => buildGanttRows({
+    tasks, plans, timeline, today, currentUserId, level: prefs.level,
+    collapsedParents: new Set(prefs.collapsed), adding, addingStep,
+  }), [tasks, plans, timeline, today, currentUserId, prefs, adding, addingStep]);
+
+  const rowDrag = useRef<RowDrag | null>(null);
+  const [dropTarget, setDropTarget] = useState<DropTarget | null>(null);
+  const [moveError, setMoveError] = useState<{ taskId: string; message: string } | null>(null);
+  const [movingId, setMovingId] = useState<string | null>(null);
+  const isWide = useSyncExternalStore(subscribeLg, () => Boolean(globalThis.matchMedia?.(LG_QUERY).matches), () => false);
+  const canReorganize = isWide && (prefs.level === "ALL" || prefs.level === "MINE");
+  const parentOf = useMemo(() => new Map(timeline.taskSteps.map(({ taskId, parentTaskId }) => [taskId, parentTaskId])),
+    [timeline.taskSteps]);
+
+  function rowDropTarget(event: ReactDragEvent<HTMLElement>, row: Row): DropTarget | null {
+    const dragged = rowDrag.current;
+    if (!dragged || !canReorganize) return null;
+    if (row.kind === "group" || row.kind === "section") {
+      return dragged.parentId ? { kind: "detach", rowKey: row.key } : null;
     }
-    const childIds = new Set([...childrenOf.values()].flat().map((task) => task.id));
-    const roots = visibleTasks.filter((task) => !childIds.has(task.id));
-    const planned = roots.filter((task) => planOf(task)?.plannedStartOn);
-    const unplanned = roots.filter((task) => !planOf(task)?.plannedStartOn);
-    const pushTask = (task: TaskDTO, plan: TaskPlanDTO, depth: number) => {
-      result.push({ kind: "task", key: task.id, task, plan, depth });
-      (childrenOf.get(task.id) ?? [])
-        .map((child) => ({ child, plan: plans.get(child.id) ?? emptyPlan(child) }))
-        .sort((a, b) => (a.plan.plannedEndOn ?? "9999").localeCompare(b.plan.plannedEndOn ?? "9999") || a.child.order - b.child.order)
-        .forEach(({ child, plan: childPlan }) => result.push({ kind: "task", key: child.id, task: child, plan: childPlan, depth: depth + 1, sub: true }));
-    };
-    const groupIds = new Set(timeline.groups.map((group) => group.id));
-    const byStart = (a: TaskDTO, b: TaskDTO) =>
-      (planOf(a)!.plannedStartOn! + a.order).localeCompare(planOf(b)!.plannedStartOn! + b.order);
-
-    const descendants = (groupId: string): string[] => {
-      const children = timeline.groups.filter((group) => group.parentId === groupId).map((group) => group.id);
-      return [groupId, ...children.flatMap(descendants)];
-    };
-
-    const addGroup = (group: TimelineGroupDTO, depth: number, stt: string) => {
-      const ids = new Set(descendants(group.id));
-      const inGroup = planned.filter((task) => ids.has(planOf(task)!.groupId ?? ""));
-      const starts = inGroup.map((task) => planOf(task)!.plannedStartOn!).sort();
-      const ends = inGroup.map((task) => planOf(task)!.plannedEndOn!).sort();
-      result.push({
-        kind: "group",
-        key: `g-${group.id}`,
-        group,
-        depth,
-        stt,
-        span: starts.length ? [starts[0], ends[ends.length - 1]] : null,
-        taskCount: inGroup.length,
-      });
-      planned
-        .filter((task) => planOf(task)!.groupId === group.id)
-        .sort(byStart)
-        .forEach((task) => pushTask(task, planOf(task)!, depth + 1));
-      // Việc đã thuộc nhóm nhưng chưa có lịch nằm ngay trong nhóm, kéo trên dòng để đặt lịch.
-      unplanned
-        .filter((task) => planOf(task)?.groupId === group.id)
-        .sort((a, b) => a.order - b.order)
-        .forEach((task) => pushTask(task, planOf(task)!, depth + 1));
-      timeline.groups
-        .filter((child) => child.parentId === group.id)
-        .sort((a, b) => a.sortOrder - b.sortOrder)
-        .forEach((child, index) => addGroup(child, depth + 1, `${stt}.${index + 1}`));
-      if (depth === 0 && adding === `add-${group.id}`) result.push({ kind: "add", key: `add-${group.id}`, groupId: group.id, depth: 1 });
-    };
-
-    timeline.groups
-      .filter((group) => !group.parentId || !groupIds.has(group.parentId))
-      .sort((a, b) => a.sortOrder - b.sortOrder)
-      .forEach((group, index) => addGroup(group, 0, String(index + 1)));
-
-    const ungrouped = planned.filter((task) => !groupIds.has(planOf(task)!.groupId ?? "")).sort(byStart);
-    if (ungrouped.length) {
-      result.push({ kind: "section", key: "s-ungrouped", label: "Chưa xếp nhóm", count: ungrouped.length });
-      ungrouped.forEach((task) => pushTask(task, planOf(task)!, 1));
+    if (row.kind !== "task" || row.task.id === dragged.taskId || !row.plan.canEditPlan) return null;
+    if (row.sub) {
+      const parentId = parentOf.get(row.task.id);
+      if (!parentId || plans.get(parentId)?.canEditPlan === false) return null;
+      const rect = event.currentTarget.getBoundingClientRect();
+      return { kind: "insert", parentId, refId: row.task.id, side: event.clientY < rect.top + rect.height / 2 ? "before" : "after" };
     }
-    const looseUnplanned = unplanned.filter((task) => !groupIds.has(planOf(task)?.groupId ?? ""));
-    result.push({ kind: "section", key: "s-unplanned", label: "Chưa lên kế hoạch", count: looseUnplanned.length });
-    looseUnplanned
-      .sort((a, b) => a.order - b.order)
-      .forEach((task) => pushTask(task, plans.get(task.id) ?? emptyPlan(task), 1));
-    if (adding === "add-none") result.push({ kind: "add", key: "add-none", groupId: null, depth: 1 });
-    return result;
-  }, [visibleTasks, plans, timeline.groups, timeline.taskSteps, adding]);
+    return dragged.parentId === row.task.id ? null : { kind: "attach", parentId: row.task.id };
+  }
+
+  function onRowDragOver(event: ReactDragEvent<HTMLElement>, row: Row) {
+    if (!rowDrag.current) return;
+    event.stopPropagation();
+    const target = rowDropTarget(event, row);
+    if (target) event.preventDefault();
+    event.dataTransfer.dropEffect = target ? "move" : "none";
+    setDropTarget((current) => JSON.stringify(current) === JSON.stringify(target) ? current : target);
+  }
+
+  function endRowDrag() {
+    rowDrag.current = null;
+    setDropTarget(null);
+  }
+
+  function onRowDrop(event: ReactDragEvent<HTMLElement>, row: Row) {
+    const dragged = rowDrag.current;
+    const target = rowDropTarget(event, row);
+    endRowDrag();
+    if (!dragged || !target) return;
+    event.preventDefault();
+    event.stopPropagation();
+    void applyRowMove(dragged, target);
+  }
+
+  async function applyRowMove(dragged: RowDrag, target: DropTarget) {
+    const parentId = target.kind === "detach" ? null : target.parentId;
+    let ordered: string[] | null = null;
+    if (target.kind === "insert") {
+      const current = tasks.filter((task) => parentOf.get(task.id) === target.parentId)
+        .sort((a, b) => a.order - b.order || a.id.localeCompare(b.id)).map(({ id }) => id);
+      ordered = current.filter((id) => id !== dragged.taskId);
+      const index = ordered.indexOf(target.refId);
+      if (index < 0) return;
+      ordered.splice(index + (target.side === "after" ? 1 : 0), 0, dragged.taskId);
+      if (parentId === dragged.parentId && ordered.every((id, i) => id === current[i])) return;
+    }
+    setMovingId(dragged.taskId);
+    setMoveError(null);
+    try {
+      if (dragged.parentId !== parentId) {
+        const result = await setStepParentAction(projectId, dragged.taskId, parentId);
+        if (!result.ok) {
+          setMoveError({ taskId: dragged.taskId, message: result.blockers?.join(", ") || result.message });
+          return;
+        }
+      }
+      if (parentId && ordered) {
+        const result = await reorderStepsAction(projectId, parentId, ordered);
+        if (!result.ok) {
+          setMoveError({ taskId: dragged.taskId, message: result.message });
+          return;
+        }
+      }
+      if (parentId) setPrefs((prev) => ({ ...prev, collapsed: prev.collapsed.filter((id) => id !== parentId) }));
+      setJustCreated(dragged.taskId);
+    } catch {
+      setMoveError({ taskId: dragged.taskId, message: "Chưa chuyển được, thử lại" });
+    } finally {
+      setMovingId(null);
+      router.refresh();
+    }
+  }
+
+  function addStep(parentId: string) {
+    const title = stepTitle.trim();
+    if (!title || creating) return;
+    setStepError(null);
+    startCreating(async () => {
+      const result = await addSubtaskAction(projectId, parentId, title);
+      if (!result.ok) {
+        setStepError(result.blockers?.length ? result.blockers.join(", ") : result.message);
+        return;
+      }
+      setStepTitle("");
+      router.refresh();
+    });
+  }
 
   const stepProgress = useMemo(() => {
     const map = new Map<string, string>();
     for (const item of timeline.taskSteps) {
-      const total = item.checklistTotal + item.subtaskTotal;
-      if (total) map.set(item.taskId, `${item.checklistDone + item.subtaskDone}/${total}`);
+      const total = item.stepTotal;
+      if (total) map.set(item.taskId, `${item.stepDone}/${total}`);
     }
     return map;
   }, [timeline.taskSteps]);
@@ -270,11 +331,11 @@ export default function ProjectTimeline({
   function displayed(plan: TaskPlanDTO): { start: ISODate; end: ISODate } | null {
     if (drag?.taskId === plan.taskId) return drag;
     if (pending?.taskId === plan.taskId) return pending;
-    if (!plan.plannedStartOn || !plan.plannedEndOn) return null;
-    return { start: plan.plannedStartOn, end: plan.plannedEndOn };
+    return baseGanttRange(plan);
   }
 
   function stage(draft: Draft) {
+    setParentRange(false);
     const plan = plans.get(draft.taskId);
     if (!plan) return;
     if (plan.plannedStartOn === draft.start && plan.plannedEndOn === draft.end) {
@@ -301,7 +362,7 @@ export default function ProjectTimeline({
     });
   }
 
-  function confirmPending() {
+  function confirmPending(extendParent?: boolean) {
     if (!pending) return;
     if (pending.error) return;
     startSaving(async () => {
@@ -311,13 +372,16 @@ export default function ProjectTimeline({
         expectedTaskUpdatedAt: pending.expectedTaskUpdatedAt,
         plannedStartOn: pending.start,
         plannedEndOn: pending.end,
+        ...(extendParent === undefined ? {} : { extendParent }),
       });
       if (!result.ok) {
+        if (result.code === "PARENT_RANGE") { setParentRange(true); return; }
         setPending((current) => (current ? { ...current, error: result.message } : current));
         if (result.code === "STALE") router.refresh();
         return;
       }
       onPlansChange(result.data.plan, result.data.conflicts);
+      setParentRange(false);
       setPending(null);
       notify("Đã lưu lịch mới");
     });
@@ -516,6 +580,23 @@ export default function ProjectTimeline({
     <div className="flex min-h-0 flex-1 flex-col bg-white">
       <div className="flex flex-wrap items-center gap-2 border-b border-zinc-200 px-4 py-2 sm:px-6">
         {toolbarStart}
+        <select aria-label="Cấp công việc" value={prefs.level} onChange={(event) =>
+          setPrefs((current) => ({ ...current, level: event.target.value as GanttLevel }))}
+          className="tf-field !min-h-8 w-fit text-xs">
+          <option value="ALL">Tất cả</option>
+          <option value="TASKS">Chỉ việc</option>
+          <option value="STEPS">Chỉ bước</option>
+          <option value="MINE">Việc của tôi</option>
+        </select>
+        {(prefs.level === "ALL" || prefs.level === "MINE") && timeline.taskSteps.some((item) => item.stepTotal > 0) && (
+          <div className="flex items-center gap-1">
+            <button type="button" onClick={() => setPrefs((prev) => ({ ...prev, collapsed: [] }))}
+              className="rounded-[8px] px-2 py-1.5 text-xs font-medium text-zinc-600 hover:bg-zinc-100">Mở hết</button>
+            <button type="button" onClick={() => setPrefs((prev) => ({
+              ...prev, collapsed: [...new Set(timeline.taskSteps.flatMap(({ parentTaskId }) => parentTaskId ? [parentTaskId] : []))],
+            }))} className="rounded-[8px] px-2 py-1.5 text-xs font-medium text-zinc-600 hover:bg-zinc-100">Thu hết</button>
+          </div>
+        )}
         <button type="button" onClick={scrollToToday} className="rounded-[8px] px-2.5 py-1.5 text-sm font-medium text-zinc-700 hover:bg-zinc-100">
           Hôm nay
         </button>
@@ -615,7 +696,8 @@ export default function ProjectTimeline({
         </ul>
       )}
 
-      <div ref={scrollerRef} className="tf-timeline relative min-h-0 flex-1 overflow-auto overscroll-contain" data-testid="project-timeline">
+      <div ref={scrollerRef} className="tf-timeline relative min-h-0 flex-1 overflow-auto overscroll-contain" data-testid="project-timeline"
+        onDragOver={() => { if (dropTarget) setDropTarget(null); }}>
         <div className="relative" style={{ width: `calc(${trackWidth}px + var(--tl-left))` }}>
           {/* Đầu bảng: cột bên trái và lịch theo tuần */}
           <div className="sticky top-0 z-40 flex border-b border-zinc-200 bg-white" style={{ height: HEADER_H }}>
@@ -708,6 +790,23 @@ export default function ProjectTimeline({
           </svg>
 
           {rows.map((row) => {
+            if (row.kind === "addStep") {
+              return (
+                <div key={row.key} className="relative flex border-b border-zinc-100" style={{ height: ADD_H }}>
+                  <div className={`${leftW} sticky left-0 z-30 flex shrink-0 items-center border-r border-zinc-200 bg-white pr-2`}>
+                    <span className={COL.stt} />
+                    <form className="flex min-w-0 flex-1 items-center gap-2" style={{ paddingLeft: indent(row.depth) }}
+                      onSubmit={(event) => { event.preventDefault(); addStep(row.parentId); }}>
+                      <input autoFocus aria-label="Tên bước mới" value={stepTitle} onChange={(event) => setStepTitle(event.target.value)}
+                        onKeyDown={(event) => { if (event.key === "Escape") setAddingStep(null); }}
+                        placeholder="Thêm bước" className="min-w-0 flex-1 bg-transparent text-sm text-zinc-800 outline-none" />
+                      {stepError && <span role="alert" className="text-xs text-red-600">{stepError}</span>}
+                    </form>
+                  </div>
+                  <div className="shrink-0" style={{ width: trackWidth }} />
+                </div>
+              );
+            }
             if (row.kind === "add") {
               return (
                 <div key={row.key} className="relative flex border-b border-zinc-100" style={{ height: ADD_H }}>
@@ -784,10 +883,11 @@ export default function ProjectTimeline({
               const top = row.depth === 0;
               return (
                 <div key={row.key} className={`group/head relative flex border-b border-zinc-100 ${top ? "bg-zinc-50/60" : "bg-white"}`} style={{ height: top ? ROW_H : SUB_H }}>
-                  <div
+                  <div onDragOver={(event) => onRowDragOver(event, row)} onDrop={(event) => onRowDrop(event, row)}
                     className={`${leftW} sticky left-0 z-30 flex shrink-0 items-center border-r border-zinc-200 pr-2 ${
-                      top ? "bg-zinc-50 text-sm font-semibold text-zinc-800" : "bg-white text-xs font-medium text-zinc-600"
-                    }`}
+                      top ? "text-sm font-semibold text-zinc-800" : "text-xs font-medium text-zinc-600"
+                    } ${dropTarget?.kind === "detach" && dropTarget.rowKey === row.key
+                      ? "bg-brand-50 ring-1 ring-inset ring-brand-400" : top ? "bg-zinc-50" : "bg-white"}`}
                   >
                     <span className={`${COL.stt} pl-3 text-xs tabular-nums`}>{row.stt}</span>
                     <span className="flex min-w-0 flex-1 items-center gap-1" style={{ paddingLeft: indent(row.depth) }}>
@@ -807,7 +907,10 @@ export default function ProjectTimeline({
             if (row.kind === "section") {
               return (
                 <div key={row.key} className="group/head relative flex border-b border-zinc-100 bg-white" style={{ height: ROW_H }}>
-                  <div className={`${leftW} sticky left-0 z-30 flex shrink-0 items-center border-r border-zinc-200 bg-white pr-2 text-sm font-semibold text-zinc-600`}>
+                  <div onDragOver={(event) => onRowDragOver(event, row)} onDrop={(event) => onRowDrop(event, row)}
+                    className={`${leftW} sticky left-0 z-30 flex shrink-0 items-center border-r border-zinc-200 pr-2 text-sm font-semibold text-zinc-600 ${
+                      dropTarget?.kind === "detach" && dropTarget.rowKey === row.key ? "bg-brand-50 ring-1 ring-inset ring-brand-400" : "bg-white"
+                    }`}>
                     <span className={COL.stt} />
                     <span className="flex min-w-0 flex-1 items-center gap-2" style={{ paddingLeft: indent(0) }}>
                       <span className="truncate">{row.label}</span>
@@ -827,12 +930,20 @@ export default function ProjectTimeline({
             const isPending = pending?.taskId === task.id || drag?.taskId === task.id;
             const done = isClosedTaskStatus(task.status);
             const pastDue = Boolean(range && due && range.end > due);
-            const late = !done && Boolean(range && (pastDue || range.end < today));
-            const lateTitle = pastDue && due ? `Vượt hạn cam kết ${formatDayMonth(due)}` : "Đã qua ngày kết thúc";
+            const late = row.hasChildren ? Boolean(row.stepLate) : !done && Boolean(range && (pastDue || range.end < today));
+            const outside = plan.parentDatesMode === "MANUAL" && range && plan.rollupStartOn && plan.rollupEndOn &&
+              (plan.rollupStartOn < range.start || plan.rollupEndOn > range.end);
+            const lateTitle = pastDue && due ? `Vượt hạn cam kết ${formatDayMonth(due)}` : row.hasChildren
+              ? outside ? "Có bước nằm ngoài khoảng ngày" : "Có bước trễ hạn"
+              : "Đã qua ngày kết thúc";
             const status = taskStatusLabel(task.status);
             const party = plan.executionParty ?? task.executionParty ?? "COMPANY";
             const partyLabel = taskExecutionPartyLabel(party);
             const external = party !== "COMPANY";
+            const draggableRow = canReorganize && !row.hasChildren && plan.canEditPlan && movingId === null;
+            const isDropParent = dropTarget?.kind === "attach" && dropTarget.parentId === task.id;
+            const insertSide = dropTarget?.kind === "insert" && dropTarget.refId === task.id ? dropTarget.side : null;
+            const rowError = moveError?.taskId === task.id ? moveError.message : null;
             return (
               <div
                 key={row.key}
@@ -841,10 +952,33 @@ export default function ProjectTimeline({
                 onPointerEnter={() => setActiveTaskId(task.id)}
                 onPointerLeave={() => setActiveTaskId((current) => (current === task.id && !dragRef.current ? null : current))}
               >
-                <div className={`${leftW} sticky left-0 z-30 flex shrink-0 items-center border-r border-zinc-200 pr-2 text-xs ${justCreated === task.id ? "bg-brand-50" : "bg-white group-hover/row:bg-zinc-50"}`}>
-                  <span className={COL.stt} />
+                <div draggable={draggableRow}
+                  onDragStart={(event) => {
+                    if (!draggableRow) return;
+                    event.dataTransfer.effectAllowed = "move";
+                    event.dataTransfer.setData("text/plain", task.id);
+                    rowDrag.current = { taskId: task.id, parentId: parentOf.get(task.id) ?? null };
+                  }}
+                  onDragEnd={endRowDrag} onDragOver={(event) => onRowDragOver(event, row)} onDrop={(event) => onRowDrop(event, row)}
+                  className={`${leftW} sticky left-0 z-30 flex shrink-0 items-center border-r border-zinc-200 pr-2 text-xs ${
+                    isDropParent ? "bg-brand-50 ring-1 ring-inset ring-brand-400" :
+                      justCreated === task.id ? "bg-brand-50" : "bg-white group-hover/row:bg-zinc-50"
+                  } ${movingId === task.id ? "opacity-40" : ""}`}>
+                  {draggableRow && <GripVertical size={12} aria-hidden="true"
+                    className="absolute left-0.5 top-1/2 -translate-y-1/2 cursor-grab text-zinc-300 opacity-0 transition-opacity duration-150 group-hover/row:opacity-100 motion-reduce:transition-none" />}
+                  {insertSide && <span aria-hidden="true" style={{ left: 40 + indent(row.depth) }}
+                    className={`pointer-events-none absolute right-2 z-10 h-0.5 rounded-full bg-brand-500 ${insertSide === "before" ? "-top-px" : "-bottom-px"}`} />}
+                  <span className={`${COL.stt} pl-2 tabular-nums text-zinc-500`}>{row.stt}</span>
                   <span className="min-w-0 flex-1" style={{ paddingLeft: indent(row.depth) }}>
                     <span className="flex min-w-0 items-center gap-1.5">
+                      {row.hasChildren && prefs.level !== "TASKS" && (
+                        <button type="button" aria-label={row.collapsed ? "Mở các bước" : "Thu các bước"} aria-expanded={!row.collapsed}
+                          className="shrink-0 rounded px-1 text-zinc-500 hover:bg-zinc-100"
+                          onClick={() => setPrefs((prev) => ({ ...prev, collapsed: row.collapsed
+                            ? prev.collapsed.filter((id) => id !== task.id) : [...prev.collapsed, task.id] }))}>
+                          {row.collapsed ? <ChevronRight size={12} aria-hidden="true" /> : <ChevronDown size={12} aria-hidden="true" />}
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={() => onOpenTask(task.id)}
@@ -852,6 +986,17 @@ export default function ProjectTimeline({
                       >
                         {task.title}
                       </button>
+                      {rowError && <span role="alert" title={rowError} className="min-w-0 shrink truncate text-xs font-medium text-red-600">{rowError}</span>}
+                      {!row.sub && plan.canEditPlan && prefs.level !== "TASKS" && prefs.level !== "STEPS" && (
+                        <button type="button" aria-label={`Thêm bước cho ${task.title}`}
+                          className="shrink-0 rounded p-0.5 text-zinc-500 opacity-0 hover:bg-zinc-100 group-hover/row:opacity-100 focus-visible:opacity-100"
+                          onClick={() => {
+                            setPrefs((prev) => ({ ...prev, collapsed: prev.collapsed.filter((id) => id !== task.id) }));
+                            setAddingStep(task.id); setStepTitle(""); setStepError(null);
+                          }}>
+                          <Plus size={13} aria-hidden="true" />
+                        </button>
+                      )}
                       {progress && (
                         <span className="shrink-0 text-[11px] tabular-nums text-zinc-400" title="Bước đã xong">
                           {progress}
@@ -918,7 +1063,7 @@ export default function ProjectTimeline({
                       aria-label={`${task.title}, ${formatRange(range.start, range.end)}${due ? `, hạn ${formatDayMonth(due)}` : ""}`}
                       aria-keyshortcuts={plan.canEditPlan ? "ArrowLeft ArrowRight Shift+ArrowLeft Shift+ArrowRight Alt+ArrowLeft Alt+ArrowRight" : undefined}
                       className={`absolute top-2.5 bottom-2.5 z-20 touch-none rounded-[5px] outline-none transition-[box-shadow] duration-150 focus-visible:ring-2 focus-visible:ring-brand-700 focus-visible:ring-offset-1 ${
-                        external
+                        row.hasChildren ? "border-[1.5px] border-brand-500 bg-transparent" : external
                           ? (done ? "border-2 border-zinc-300 bg-transparent" : "border-2 border-brand-400 bg-transparent")
                           : (done ? "bg-zinc-300" : "bg-brand-400")
                       } ${plan.canEditPlan ? "cursor-grab active:cursor-grabbing" : "cursor-pointer"} ${isPending ? "opacity-80 ring-2 ring-brand-700" : ""}`}
@@ -957,13 +1102,20 @@ export default function ProjectTimeline({
               <button
                 type="button"
                 disabled={saving || pending.conflicts === null || !!pending.error}
-                onClick={confirmPending}
+                onClick={() => confirmPending()}
                 className="tf-button-primary !min-h-9 !px-3 !py-1.5 text-sm"
               >
                 Lưu lịch mới
               </button>
             </div>
           </div>
+          {parentRange && (
+            <div role="alertdialog" aria-label="Nới khoảng ngày việc cha?" className="mt-2 flex flex-wrap items-center justify-end gap-2">
+              <span className="text-sm font-medium text-zinc-800">Nới khoảng ngày việc cha?</span>
+              <button type="button" disabled={saving} className="tf-button-secondary" onClick={() => confirmPending(false)}>Không</button>
+              <button type="button" disabled={saving} className="tf-button-primary" onClick={() => confirmPending(true)}>Nới</button>
+            </div>
+          )}
           {pending.error && <p className="mt-1.5 text-xs font-medium text-red-600" role="alert">{pending.error}</p>}
           {pendingConflicts && pendingConflicts.length > 0 && (
             <ul className="mt-2 space-y-1">
@@ -1017,22 +1169,9 @@ function AddHere({ label, onClick }: { label: string; onClick: () => void }) {
 }
 
 function rowHeight(row: Row): number {
-  if (row.kind === "add") return ADD_H;
+  if (row.kind === "add" || row.kind === "addStep") return ADD_H;
   if (row.kind === "group" && row.depth > 0) return SUB_H;
   return ROW_H;
-}
-
-function emptyPlan(task: TaskDTO): TaskPlanDTO {
-  return {
-    taskId: task.id,
-    plannedStartOn: null,
-    plannedEndOn: null,
-    dueDate: task.dueDate,
-    planningVersion: 0,
-    taskUpdatedAt: task.updatedAt,
-    groupId: null,
-    canEditPlan: false,
-  };
 }
 
 function WeekLabels({ days, dw }: { days: ISODate[]; dw: number }) {

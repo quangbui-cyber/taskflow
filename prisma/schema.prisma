@@ -8,6 +8,7 @@ datasource db {
 }
 
 model User {
+  workRoleAssignments ProjectWorkRole[]
   sheetLinksCreated SheetLink[] @relation("SheetLinkCreator")
   scenarioLines              ScenarioCapacityLine[]       @relation("ScenarioLineExisting")
   scenarioRealizations       ScenarioRealization[]        @relation("ScenarioActualUser")
@@ -35,6 +36,7 @@ model User {
   workloadProgramGrants      WorkloadProgramCoordinator[]
   workloadAudits             WorkloadAudit[]
   timelineTemplates          TimelineTemplate[]
+  taskStepTemplates          TaskStepTemplate[]
   id                         String                       @id @default(cuid())
   email                      String                       @unique
   googleSub                  String?                      @unique
@@ -159,6 +161,7 @@ enum ProjectCategory {
 }
 
 model Project {
+  workRoleAssignments ProjectWorkRole[]
   sheetLink SheetLink?
   timelineGroups      TaskTimelineGroup[]
   milestones          ProjectMilestone[]
@@ -639,6 +642,11 @@ model Task {
   plannedStartOn        DateTime?                 @db.Date
   plannedEndOn          DateTime?                 @db.Date
   planningVersion       Int                       @default(0)
+  parentTaskId          String?
+  parentTask            Task?                     @relation("TaskParent", fields: [parentTaskId], references: [id], onDelete: NoAction)
+  subtasks              Task[]                    @relation("TaskParent")
+  shellFrom             DateTime?                 @db.Date
+  parentDatesMode       ParentDatesMode?
   timelineGroupId       String?
   timelineGroup         TaskTimelineGroup?        @relation(fields: [timelineGroupId], references: [id], onDelete: SetNull)
   timelineSuccessors    TaskDependency[]          @relation("TimelinePredecessor")
@@ -686,6 +694,7 @@ model Task {
   @@index([projectId, plannedStartOn, plannedEndOn])
   @@index([timelineGroupId])
   @@index([status, reviewStartedAt])
+  @@index([parentTaskId])
 }
 
 // Tệp đính kèm của task — BRIEF khi giao việc, RESULT khi bàn giao kết quả
@@ -1930,6 +1939,64 @@ model TimelineAudit {
 
   @@index([projectId, createdAt])
   @@index([sourceTaskId, createdAt])
+}
+
+enum ParentDatesMode {
+  AUTO
+  MANUAL
+}
+
+model WorkRole {
+  id                 String                 @id @default(cuid())
+  name               String
+  nameKey            String                 @unique
+  sortOrder          Int
+  active             Boolean                @default(true)
+  createdAt          DateTime               @default(now())
+  updatedAt          DateTime               @updatedAt
+  projectAssignments ProjectWorkRole[]
+  templateSteps      TaskStepTemplateStep[]
+}
+
+model ProjectWorkRole {
+  projectId String
+  project   Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  roleId    String
+  role      WorkRole @relation(fields: [roleId], references: [id], onDelete: Restrict)
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  updatedAt DateTime @updatedAt
+
+  @@id([projectId, roleId])
+  @@index([userId])
+}
+
+model TaskStepTemplate {
+  id      String                 @id @default(cuid())
+  ownerId String
+  owner   User                   @relation(fields: [ownerId], references: [id], onDelete: Restrict)
+  name    String
+  shared  Boolean                @default(false)
+  version Int                    @default(1)
+  steps   TaskStepTemplateStep[]
+
+  @@index([ownerId])
+  @@index([shared])
+}
+
+model TaskStepTemplateStep {
+  roleId     String?
+  role       WorkRole? @relation(fields: [roleId], references: [id], onDelete: Restrict)
+  templateId String
+  template   TaskStepTemplate @relation(fields: [templateId], references: [id], onDelete: Cascade)
+  key        String
+  title      String
+  dueOffset  Int?
+  roleLabel  String?
+  sortOrder  Int              @default(0)
+
+  @@id([templateId, key])
+  @@index([roleId])
 }
 
 model TimelineTemplate {

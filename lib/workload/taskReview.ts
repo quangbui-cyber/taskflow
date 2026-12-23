@@ -69,7 +69,7 @@ export function mutateTaskWithReview(db: WorkloadWriteDb, session: { id: string 
       const prior = await tx.taskReviewTransition.findUnique({ where: { idempotencyKey: key } });
       return prior?.taskId === task.id && prior.actorId === actor.id && prior.toStatus === status &&
         prior.taskUpdatedAt.getTime() === task.updatedAt.getTime()
-        ? { ok: true as const, previous: task, current: task, replay: true } : stale;
+        ? { ok: true as const, previous: task, current: task, replay: true, completedStepId: null } : stale;
     }
     const ready = status === "WAITING_APPROVAL" && task.status === "IN_PROGRESS" &&
       await taskReviewEntryEnabled(tx);
@@ -106,7 +106,8 @@ export function mutateTaskWithReview(db: WorkloadWriteDb, session: { id: string 
         after: { assigneeId: updated.assigneeId, executionParty: updated.executionParty, changedAt: now.toISOString() },
       } });
     }
-    return { ok: true as const, previous: task, current: updated, replay: false };
+    const completedStepId = updated.parentTaskId && status === "DONE" && task.status !== "DONE" ? task.id : null;
+    return { ok: true as const, previous: task, current: updated, replay: false, completedStepId };
   });
 }
 

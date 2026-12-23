@@ -53,6 +53,9 @@ export async function validateDependencyProposalTx(
   if (patch.edgeId && (!edge || edge.predecessorId !== patch.predecessorId || edge.successorId !== patch.successorId ||
     edge.version !== patch.expectedEdgeVersion)) return workloadFailure.STALE;
   if (patch.operation === "DELETE_DEPENDENCY") return { ok: true as const, edge, task: successor.task };
+  if (await tx.task.findFirst({ where: { parentTaskId: { in: [patch.predecessorId, patch.successorId] } }, select: { id: true } })) {
+    return { ...workloadFailure.INVALID, message: "Việc có bước không nối phụ thuộc được" };
+  }
   const calendar = await tx.workCalendarVersion.findUnique({ where: { id: patch.calendarVersionId } });
   if (!calendar || (calendar.projectId !== successor.task.projectId && calendar.projectId !== predecessor.task.projectId) ||
     calendar.effectiveFrom > workloadDate(effectiveOn) || !toWorkCalendar(calendar)) return workloadFailure.INVALID;

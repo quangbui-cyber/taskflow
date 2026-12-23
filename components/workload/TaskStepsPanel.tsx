@@ -1,49 +1,56 @@
 "use client";
 
-import { useEffect, useMemo, useState, useTransition, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, useTransition, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { CornerLeftUp, LayoutTemplate, ListChecks, Pencil, Plus, Trash2, UserRound, X } from "lucide-react";
 import Avatar from "@/components/Avatar";
 import { useInteraction } from "@/components/InteractionProvider";
+import { useTaskDialog } from "./taskDialogContext";
 import {
   addSubtaskAction,
   applyTaskTemplateAction,
-  deleteChecklistItemAction,
   deleteTaskTemplateAction,
+  getProjectRolesAction,
   getTaskStepsAction,
   getTaskTemplateAction,
+  listRolesAction,
   listTaskTemplatesAction,
-  saveChecklistItemAction,
   saveTaskTemplateAction,
+  setStepParentAction,
 } from "@/app/actions/workloadTimeline";
-import { STATUSES, type MemberDTO, type TaskDTO } from "@/lib/types";
+import { STATUSES, TASK_CANCELLED, type MemberDTO, type TaskDTO } from "@/lib/types";
 import {
-  TASK_STEP_KIND_LABELS,
-  type ChecklistItemDTO,
-  type TaskStepKind,
+  type ActionResult,
+  type RoleDTO,
+  type TaskStepSummaryDTO,
   type TaskStepsDTO,
   type TaskTemplateDTO,
   type TaskTemplateSummaryDTO,
   type WorkCalendarDTO,
 } from "@/lib/workload/stageAContract";
-import { diffDays, formatDayMonth, stepOffsetLabel, templateDate, todayVN } from "@/lib/workload/timelineDates";
+import { diffDays, formatDayMonth, isoToDateVN, stepOffsetLabel, templateDate, todayVN } from "@/lib/workload/timelineDates";
 
-type EditorStep = { id: number; title: string; kind: TaskStepKind; offset: string; role: string };
+type EditorStep = { id: number; title: string; offset: string; roleId: string; legacy: string | null };
 type EditorState = { id?: string; version?: number; name: string; shared: boolean; steps: EditorStep[] };
 type Mode = { kind: "pick" } | { kind: "edit"; editor: EditorState } | null;
 
-const STATUS_DOT: Record<string, string> = { TODO: "bg-zinc-300", IN_PROGRESS: "bg-blue-500", DONE: "bg-emerald-500" };
+const STATUS_DOT: Record<string, string> = { TODO: "bg-zinc-300", IN_PROGRESS: "bg-blue-500", DONE: "bg-emerald-500", CANCELLED: "bg-zinc-200" };
 
 let editorSeq = 1;
-const editorStep = (title = "", kind: TaskStepKind = "CHECKLIST", offset: number | null = null, role: string | null = null): EditorStep => ({
+const LEGACY_ROLE = "__legacy";
+const editorStep = (title = "", offset: number | null = null, roleId: string | null = null, legacy: string | null = null): EditorStep => ({
   id: editorSeq++,
   title,
-  kind,
   offset: offset === null ? "" : String(offset),
-  role: role ?? "",
+  roleId: roleId ?? (legacy ? LEGACY_ROLE : ""),
+  legacy: roleId ? null : legacy,
 });
 
 const shortName = (name: string) => name.trim().split(/\s+/).pop() ?? name;
+
+function refusal(result: Extract<ActionResult<unknown>, { ok: false }>) {
+  return result.blockers?.length ? result.message + ": " + result.blockers.join(", ") : result.message;
+}
 
 /** Ô chọn PIC gọn: avatar và tên ngắn, để trống hiện nhãn gợi ý (vai trò hoặc Theo việc). */
 function PicSelect({
@@ -52,6 +59,7 @@ function PicSelect({
   placeholder,
   label,
   disabled,
+  attention,
   onChange,
 }: {
   value: string | null;
@@ -59,13 +67,16 @@ function PicSelect({
   placeholder: string;
   label: string;
   disabled?: boolean;
+  /** Còn trống mà cần chọn: viền brand. */
+  attention?: boolean;
   onChange: (userId: string | null) => void;
 }) {
   const member = value ? members.find((item) => item.userId === value) : null;
+  const flagged = Boolean(attention && !member);
   return (
     <span
-      className={`relative inline-flex h-7 w-[118px] shrink-0 items-center gap-1.5 rounded-[6px] px-1.5 text-xs focus-within:ring-1 focus-within:ring-brand-300 ${
-        disabled ? "" : "hover:bg-zinc-100"
+      className={`relative inline-flex h-7 w-[118px] shrink-0 items-center gap-1.5 rounded-[6px] px-1.5 text-xs transition-colors duration-150 focus-within:ring-1 focus-within:ring-brand-300 ${
+        flagged ? "bg-brand-50 ring-1 ring-brand-300" : disabled ? "" : "hover:bg-zinc-100"
       }`}
       title={member?.user.name ?? placeholder}
     >
@@ -76,7 +87,7 @@ function PicSelect({
           <UserRound size={11} />
         </span>
       )}
-      <span className={`min-w-0 truncate ${member ? "text-zinc-700" : "text-zinc-400"}`}>{member ? shortName(member.user.name) : placeholder}</span>
+      <span className={`min-w-0 truncate ${member ? "text-zinc-700" : flagged ? "font-medium text-brand-700" : "text-zinc-400"}`}>{member ? shortName(member.user.name) : placeholder}</span>
       <select
         value={value ?? ""}
         disabled={disabled}
@@ -95,13 +106,14 @@ function PicSelect({
   );
 }
 
-/** W-63: checklist và việc con của một việc, áp template việc và lưu thành template. */
+/** W-63: các bước của một việc, áp template việc và lưu thành template. */
 export default function TaskStepsPanel({
   projectId,
   task,
   tasks,
   members,
   calendar,
+  stepSummaries,
   onOpenTask,
 }: {
   projectId: string;
@@ -109,15 +121,18 @@ export default function TaskStepsPanel({
   tasks: TaskDTO[];
   members: MemberDTO[];
   calendar: WorkCalendarDTO | null;
+  stepSummaries: TaskStepSummaryDTO[];
   onOpenTask: (taskId: string) => void;
 }) {
   const router = useRouter();
   const { notify } = useInteraction();
+  const dialog = useTaskDialog();
   const [data, setData] = useState<TaskStepsDTO | null>(null);
   const [mode, setMode] = useState<Mode>(null);
   const [error, setError] = useState<string | null>(null);
-  const [checkTitle, setCheckTitle] = useState("");
   const [subTitle, setSubTitle] = useState("");
+  const [attaching, setAttaching] = useState(false);
+  const [closeLater, setCloseLater] = useState(false);
   const [pending, startTransition] = useTransition();
 
   useEffect(() => {
@@ -134,6 +149,15 @@ export default function TaskStepsPanel({
 
   const taskById = useMemo(() => new Map(tasks.map((item) => [item.id, item])), [tasks]);
   const memberById = useMemo(() => new Map(members.map((member) => [member.userId, member])), [members]);
+  const liveStatuses = data && !data.parentTaskId ? data.subtasks.map((sub) =>
+    taskById.get(sub.taskId)?.status ?? sub.status).filter((status) => status !== TASK_CANCELLED) : null;
+  const liveTotal = liveStatuses?.length ?? -1;
+  const liveDone = liveStatuses?.filter((status) => status === "DONE").length ?? 0;
+  const reportSteps = dialog?.reportSteps;
+  useEffect(() => {
+    reportSteps?.(liveTotal >= 0 ? { projectId, done: liveDone, total: liveTotal } : null);
+  }, [reportSteps, projectId, liveDone, liveTotal]);
+  useEffect(() => () => reportSteps?.(null), [reportSteps]);
 
   if (!data) {
     return error ? <p className="text-xs font-medium text-red-600">{error}</p> : null;
@@ -141,68 +165,23 @@ export default function TaskStepsPanel({
 
   const isSubtask = Boolean(data.parentTaskId);
   const parent = data.parentTaskId ? taskById.get(data.parentTaskId) : null;
-  const subtasks = data.subtasks.map((sub) => ({ ...sub, status: taskById.get(sub.taskId)?.status ?? sub.status, title: taskById.get(sub.taskId)?.title ?? sub.title }));
-  const done = data.checklist.filter((item) => item.done).length + subtasks.filter((sub) => sub.status === "DONE").length;
-  const total = data.checklist.length + subtasks.length;
+  const subtasks = data.subtasks.map((sub) => ({
+    ...sub,
+    status: taskById.get(sub.taskId)?.status ?? sub.status,
+    title: taskById.get(sub.taskId)?.title ?? sub.title,
+    assigneeId: taskById.get(sub.taskId)?.assigneeId ?? sub.assigneeId,
+  }));
+  const activeSubtasks = subtasks.filter((sub) => sub.status !== TASK_CANCELLED);
+  const done = activeSubtasks.filter((sub) => sub.status === "DONE").length;
+  const total = activeSubtasks.length;
   const today = todayVN();
+  const steps = new Set(stepSummaries.filter(({ parentTaskId }) => parentTaskId).map(({ taskId }) => taskId));
+  const parentCandidates = tasks.filter((item) =>
+    item.id !== task.id && item.status !== TASK_CANCELLED && item.status !== "DONE" && !steps.has(item.id));
 
   function refresh(next?: TaskStepsDTO) {
     if (next) setData(next);
     router.refresh();
-  }
-
-  function saveItem(item: ChecklistItemDTO, patch: Partial<Pick<ChecklistItemDTO, "done" | "title" | "assigneeId">>) {
-    setError(null);
-    const optimistic = { ...item, ...patch };
-    setData((current) => current && { ...current, checklist: current.checklist.map((entry) => (entry.id === item.id ? optimistic : entry)) });
-    startTransition(async () => {
-      const result = await saveChecklistItemAction(projectId, {
-        id: item.id,
-        expectedVersion: item.version,
-        taskId: task.id,
-        title: optimistic.title,
-        done: optimistic.done,
-        dueOn: item.dueOn,
-        assigneeId: optimistic.assigneeId,
-      });
-      if (!result.ok) {
-        setError(result.message);
-        setData((current) => current && { ...current, checklist: current.checklist.map((entry) => (entry.id === item.id ? item : entry)) });
-        return;
-      }
-      setData((current) => current && { ...current, checklist: current.checklist.map((entry) => (entry.id === item.id ? result.data : entry)) });
-      router.refresh();
-    });
-  }
-
-  function removeItem(item: ChecklistItemDTO) {
-    setError(null);
-    startTransition(async () => {
-      const result = await deleteChecklistItemAction(projectId, item.id, item.version);
-      if (!result.ok) {
-        setError(result.message);
-        return;
-      }
-      setData((current) => current && { ...current, checklist: current.checklist.filter((entry) => entry.id !== item.id) });
-      router.refresh();
-    });
-  }
-
-  function addItem(event: FormEvent) {
-    event.preventDefault();
-    const title = checkTitle.trim();
-    if (!title) return;
-    setError(null);
-    startTransition(async () => {
-      const result = await saveChecklistItemAction(projectId, { taskId: task.id, title, done: false, dueOn: null, assigneeId: null });
-      if (!result.ok) {
-        setError(result.message);
-        return;
-      }
-      setCheckTitle("");
-      setData((current) => current && { ...current, checklist: [...current.checklist, result.data] });
-      router.refresh();
-    });
   }
 
   function addSub(event: FormEvent) {
@@ -213,12 +192,27 @@ export default function TaskStepsPanel({
     startTransition(async () => {
       const result = await addSubtaskAction(projectId, task.id, title);
       if (!result.ok) {
-        setError(result.message);
+        setError(refusal(result));
         return;
       }
       setSubTitle("");
       setData((current) => current && { ...current, subtasks: [...current.subtasks, result.data] });
       router.refresh();
+    });
+  }
+
+  function setParent(parentTaskId: string | null) {
+    setError(null);
+    startTransition(async () => {
+      const result = await setStepParentAction(projectId, task.id, parentTaskId);
+      if (!result.ok) {
+        setError(refusal(result));
+        return;
+      }
+      setAttaching(false);
+      const title = parentTaskId ? taskById.get(parentTaskId)?.title : null;
+      notify(title ? 'Đã gắn vào "' + title + '"' : "Đã tách khỏi việc cha");
+      refresh(result.data);
     });
   }
 
@@ -230,10 +224,7 @@ export default function TaskStepsPanel({
       editor: {
         name: task.title,
         shared: false,
-        steps: [
-          ...data!.checklist.map((item) => editorStep(item.title, "CHECKLIST", offsetOf(item.dueOn))),
-          ...subtasks.map((sub) => editorStep(sub.title, "SUBTASK", offsetOf(sub.plannedEndOn))),
-        ],
+        steps: activeSubtasks.map((sub) => editorStep(sub.title, offsetOf(sub.plannedEndOn ?? sub.dueOn ?? null))),
       },
     });
   }
@@ -246,8 +237,14 @@ export default function TaskStepsPanel({
           <h2 id={`steps-${task.id}`} className="text-sm font-semibold text-zinc-900">Các bước</h2>
           {total > 0 && <span className="text-xs tabular-nums text-zinc-400">{done}/{total}</span>}
         </div>
-        {data.canEdit && mode === null && (
+        {data.canEdit && !isSubtask && mode === null && (
           <div className="flex items-center gap-1">
+            {!subtasks.length && !attaching && (
+              <button type="button" onClick={() => { setError(null); setAttaching(true); }}
+                className="rounded-[7px] px-2 py-1 text-xs font-medium text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900">
+                Thuộc việc
+              </button>
+            )}
             {total > 0 && (
               <button type="button" onClick={openSaveAsTemplate} className="rounded-[7px] px-2 py-1 text-xs font-medium text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900">
                 Lưu thành template
@@ -266,11 +263,43 @@ export default function TaskStepsPanel({
       </div>
 
       {parent && (
-        <button type="button" onClick={() => onOpenTask(parent.id)} className="mb-3 inline-flex max-w-full items-center gap-1.5 text-xs text-zinc-500 hover:text-zinc-900">
-          <CornerLeftUp size={13} aria-hidden="true" />
-          <span className="truncate">Việc con của <span className="font-medium text-zinc-700">{parent.title}</span></span>
-        </button>
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+          <button type="button" onClick={() => onOpenTask(parent.id)} className="inline-flex min-w-0 max-w-full items-center gap-1.5 text-xs text-zinc-500 hover:text-zinc-900">
+            <CornerLeftUp size={13} aria-hidden="true" />
+            <span className="truncate">Bước của <span className="font-medium text-zinc-700">{parent.title}</span></span>
+          </button>
+          {data.canEdit && (
+            <button type="button" disabled={pending} onClick={() => setParent(null)}
+              className="shrink-0 rounded-[7px] px-2 py-1 text-xs font-medium text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900">
+              Tách khỏi việc cha
+            </button>
+          )}
+        </div>
       )}
+
+      {attaching && mode === null && !isSubtask && !subtasks.length && (
+        <div className="tf-popover-enter mb-3 flex items-center gap-2">
+          <select autoFocus value="" disabled={pending} onChange={(event) => event.target.value && setParent(event.target.value)}
+            className="tf-field !min-h-9 min-w-0 flex-1 !px-2 text-sm" aria-label="Thuộc việc">
+            <option value="" disabled>Chọn việc cha</option>
+            {parentCandidates.map((item) => {
+              const pic = item.assigneeId ? memberById.get(item.assigneeId)?.user.name : null;
+              const due = item.dueDate ? "hạn " + formatDayMonth(isoToDateVN(item.dueDate)) : null;
+              return <option key={item.id} value={item.id}>{[item.title, pic ?? "Chưa giao", due].filter(Boolean).join(" · ")}</option>;
+            })}
+          </select>
+          <button type="button" onClick={() => { setAttaching(false); setError(null); }} className="tf-button-secondary !min-h-9 !px-3 text-xs">Huỷ</button>
+        </div>
+      )}
+
+      {dialog?.canMarkDone && !isSubtask && mode === null && total > 0 && done === total &&
+        task.status !== "DONE" && dialog.status !== "DONE" && !closeLater && (
+          <div className="tf-popover-enter mb-3 flex items-center gap-2 rounded-[10px] bg-brand-50 px-3 py-2" role="group" aria-label="Đóng việc cha">
+            <span className="min-w-0 flex-1 text-sm font-medium text-zinc-800">Đóng việc cha?</span>
+            <button type="button" onClick={() => setCloseLater(true)} className="px-1.5 text-xs font-medium text-zinc-500 hover:text-zinc-900">Để sau</button>
+            <button type="button" onClick={dialog.markDone} className="tf-button-primary !min-h-7 !px-3 !py-0.5 text-xs">Đóng</button>
+          </div>
+        )}
 
       {total > 0 && (
         <div className="mb-3 h-1 overflow-hidden rounded-full bg-zinc-100" aria-hidden="true">
@@ -284,7 +313,6 @@ export default function TaskStepsPanel({
           taskId={task.id}
           anchor={data.anchorDate}
           calendar={calendar}
-          subtaskAllowed={!isSubtask}
           members={members}
           onCancel={() => setMode(null)}
           onEdit={(editor) => setMode({ kind: "edit", editor })}
@@ -307,99 +335,45 @@ export default function TaskStepsPanel({
         />
       )}
 
-      {mode === null && (
-        <div className="space-y-4">
-          <div>
-            <ul className="space-y-0.5">
-              {data.checklist.map((item) => {
-                const late = Boolean(item.dueOn && !item.done && item.dueOn < today);
-                return (
-                  <li key={item.id} className="group/check flex min-h-8 items-center gap-2.5 rounded-[7px] px-1 hover:bg-zinc-50">
-                    <input
-                      type="checkbox"
-                      checked={item.done}
-                      disabled={!data.canEdit}
-                      onChange={(event) => saveItem(item, { done: event.target.checked })}
-                      aria-label={item.title}
-                      className="h-4 w-4 shrink-0 accent-brand-500"
-                    />
-                    <span className={`min-w-0 flex-1 truncate text-sm ${item.done ? "text-zinc-400 line-through" : "text-zinc-800"}`}>{item.title}</span>
-                    <PicSelect
-                      value={item.assigneeId}
-                      members={members}
-                      placeholder="Theo việc"
-                      label={`PIC của bước ${item.title}`}
-                      disabled={!data.canEdit}
-                      onChange={(assigneeId) => saveItem(item, { assigneeId })}
-                    />
-                    {item.dueOn && (
-                      <span className={`shrink-0 text-xs tabular-nums ${late ? "rounded-[5px] bg-red-50 px-1 font-semibold text-red-700" : "text-zinc-400"}`}>
-                        {formatDayMonth(item.dueOn)}
+      {mode === null && !isSubtask && (
+        <div>
+          <ul className="space-y-0.5">
+            {subtasks.map((sub) => {
+              const assignee = sub.assigneeId ? memberById.get(sub.assigneeId) : null;
+              const status = STATUSES.find((item) => item.key === sub.status);
+              const cancelled = sub.status === TASK_CANCELLED;
+              const isDone = sub.status === "DONE";
+              const displayDate = sub.plannedEndOn ?? sub.dueOn ?? null;
+              const late = Boolean(displayDate && !isDone && !cancelled && displayDate < today);
+              return (
+                <li key={sub.taskId}>
+                  <button type="button" onClick={() => onOpenTask(sub.taskId)} className="flex min-h-8 w-full items-center gap-2.5 rounded-[7px] px-1 text-left hover:bg-zinc-50">
+                    <span className={`h-2 w-2 shrink-0 rounded-full ${STATUS_DOT[sub.status] ?? "bg-zinc-300"}`} title={cancelled ? "Đã huỷ" : status?.label} aria-hidden="true" />
+                    <span className={`min-w-0 flex-1 truncate text-sm ${isDone || cancelled ? "text-zinc-400 line-through" : "text-zinc-800"}`}>{sub.title}</span>
+                    <span className="sr-only">{cancelled ? "Đã huỷ" : status?.label}</span>
+                    {assignee && <Avatar id={assignee.userId} name={assignee.user.name} avatarUrl={assignee.user.avatarUrl} className="h-5 w-5 shrink-0 text-[9px]" />}
+                    {displayDate && (
+                      <span className={`w-11 shrink-0 text-right text-xs tabular-nums ${late ? "rounded-[5px] bg-red-50 px-1 font-semibold text-red-700" : "text-zinc-400"}`}>
+                        {formatDayMonth(displayDate)}
                       </span>
                     )}
-                    {data.canEdit && (
-                      <button
-                        type="button"
-                        onClick={() => removeItem(item)}
-                        className="shrink-0 rounded-[5px] p-1 text-zinc-300 opacity-0 transition-opacity duration-150 hover:text-red-600 focus-visible:opacity-100 group-hover/check:opacity-100"
-                        aria-label={`Xoá bước ${item.title}`}
-                      >
-                        <X size={13} aria-hidden="true" />
-                      </button>
-                    )}
-                  </li>
-                );
-              })}
-            </ul>
-            {data.canEdit && (
-              <form onSubmit={addItem} className="mt-1 flex items-center gap-2.5 px-1">
-                <Plus size={16} className="shrink-0 text-zinc-300" aria-hidden="true" />
-                <input
-                  value={checkTitle}
-                  onChange={(event) => setCheckTitle(event.target.value)}
-                  placeholder="Thêm bước"
-                  aria-label="Thêm bước checklist"
-                  disabled={pending}
-                  className="min-h-8 min-w-0 flex-1 bg-transparent text-sm text-zinc-800 outline-none placeholder:text-zinc-400"
-                />
-              </form>
-            )}
-          </div>
-
-          {!isSubtask && (subtasks.length > 0 || data.canEdit) && (
-            <div>
-              <h3 className="mb-1 text-xs font-medium text-zinc-500">Việc con{subtasks.length > 0 && ` · ${subtasks.length}`}</h3>
-              <ul className="space-y-0.5">
-                {subtasks.map((sub) => {
-                  const assignee = sub.assigneeId ? memberById.get(sub.assigneeId) : null;
-                  const status = STATUSES.find((item) => item.key === sub.status);
-                  return (
-                    <li key={sub.taskId}>
-                      <button type="button" onClick={() => onOpenTask(sub.taskId)} className="flex min-h-8 w-full items-center gap-2.5 rounded-[7px] px-1 text-left hover:bg-zinc-50">
-                        <span className={`h-2 w-2 shrink-0 rounded-full ${STATUS_DOT[sub.status] ?? "bg-zinc-300"}`} title={status?.label} aria-hidden="true" />
-                        <span className={`min-w-0 flex-1 truncate text-sm ${sub.status === "DONE" ? "text-zinc-400 line-through" : "text-zinc-800"}`}>{sub.title}</span>
-                        <span className="sr-only">{status?.label}</span>
-                        {assignee && <Avatar id={assignee.userId} name={assignee.user.name} avatarUrl={assignee.user.avatarUrl} className="h-5 w-5 shrink-0 text-[9px]" />}
-                        <span className="w-10 shrink-0 text-right text-xs tabular-nums text-zinc-400">{sub.plannedEndOn ? formatDayMonth(sub.plannedEndOn) : ""}</span>
-                      </button>
-                    </li>
-                  );
-                })}
-              </ul>
-              {data.canEdit && (
-                <form onSubmit={addSub} className="mt-1 flex items-center gap-2.5 px-1">
-                  <Plus size={16} className="shrink-0 text-zinc-300" aria-hidden="true" />
-                  <input
-                    value={subTitle}
-                    onChange={(event) => setSubTitle(event.target.value)}
-                    placeholder="Thêm việc con"
-                    aria-label="Thêm việc con"
-                    disabled={pending}
-                    className="min-h-8 min-w-0 flex-1 bg-transparent text-sm text-zinc-800 outline-none placeholder:text-zinc-400"
-                  />
-                </form>
-              )}
-            </div>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+          {data.canEdit && (
+            <form onSubmit={addSub} className="mt-1 flex items-center gap-2.5 px-1">
+              <Plus size={16} className="shrink-0 text-zinc-300" aria-hidden="true" />
+              <input
+                value={subTitle}
+                onChange={(event) => setSubTitle(event.target.value)}
+                placeholder="Thêm bước"
+                aria-label="Thêm bước"
+                disabled={pending}
+                className="min-h-8 min-w-0 flex-1 bg-transparent text-sm text-zinc-800 outline-none placeholder:text-zinc-400"
+              />
+            </form>
           )}
         </div>
       )}
@@ -414,7 +388,6 @@ function TemplatePicker({
   taskId,
   anchor,
   calendar,
-  subtaskAllowed,
   members,
   onCancel,
   onEdit,
@@ -424,7 +397,6 @@ function TemplatePicker({
   taskId: string;
   anchor: string | null;
   calendar: WorkCalendarDTO | null;
-  subtaskAllowed: boolean;
   members: MemberDTO[];
   onCancel: () => void;
   onEdit: (editor: EditorState) => void;
@@ -434,7 +406,13 @@ function TemplatePicker({
   const [templates, setTemplates] = useState<TaskTemplateSummaryDTO[] | null>(null);
   const [detail, setDetail] = useState<TaskTemplateDTO | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
+  /** PIC sửa riêng từng dòng, theo stepKey. Chỉ dùng cho lần áp này. */
   const [assignees, setAssignees] = useState<Record<string, string | null>>({});
+  /** W-64: người chọn theo vai trò trong lần áp này. Thiếu thì lấy theo dự án; không lưu ngược vào dự án. */
+  const [roleChoice, setRoleChoice] = useState<Record<string, string | null>>({});
+  const templateRequest = useRef<{ id: string } | null>(null);
+  const [roles, setRoles] = useState<RoleDTO[]>([]);
+  const [projectRoles, setProjectRoles] = useState<Map<string, string | null>>(new Map());
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
@@ -442,21 +420,27 @@ function TemplatePicker({
   const dateOf = (offset: number | null) => (offset !== null && anchor ? templateDate(anchor, offset, calendar).date : null);
 
   function choose(id: string) {
+    if (templateRequest.current?.id === id) return;
+    const request = { id };
+    templateRequest.current = request;
     setError(null);
     startTransition(async () => {
       const result = await getTaskTemplateAction(id);
+      if (templateRequest.current !== request) return;
       if (!result.ok) {
+        templateRequest.current = null;
         setError(result.message);
         return;
       }
       setDetail(result.data);
       setAssignees({});
+      setRoleChoice({});
       // Bước đã qua hạn mặc định bỏ chọn, như việc đã qua ở template sự kiện W-55.
-      const pastOrBlocked = (step: TaskTemplateDTO["steps"][number]) => {
+      const past = (step: TaskTemplateDTO["steps"][number]) => {
         const date = dateOf(step.dueOffset);
-        return (!subtaskAllowed && step.kind === "SUBTASK") || Boolean(date && date < today);
+        return Boolean(date && date < today);
       };
-      setSelected(new Set(result.data.steps.filter((step) => !pastOrBlocked(step)).map((step) => step.key)));
+      setSelected(new Set(result.data.steps.filter((step) => !past(step)).map((step) => step.key)));
     });
   }
 
@@ -476,16 +460,45 @@ function TemplatePicker({
 
   useEffect(() => {
     load();
+    let cancelled = false;
+    Promise.all([listRolesAction(), getProjectRolesAction(projectId)]).then(([roleResult, projectResult]) => {
+      if (cancelled) return;
+      if (roleResult.ok) setRoles(roleResult.data);
+      if (projectResult.ok) setProjectRoles(new Map(projectResult.data.map((item) => [item.roleId, item.userId])));
+    });
+    return () => {
+      cancelled = true;
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  const roleUser = (roleId: string) => (roleId in roleChoice ? roleChoice[roleId] : projectRoles.get(roleId) ?? null);
+  const picOf = (step: TaskTemplateDTO["steps"][number]) =>
+    step.key in assignees ? assignees[step.key] : step.roleId ? roleUser(step.roleId) : null;
+  const usedRoles = detail
+    ? [...new Map(detail.steps.filter((step) => step.roleId).map((step) => [step.roleId!, roles.find((role) => role.id === step.roleId)?.name ?? step.roleLabel ?? ""])).entries()]
+    : [];
+  const roleSelected = (roleId: string) => Boolean(detail?.steps.some((step) => step.roleId === roleId && selected.has(step.key)));
+  const unresolved = detail ? detail.steps.filter((step) => step.roleId && selected.has(step.key) && !picOf(step)) : [];
+
+  function chooseRolePerson(roleId: string, userId: string | null) {
+    setRoleChoice((current) => ({ ...current, [roleId]: userId }));
+    // Đổi người theo vai trò thì mọi dòng cùng vai trò đổi theo, bỏ PIC sửa riêng của các dòng đó.
+    setAssignees((current) => {
+      const next = { ...current };
+      for (const step of detail?.steps ?? []) if (step.roleId === roleId) delete next[step.key];
+      return next;
+    });
+  }
+
   function apply() {
-    if (!detail) return;
+    if (!detail || unresolved.length) return;
     setError(null);
+    const chosen = Object.fromEntries(detail.steps.filter((step) => selected.has(step.key)).map((step) => [step.key, picOf(step)]));
     startTransition(async () => {
-      const result = await applyTaskTemplateAction(projectId, { taskId, templateId: detail.id, templateVersion: detail.version, stepKeys: [...selected], assignees });
+      const result = await applyTaskTemplateAction(projectId, { taskId, templateId: detail.id, templateVersion: detail.version, stepKeys: [...selected], assignees: chosen });
       if (!result.ok) {
-        setError(result.message);
+        setError(refusal(result));
         return;
       }
       onApplied(result.data, detail.name, selected.size);
@@ -525,7 +538,7 @@ function TemplatePicker({
                 }`}
               >
                 {item.name}
-                <span className="tabular-nums text-zinc-400">{item.checklistCount + item.subtaskCount}</span>
+                <span className="tabular-nums text-zinc-400">{item.stepCount}</span>
                 {item.isMine && !item.shared && <span className="text-zinc-400">· Riêng tư</span>}
               </button>
             );
@@ -562,7 +575,7 @@ function TemplatePicker({
                           version: detail.version,
                           name: detail.name,
                           shared: detail.shared,
-                          steps: detail.steps.map((step) => editorStep(step.title, step.kind, step.dueOffset, step.roleLabel)),
+                          steps: detail.steps.map((step) => editorStep(step.title, step.dueOffset, step.roleId, step.roleId ? null : step.roleLabel)),
                         })
                       }
                       className="tf-icon-button !h-7 !min-h-7 !w-7"
@@ -578,18 +591,36 @@ function TemplatePicker({
               </span>
             )}
           </div>
+          {usedRoles.length > 0 && (
+            <div className="mb-1 flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-zinc-100 px-1 pb-2" role="group" aria-label="Người theo vai trò">
+              {usedRoles.map(([roleId, name]) => {
+                const active = roleSelected(roleId);
+                return (
+                  <span key={roleId} className={`inline-flex items-center gap-1 transition-opacity duration-150 ${active ? "" : "opacity-50"}`}>
+                    <span className="text-xs font-medium text-zinc-500">{name}</span>
+                    <PicSelect
+                      value={roleUser(roleId)}
+                      members={members}
+                      placeholder="Chọn người"
+                      label={`Người giữ vai trò ${name}`}
+                      attention={active}
+                      onChange={(userId) => chooseRolePerson(roleId, userId)}
+                    />
+                  </span>
+                );
+              })}
+            </div>
+          )}
           <ul>
             {detail.steps.map((step) => {
-              const blocked = step.kind === "SUBTASK" && !subtaskAllowed;
               const date = dateOf(step.dueOffset);
               const past = Boolean(date && date < today);
               return (
                 <li key={step.key}>
-                  <label className={`flex min-h-8 items-center gap-2.5 rounded-[7px] px-1 text-sm ${blocked ? "text-zinc-400" : "hover:bg-zinc-50"}`} title={blocked ? "Việc con không có việc con" : undefined}>
+                  <label className="flex min-h-8 items-center gap-2.5 rounded-[7px] px-1 text-sm hover:bg-zinc-50">
                     <input
                       type="checkbox"
                       checked={selected.has(step.key)}
-                      disabled={blocked}
                       onChange={(event) =>
                         setSelected((current) => {
                           const next = new Set(current);
@@ -601,17 +632,16 @@ function TemplatePicker({
                       className="h-4 w-4 shrink-0 accent-brand-500"
                     />
                     <span className={`min-w-0 flex-1 truncate ${past ? "text-zinc-400" : ""}`}>{step.title}</span>
-                    {step.kind === "SUBTASK" && <span className="tf-badge shrink-0 bg-blue-50 text-blue-700">{TASK_STEP_KIND_LABELS.SUBTASK}</span>}
                     <PicSelect
-                      value={assignees[step.key] ?? null}
+                      value={picOf(step)}
                       members={members}
-                      placeholder={step.roleLabel ?? "Theo việc"}
+                      placeholder={step.roleId ? "Chọn người" : step.roleLabel ?? "Theo việc"}
                       label={`PIC của bước ${step.title}`}
-                      disabled={blocked}
+                      attention={Boolean(step.roleId && selected.has(step.key))}
                       onChange={(userId) => setAssignees((current) => ({ ...current, [step.key]: userId }))}
                     />
-                    {past && <span className="shrink-0 text-xs text-zinc-400">đã qua</span>}
-                    <span className="w-10 shrink-0 text-right text-xs tabular-nums text-zinc-400">{step.dueOffset !== null ? stepOffsetLabel(step.dueOffset) : ""}</span>
+                    {past && <span className="hidden shrink-0 text-xs text-zinc-400 sm:inline">đã qua</span>}
+                    <span className="hidden w-10 shrink-0 text-right text-xs tabular-nums text-zinc-400 sm:inline">{step.dueOffset !== null ? stepOffsetLabel(step.dueOffset) : ""}</span>
                     <span className="w-10 shrink-0 text-right text-xs tabular-nums text-zinc-600">{date ? formatDayMonth(date) : ""}</span>
                   </label>
                 </li>
@@ -625,7 +655,7 @@ function TemplatePicker({
 
       <div className="flex justify-end gap-2">
         <button type="button" onClick={onCancel} className="tf-button-secondary !min-h-8 !px-3 !py-1 text-xs">Huỷ</button>
-        <button type="button" onClick={apply} disabled={!detail || !selected.size || pending} className="tf-button-primary !min-h-8 !px-3 !py-1 text-xs">
+        <button type="button" onClick={apply} disabled={!detail || !selected.size || unresolved.length > 0 || pending} className="tf-button-primary !min-h-8 !px-3 !py-1 text-xs">
           Thêm {selected.size} bước
         </button>
       </div>
@@ -645,8 +675,19 @@ function TemplateEditor({
   const [name, setName] = useState(initial.name);
   const [shared, setShared] = useState(initial.shared);
   const [list, setList] = useState<EditorStep[]>(initial.steps.length ? initial.steps : [editorStep()]);
+  const [roles, setRoles] = useState<RoleDTO[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
+
+  useEffect(() => {
+    let cancelled = false;
+    listRolesAction().then((result) => {
+      if (!cancelled && result.ok) setRoles(result.data);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const update = (id: number, patch: Partial<EditorStep>) => setList((current) => current.map((step) => (step.id === id ? { ...step, ...patch } : step)));
 
@@ -666,9 +707,9 @@ function TemplateEditor({
         shared,
         steps: list.map((step) => ({
           title: step.title,
-          kind: step.kind,
           dueOffset: step.offset.trim() ? Number(step.offset) : null,
-          roleLabel: step.role.trim() || null,
+          roleId: step.roleId && step.roleId !== LEGACY_ROLE ? step.roleId : null,
+          roleLabel: step.roleId === LEGACY_ROLE ? step.legacy : null,
         })),
       });
       if (!result.ok) {
@@ -699,7 +740,6 @@ function TemplateEditor({
 
       <div className="rounded-[10px] bg-white ring-1 ring-zinc-200">
         <div className="flex items-center gap-2 border-b border-zinc-100 px-2 py-1.5 text-[11px] font-medium text-zinc-400">
-          <span className="w-[96px] shrink-0">Dạng</span>
           <span className="min-w-0 flex-1">Bước</span>
           <span className="w-24 shrink-0">Vai trò</span>
           <span className="w-16 shrink-0 text-right">Hạn (H±)</span>
@@ -708,15 +748,6 @@ function TemplateEditor({
         <ul>
           {list.map((step) => (
             <li key={step.id} className="flex items-center gap-2 border-b border-zinc-100 px-2 py-1 last:border-b-0">
-              <select
-                value={step.kind}
-                onChange={(event) => update(step.id, { kind: event.target.value as TaskStepKind })}
-                aria-label="Dạng bước"
-                className="w-[96px] shrink-0 rounded-[6px] bg-transparent py-1 text-xs text-zinc-700 outline-none hover:bg-zinc-50"
-              >
-                <option value="CHECKLIST">{TASK_STEP_KIND_LABELS.CHECKLIST}</option>
-                <option value="SUBTASK">{TASK_STEP_KIND_LABELS.SUBTASK}</option>
-              </select>
               <input
                 value={step.title}
                 onChange={(event) => update(step.id, { title: event.target.value })}
@@ -724,13 +755,22 @@ function TemplateEditor({
                 aria-label="Tên bước"
                 className="min-h-8 min-w-0 flex-1 bg-transparent text-sm text-zinc-800 outline-none placeholder:text-zinc-300"
               />
-              <input
-                value={step.role}
-                onChange={(event) => update(step.id, { role: event.target.value })}
-                placeholder="Vai trò"
+              <select
+                value={step.roleId}
+                onChange={(event) => update(step.id, { roleId: event.target.value })}
                 aria-label="Vai trò phụ trách"
-                className="w-24 shrink-0 rounded-[6px] bg-zinc-50 px-2 py-1 text-xs text-zinc-700 outline-none placeholder:text-zinc-300 focus:bg-white focus:ring-1 focus:ring-brand-300"
-              />
+                className={`w-24 shrink-0 cursor-pointer truncate rounded-[6px] bg-zinc-50 px-1.5 py-1 text-xs outline-none focus:bg-white focus:ring-1 focus:ring-brand-300 ${step.roleId ? "text-zinc-700" : "text-zinc-400"}`}
+              >
+                <option value="">Vai trò</option>
+                {roles
+                  .filter((role) => role.active || role.id === step.roleId)
+                  .map((role) => (
+                    <option key={role.id} value={role.id}>
+                      {role.name}
+                    </option>
+                  ))}
+                {step.legacy && <option value={LEGACY_ROLE}>{step.legacy}</option>}
+              </select>
               <input
                 value={step.offset}
                 onChange={(event) => update(step.id, { offset: event.target.value })}

@@ -77,7 +77,7 @@ export default function ProjectTaskViews({
     if (!plan) return null;
     return (
       <TaskPlanPanel
-        key={`${task.id}-${plan.planningVersion}`}
+        key={`${task.id}-${plan.planningVersion}-${plan.parentDatesMode}-${plan.rollupStartOn}-${plan.rollupEndOn}`}
         projectId={projectId}
         planningEnabled={reviewEnabled}
         plan={plan}
@@ -89,7 +89,8 @@ export default function ProjectTaskViews({
   };
 
   const stepsSectionFor = (task: TaskDTO, open: (taskId: string) => void) => (
-    <TaskStepsPanel key={task.id} projectId={projectId} task={task} tasks={tasks} members={members} calendar={timeline.calendar} onOpenTask={open} />
+    <TaskStepsPanel key={task.id} projectId={projectId} task={task} tasks={tasks} members={members} calendar={timeline.calendar}
+      stepSummaries={timeline.taskSteps} onOpenTask={open} />
   );
 
   const eventDate = pickEventDate(
@@ -144,12 +145,14 @@ export default function ProjectTaskViews({
           reviewEnabled={reviewEnabled}
           initialTaskId={openTaskId}
           plans={plans}
+          taskSteps={timeline.taskSteps}
           planSectionFor={planSectionFor}
           onOpenTaskChange={openTask}
           stepsSectionFor={stepsSectionFor}
         />
       ) : (
         <ProjectTimeline
+          currentUserId={currentUserId}
           projectId={projectId}
           tasks={tasks}
           members={members}
@@ -157,6 +160,7 @@ export default function ProjectTaskViews({
           showExecutionParty={reviewEnabled || tasks.some((task) => (task.executionParty ?? "COMPANY") !== "COMPANY")}
           window={range}
           plans={plans}
+
           conflicts={conflicts}
           onPlansChange={onPlanSaved}
           toolbarStart={viewToggle}

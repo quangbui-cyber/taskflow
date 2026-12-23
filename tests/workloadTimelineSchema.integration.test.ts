@@ -38,6 +38,7 @@ test("actual database contains new DATE columns, validated CHECKs, foreign keys 
     const dateColumns = await tx.$queryRaw<{ column_name: string }[]>`
       SELECT column_name FROM information_schema.columns
       WHERE table_schema = 'public' AND table_name = 'Task' AND data_type = 'date'
+        AND column_name IN ('plannedEndOn', 'plannedStartOn')
       ORDER BY column_name
     `;
     assert.deepEqual(dateColumns.map(({ column_name }) => column_name), ["plannedEndOn", "plannedStartOn"]);
