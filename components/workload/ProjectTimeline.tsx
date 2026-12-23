@@ -2,6 +2,7 @@
 
 import {
   Fragment,
+  useEffect,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -15,6 +16,7 @@ import { useRouter } from "next/navigation";
 import {
   AlertTriangle,
   Plus,
+  RefreshCw,
   Settings2,
 } from "lucide-react";
 import Avatar from "@/components/Avatar";
@@ -42,6 +44,8 @@ import {
 } from "@/lib/workload/timelineDates";
 import TimelineStructureEditor, { type StructureTab } from "@/components/workload/TimelineStructureEditor";
 import TemplateDialog, { type TemplateMode } from "@/components/workload/TemplateDialog";
+import SheetImportDialog from "@/components/workload/SheetImportDialog";
+import { syncSheetAction } from "@/app/actions/sheetImport";
 import EventCountdown from "@/components/workload/EventCountdown";
 
 type Scale = "week" | "month" | "quarter";
@@ -123,6 +127,38 @@ export default function ProjectTimeline({
   const [showIssues, setShowIssues] = useState(false);
   const [structureOpen, setStructureOpen] = useState<StructureTab | boolean>(false);
   const [templateMode, setTemplateMode] = useState<TemplateMode | null>(null);
+  const [sheetImportOpen, setSheetImportOpen] = useState(false);
+  const [sheetLinked, setSheetLinked] = useState(false);
+  const [sheetSyncing, startSheetSync] = useTransition();
+
+  // GS-08: mở Gantt là kiểm tra Master File có đổi không; nút Đồng bộ ép đọc lại.
+  function syncSheet(force: boolean) {
+    startSheetSync(async () => {
+      const result = await syncSheetAction(projectId, force);
+      if (!result.ok) {
+        setSheetLinked(result.code !== "NOT_FOUND");
+        if (force && result.code !== "NOT_FOUND") notify({ message: result.message, tone: "error" });
+        return;
+      }
+      setSheetLinked(true);
+      const { createdTaskIds, updatedTasks, renamedGroups, conflicts, missingRows } = result.data;
+      const parts = [
+        createdTaskIds.length && `${createdTaskIds.length} việc mới`,
+        updatedTasks && `${updatedTasks} việc cập nhật`,
+        renamedGroups && `${renamedGroups} nhóm đổi tên`,
+        conflicts.length && `${conflicts.length} chỗ giữ bản app`,
+        missingRows && `${missingRows} dòng không còn trên sheet`,
+      ].filter(Boolean);
+      if (createdTaskIds.length || updatedTasks || renamedGroups) router.refresh();
+      if (parts.length) notify({ message: `Đồng bộ sheet: ${parts.join(", ")}`, tone: conflicts.length || missingRows ? "info" : undefined });
+      else if (force) notify("Sheet không có thay đổi mới");
+    });
+  }
+
+  useEffect(() => {
+    if (timeline.canEditStructure) syncSheet(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [projectId, timeline.canEditStructure]);
   const [addMenuOpen, setAddMenuOpen] = useState(false);
   const [adding, setAdding] = useState<string | null>(null);
   const [draftTitle, setDraftTitle] = useState("");
@@ -570,6 +606,7 @@ export default function ProjectTimeline({
                   { label: "Giai đoạn", onSelect: () => { setAddMenuOpen(false); setStructureOpen("groups"); }, show: timeline.canEditStructure },
                   { label: "Mốc", onSelect: () => { setAddMenuOpen(false); setStructureOpen("milestones"); }, show: timeline.canEditStructure },
                   { label: "Từ template", onSelect: () => { setAddMenuOpen(false); setTemplateMode("apply"); }, show: timeline.canEditStructure, divider: true },
+                  { label: "Từ Google Sheet", onSelect: () => { setAddMenuOpen(false); setSheetImportOpen(true); }, show: timeline.canEditStructure },
                   { label: "Lưu thành template", onSelect: () => { setAddMenuOpen(false); setTemplateMode("save"); }, show: true },
                 ]
                   .filter((item) => item.show)
@@ -592,6 +629,18 @@ export default function ProjectTimeline({
           {(timeline.canEditStructure || timeline.canEditCalendar) && (
             <button type="button" onClick={() => setStructureOpen(true)} className="tf-icon-button" aria-label="Cấu trúc kế hoạch" title="Cấu trúc kế hoạch">
               <Settings2 size={16} aria-hidden="true" />
+            </button>
+          )}
+          {sheetLinked && (
+            <button
+              type="button"
+              onClick={() => syncSheet(true)}
+              disabled={sheetSyncing}
+              className="tf-icon-button"
+              aria-label="Đồng bộ Google Sheet"
+              title="Đồng bộ Google Sheet"
+            >
+              <RefreshCw size={16} aria-hidden="true" className={sheetSyncing ? "motion-safe:animate-spin" : undefined} />
             </button>
           )}
         </div>
@@ -986,6 +1035,14 @@ export default function ProjectTimeline({
           mode={templateMode}
           onClose={() => setTemplateMode(null)}
           onApplied={(ids) => setJustCreated(ids[0] ?? null)}
+        />
+      )}
+
+      {sheetImportOpen && (
+        <SheetImportDialog
+          projectId={projectId}
+          onClose={() => setSheetImportOpen(false)}
+          onImported={(ids) => { setJustCreated(ids[0] ?? null); setSheetLinked(true); }}
         />
       )}
 

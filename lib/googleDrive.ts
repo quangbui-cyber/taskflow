@@ -47,7 +47,8 @@ export async function driveConnected() {
   return Boolean(row) && Boolean(googleClientCredentials());
 }
 
-async function driveAccessToken(): Promise<string> {
+/** Token của tài khoản kho lưu trữ (scope drive), dùng chung cho Sheets API. */
+export async function driveAccessToken(): Promise<string> {
   if (cached && cached.expiresAt > Date.now() + 60_000) return cached.token;
   const client = googleClientCredentials();
   const row = await prisma.googleDriveConnection.findUnique({ where: { id: "default" } });
