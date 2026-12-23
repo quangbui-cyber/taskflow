@@ -13,7 +13,13 @@ import type {
   MilestoneConstraintDTO,
   MilestoneDTO,
   MilestoneInput,
+  ParentDatesMode,
   PlanPatch,
+  ProjectRoleDTO,
+  RoleDTO,
+  StepShiftConflictDTO,
+  StepShiftDTO,
+  StepShiftPreviewDTO,
   PlanPreviewDTO,
   PortfolioFilters,
   PortfolioOverviewDTO,
@@ -23,6 +29,7 @@ import type {
   TaskStepSummaryDTO,
   TaskStepsDTO,
   TaskTemplateStepDTO,
+  TaskTemplateStepInput,
   TaskTemplateSummaryDTO,
   TemplateDraftDTO,
   TemplateTaskDTO,
@@ -32,7 +39,7 @@ import type {
   WorkCalendarDTO,
   WorkloadStageAApi,
 } from "./stageAContract";
-import { addDays, diffDays, eachDay, isISODate, isoToDateVN, pickEventDate, rangeOverlaps, templateDate, todayVN } from "./timelineDates";
+import { addDays, diffDays, eachDay, formatDayMonth, isISODate, isoToDateVN, pickEventDate, rangeOverlaps, startOfWeek, templateDate, todayVN } from "./timelineDates";
 import { createsCycle, evaluateTimeline } from "./timelineRules";
 
 /**
@@ -49,9 +56,11 @@ type ProjectStore = {
   calendar: WorkCalendarDTO | null;
 };
 
+type StoredPlan = { plannedStartOn: ISODate | null; plannedEndOn: ISODate | null; groupId: string | null; planningVersion: number };
+
 type Store = {
   projects: Map<string, ProjectStore>;
-  plans: Map<string, { plannedStartOn: ISODate | null; plannedEndOn: ISODate | null; groupId: string | null; planningVersion: number }>;
+  plans: Map<string, StoredPlan>;
   seq: number;
   startedAt: number;
 };
@@ -129,7 +138,8 @@ function planFor(task: TaskRow, groups: TimelineGroupDTO[] | null) {
   return store.plans.get(task.id) ?? seededPlan(task, groups);
 }
 
-function toPlanDTO(task: TaskRow, groups: TimelineGroupDTO[] | null, canEditPlan: boolean): TaskPlanDTO {
+/** `cancelled`: id các task đã huỷ, bỏ khỏi rollup. Không truyền thì tính mọi bước. */
+function toPlanDTO(task: TaskRow, groups: TimelineGroupDTO[] | null, canEditPlan: boolean, cancelled?: ReadonlySet<string>): TaskPlanDTO {
   const plan = planFor(task, groups);
   return {
     taskId: task.id,
@@ -139,6 +149,7 @@ function toPlanDTO(task: TaskRow, groups: TimelineGroupDTO[] | null, canEditPlan
     planningVersion: plan.planningVersion,
     groupId: plan.groupId,
     canEditPlan,
+    ...parentInfo(task.id, cancelled),
   };
 }
 
@@ -225,7 +236,8 @@ async function buildTimeline(projectId: string, from: ISODate, to: ISODate): Pro
   const projectStore = ensureProject(projectId, access.project.executionStartAt);
   const tasks = await prisma.task.findMany({ where: { projectId }, select: taskSelect, orderBy: { order: "asc" } });
   seedDependencies(projectStore, tasks);
-  const plans = tasks.map((task) => toPlanDTO(task, projectStore.groups, access.canEdit));
+  const cancelled = new Set(tasks.filter((task) => task.status === "CANCELLED").map((task) => task.id));
+  const plans = tasks.map((task) => toPlanDTO(task, projectStore.groups, access.canEdit, cancelled));
   const counts = await countsFor(access.project.members.map((m) => m.userId), from, to);
   return {
     ok: true,
@@ -280,10 +292,52 @@ async function previewOrSave(patch: PlanPatch, save: boolean): Promise<ActionRes
     planningVersion: current.planningVersion + (save ? 1 : 0),
   };
   const tasks = await prisma.task.findMany({ where: { projectId: task.projectId }, select: taskSelect });
-  const plans = tasks.map((row) => (row.id === task.id ? { ...toPlanDTO(row, projectStore.groups, true), ...next } : toPlanDTO(row, projectStore.groups, true)));
+  const cancelled = new Set(tasks.filter((row) => row.status === "CANCELLED").map((row) => row.id));
+
+  // W-64: bước ra ngoài khoảng ngày của việc cha đang sửa tay.
+  const parentId = steps().parent.get(task.id) ?? null;
+  let extendParentTo: { row: TaskRow; plan: StoredPlan; start: ISODate; end: ISODate } | null = null;
+  if (save && parentId && next.plannedStartOn && next.plannedEndOn && w64().parentMode.get(parentId) === "MANUAL") {
+    const parentRow = tasks.find((row) => row.id === parentId);
+    const parentPlan = parentRow ? planFor(parentRow, projectStore.groups) : null;
+    if (parentRow && parentPlan?.plannedStartOn && parentPlan.plannedEndOn
+      && (next.plannedStartOn < parentPlan.plannedStartOn || next.plannedEndOn > parentPlan.plannedEndOn)) {
+      if (patch.extendParent === undefined) {
+        const rollup = rollupOf(childIdsOf(parentId), cancelled, (id) => (id === task.id ? next : store.plans.get(id)));
+        return {
+          ok: false,
+          code: "PARENT_RANGE",
+          message: "Lịch bước nằm ngoài khoảng ngày việc cha",
+          data: { parentTaskId: parentId, rollupStartOn: rollup.rollupStartOn, rollupEndOn: rollup.rollupEndOn },
+        };
+      }
+      if (patch.extendParent) {
+        extendParentTo = {
+          row: parentRow,
+          plan: parentPlan,
+          start: next.plannedStartOn < parentPlan.plannedStartOn ? next.plannedStartOn : parentPlan.plannedStartOn,
+          end: next.plannedEndOn > parentPlan.plannedEndOn ? next.plannedEndOn : parentPlan.plannedEndOn,
+        };
+      }
+    }
+  }
+
+  const plans = tasks.map((row) => (row.id === task.id ? { ...toPlanDTO(row, projectStore.groups, true, cancelled), ...next } : toPlanDTO(row, projectStore.groups, true, cancelled)));
   const conflicts = evaluateTimeline({ ...projectStore, milestoneConstraints: projectStore.constraints, plans, tasks });
-  if (save) store.plans.set(task.id, next);
-  return { ok: true, data: { plan: { ...toPlanDTO(task, projectStore.groups, access.canEdit), ...next }, conflicts } };
+  if (save) {
+    store.plans.set(task.id, next);
+    // Lưu lịch thẳng lên việc có bước: ngày cha thôi tự trải.
+    if (childIdsOf(task.id).length) w64().parentMode.set(task.id, "MANUAL");
+    if (extendParentTo) {
+      store.plans.set(extendParentTo.row.id, {
+        ...extendParentTo.plan,
+        plannedStartOn: extendParentTo.start,
+        plannedEndOn: extendParentTo.end,
+        planningVersion: extendParentTo.plan.planningVersion + 1,
+      });
+    }
+  }
+  return { ok: true, data: { plan: { ...toPlanDTO(task, projectStore.groups, access.canEdit, cancelled), ...next }, conflicts } };
 }
 
 async function structureAccess(projectId: string) {
@@ -749,7 +803,9 @@ const templateApi: Pick<WorkloadStageAApi, "listTemplates" | "previewTemplate" |
 
 // ---------- W-63: template việc và các bước ----------
 
-type StoredTaskTemplate = { id: string; name: string; ownerId: string | null; ownerName: string; shared: boolean; version: number; steps: TaskTemplateStepDTO[] };
+/** roleId thiếu ở dữ liệu W-63 cũ: đọc roleLabel làm tên để map vào danh mục. */
+type StoredTemplateStep = { key: string; title: string; dueOffset: number | null; roleId?: string | null; roleLabel: string | null };
+type StoredTaskTemplate = { id: string; name: string; ownerId: string | null; ownerName: string; shared: boolean; version: number; steps: StoredTemplateStep[] };
 type StepStore = { parent: Map<string, string>; templates: StoredTaskTemplate[] };
 
 function seedTaskTemplates(): StoredTaskTemplate[] {
@@ -854,6 +910,7 @@ async function addStepsTo(
       });
     }),
   );
+  if (!childIdsOf(parent.id).length && !w64().parentMode.has(parent.id)) w64().parentMode.set(parent.id, "AUTO");
   list.forEach((_step, index) => {
     const id = created[index].id;
     steps().parent.set(id, parent.id);
@@ -936,17 +993,20 @@ const taskTemplateApi: Pick<
     const user = await requireUser();
     const template = visibleTaskTemplate(id, user);
     if (!template) return { ok: false, code: "NOT_FOUND", message: "Không tìm thấy template việc" };
-    return { ok: true, data: { ...summarizeTaskTemplate(template, user), steps: template.steps } };
+    return { ok: true, data: { ...summarizeTaskTemplate(template, user), steps: template.steps.map(resolveTemplateStep) } };
   },
 
   async saveTaskTemplate(input) {
     const user = await requireUser();
     const name = input.name.trim();
     if (!name) return { ok: false, code: "INVALID", message: "Cần tên template" };
+    if (input.steps.some((step) => step.roleId && !w64().roles.some((role) => role.id === step.roleId))) {
+      return { ok: false, code: "INVALID", message: "Vai trò không có trong danh mục" };
+    }
     const cleaned = input.steps
       .map((step) => ({ ...step, title: step.title.trim() }))
       .filter((step) => step.title)
-      .map((step, index) => ({ ...step, key: `s${index + 1}` }));
+      .map((step, index) => storeTemplateStep(step, `s${index + 1}`));
     if (!cleaned.length) return { ok: false, code: "INVALID", message: "Cần ít nhất một bước" };
     if (input.id) {
       const existing = steps().templates.find((item) => item.id === input.id);
@@ -987,8 +1047,10 @@ const taskTemplateApi: Pick<
     const template = visibleTaskTemplate(input.templateId, ctx.access.user);
     if (!template) return { ok: false, code: "NOT_FOUND", message: "Không tìm thấy template việc" };
     if (template.version !== input.templateVersion) return { ok: false, code: "STALE", message: "Template vừa được sửa, hãy mở lại" };
-    const chosen = template.steps.filter((step) => input.stepKeys.includes(step.key));
+    const chosen = template.steps.filter((step) => input.stepKeys.includes(step.key)).map(resolveTemplateStep);
     if (!chosen.length) return { ok: false, code: "INVALID", message: "Chọn ít nhất một bước" };
+    const blocked = await blockersOf(ctx.task.id, ctx.projectStore);
+    if (blocked.length) return hasDependencies(blocked);
     const memberIds = new Set(ctx.access.project.members.map((member) => member.userId));
     if (Object.values(input.assignees).some((id) => id && !memberIds.has(id))) {
       return { ok: false, code: "INVALID", message: "PIC phải là thành viên dự án" };
@@ -1004,8 +1066,340 @@ const taskTemplateApi: Pick<
     if (steps().parent.has(parentTaskId)) return { ok: false, code: "INVALID", message: "Một bước không thể có bước con" };
     const name = title.trim();
     if (!name) return { ok: false, code: "INVALID", message: "Cần tên bước" };
-    const [id] = await addStepsTo(ctx.task, [{ key: "new", title: name, dueOffset: null, roleLabel: null }], ctx.access.user.id, ctx.projectStore);
+    const blocked = await blockersOf(parentTaskId, ctx.projectStore);
+    if (blocked.length) return hasDependencies(blocked);
+    const [id] = await addStepsTo(ctx.task, [{ key: "new", title: name, dueOffset: null, roleId: null, roleLabel: null }], ctx.access.user.id, ctx.projectStore);
     return { ok: true, data: { taskId: id, title: name, status: "TODO", assigneeId: ctx.task.assigneeId, plannedEndOn: null, dueOn: null } };
+  },
+};
+
+// ---------- W-64: hệ bước trên Gantt và vai trò dự án ----------
+
+/** Dự án dùng để chủ sản phẩm duyệt mock: có sẵn vai trò dự án, để trống Hành chính. */
+const REVIEW_PROJECT_ID = "cmwp4avi4004dv3gwoen6bb9o";
+
+type W64Store = {
+  /** Chế độ ngày cha của việc có bước. Không có khoá: AUTO. */
+  parentMode: Map<string, ParentDatesMode>;
+  roles: RoleDTO[];
+  /** projectId -> roleId -> userId. */
+  projectRoles: Map<string, Map<string, string | null>>;
+};
+
+function seedRoles(): RoleDTO[] {
+  return (
+    [
+      ["role_am", "AM"],
+      ["role_legal", "Pháp chế"],
+      ["role_admin", "Hành chính"],
+      ["role_accounting", "Kế toán"],
+      ["role_design", "Thiết kế"],
+    ] as const
+  ).map(([id, name], index) => ({ id, name, sortOrder: index + 1, active: true }));
+}
+
+const w64Global = globalThis as unknown as { __workloadW64?: W64Store };
+function w64(): W64Store {
+  return (w64Global.__workloadW64 ??= { parentMode: new Map(), roles: seedRoles(), projectRoles: new Map() });
+}
+
+function roleByName(name: string | null | undefined): RoleDTO | undefined {
+  const key = name?.trim().toLowerCase();
+  return key ? w64().roles.find((role) => role.name.trim().toLowerCase() === key) : undefined;
+}
+
+/** Dữ liệu W-63 cũ chưa có roleId: map roleLabel theo tên, không khớp thì giữ nhãn chữ. */
+function resolveTemplateStep(step: StoredTemplateStep): TaskTemplateStepDTO {
+  const role = step.roleId !== undefined ? (step.roleId ? w64().roles.find((item) => item.id === step.roleId) : undefined) : roleByName(step.roleLabel);
+  return { key: step.key, title: step.title, dueOffset: step.dueOffset, roleId: role?.id ?? null, roleLabel: role?.name ?? step.roleLabel ?? null };
+}
+
+function storeTemplateStep(input: TaskTemplateStepInput, key: string): StoredTemplateStep {
+  const role = input.roleId ? w64().roles.find((item) => item.id === input.roleId) : roleByName(input.roleLabel);
+  return { key, title: input.title, dueOffset: input.dueOffset, roleId: role?.id ?? null, roleLabel: role ? null : input.roleLabel?.trim() || null };
+}
+
+function childIdsOf(taskId: string): string[] {
+  return [...steps().parent].filter(([, parentId]) => parentId === taskId).map(([id]) => id);
+}
+
+function rollupOf(ids: string[], cancelled: ReadonlySet<string> | undefined, planOf: (id: string) => StoredPlan | undefined) {
+  let rollupStartOn: ISODate | null = null;
+  let rollupEndOn: ISODate | null = null;
+  for (const id of ids) {
+    if (cancelled?.has(id)) continue;
+    const plan = planOf(id);
+    if (!plan?.plannedStartOn || !plan.plannedEndOn) continue;
+    if (!rollupStartOn || plan.plannedStartOn < rollupStartOn) rollupStartOn = plan.plannedStartOn;
+    if (!rollupEndOn || plan.plannedEndOn > rollupEndOn) rollupEndOn = plan.plannedEndOn;
+  }
+  return { rollupStartOn, rollupEndOn };
+}
+
+/** Bước luôn có bản ghi trong store.plans (tạo qua addStepsTo hoặc chốt khi gắn cha). */
+function parentInfo(taskId: string, cancelled?: ReadonlySet<string>): Pick<TaskPlanDTO, "parentDatesMode" | "rollupStartOn" | "rollupEndOn"> {
+  const children = childIdsOf(taskId);
+  if (!children.length) return { parentDatesMode: null, rollupStartOn: null, rollupEndOn: null };
+  return { parentDatesMode: w64().parentMode.get(taskId) ?? "AUTO", ...rollupOf(children, cancelled, (id) => store.plans.get(id)) };
+}
+
+async function cancelledAmong(ids: string[]): Promise<Set<string>> {
+  if (!ids.length) return new Set();
+  const rows = await prisma.task.findMany({ where: { id: { in: ids }, status: "CANCELLED" }, select: { id: true } });
+  return new Set(rows.map((row) => row.id));
+}
+
+/** Tên các phụ thuộc và ràng buộc mốc đang gắn vào task, để báo người dùng gỡ trước. */
+async function blockersOf(taskId: string, projectStore: ProjectStore): Promise<string[]> {
+  const deps = projectStore.dependencies.filter((dep) => dep.predecessorId === taskId || dep.successorId === taskId);
+  const constraints = projectStore.constraints.filter((constraint) => constraint.taskId === taskId);
+  if (!deps.length && !constraints.length) return [];
+  const ids = [...new Set(deps.flatMap((dep) => [dep.predecessorId, dep.successorId]))];
+  const rows = ids.length ? await prisma.task.findMany({ where: { id: { in: ids } }, select: { id: true, title: true } }) : [];
+  const title = (id: string) => rows.find((row) => row.id === id)?.title ?? "Việc khác";
+  return [
+    ...deps.map((dep) => `Phụ thuộc ${title(dep.predecessorId)} → ${title(dep.successorId)}`),
+    ...constraints.map((constraint) => `Mốc ${projectStore.milestones.find((m) => m.id === constraint.milestoneId)?.title ?? "đã xoá"}`),
+  ];
+}
+
+function hasDependencies(blockers: string[]) {
+  return { ok: false as const, code: "HAS_DEPENDENCIES" as const, message: `Gỡ trước: ${blockers.join(", ")}`, blockers };
+}
+
+/** MOCK: coi các tuần trước tuần hiện tại là kỳ đã khoá. Backend dùng kỳ khoá thật của Cân tải. */
+function lockedThrough(): ISODate {
+  return addDays(startOfWeek(todayVN()), -1);
+}
+
+const DAY_MS = 86_400_000;
+
+async function computeShift(parentTaskId: string, newDueDate: string) {
+  const fail = (code: "NOT_FOUND" | "FORBIDDEN" | "INVALID", message: string) => ({ error: { ok: false as const, code, message } });
+  const ctx = await stepContext(parentTaskId);
+  if (!ctx) return fail("NOT_FOUND", "Không tìm thấy việc");
+  if (!ctx.access.canEdit) return fail("FORBIDDEN", "Bạn không có quyền sửa việc này");
+  const childIds = childIdsOf(parentTaskId);
+  if (!childIds.length) return fail("INVALID", "Việc chưa có bước");
+  const oldDue = ctx.task.dueDate;
+  if (!oldDue) return fail("INVALID", "Việc cha chưa có hạn cam kết");
+  const oldDay = isoToDateVN(oldDue.toISOString());
+  let newDue: Date;
+  if (isISODate(newDueDate)) {
+    newDue = new Date(oldDue.getTime() + diffDays(oldDay, newDueDate) * DAY_MS);
+  } else {
+    newDue = new Date(newDueDate);
+    if (Number.isNaN(newDue.getTime())) return fail("INVALID", "Hạn cam kết mới không hợp lệ");
+  }
+  const delta = diffDays(oldDay, isoToDateVN(newDue.toISOString()));
+  const { projectStore } = ctx;
+  const children = await prisma.task.findMany({ where: { id: { in: childIds } }, select: taskSelect, orderBy: { order: "asc" } });
+  const locked = lockedThrough();
+  const fixed = projectStore.milestones.filter((milestone) => milestone.isFixed);
+  const items: { row: TaskRow; plan: StoredPlan; newDue: Date | null; move: StepShiftDTO }[] = [];
+  for (const row of delta === 0 ? [] : children) {
+    if (closed.has(row.status)) continue;
+    const plan = planFor(row, projectStore.groups);
+    const hasPlan = !!plan.plannedStartOn && !!plan.plannedEndOn;
+    if (!hasPlan && !row.dueDate) continue;
+    const shiftedDue = row.dueDate ? new Date(row.dueDate.getTime() + delta * DAY_MS) : null;
+    const from = { plannedStartOn: plan.plannedStartOn, plannedEndOn: plan.plannedEndOn, dueDate: row.dueDate?.toISOString() ?? null };
+    const to = {
+      plannedStartOn: hasPlan ? addDays(plan.plannedStartOn!, delta) : null,
+      plannedEndOn: hasPlan ? addDays(plan.plannedEndOn!, delta) : null,
+      dueDate: shiftedDue?.toISOString() ?? null,
+    };
+    const conflicts: StepShiftConflictDTO[] = [];
+    if (hasPlan && (from.plannedStartOn! <= locked || to.plannedStartOn! <= locked)) {
+      conflicts.push({ kind: "LOCKED_PERIOD", message: `Chạm kỳ đã khoá (đến ${formatDayMonth(locked)})` });
+    }
+    const endFrom = from.plannedEndOn ?? (from.dueDate ? isoToDateVN(from.dueDate) : null);
+    const endTo = to.plannedEndOn ?? (to.dueDate ? isoToDateVN(to.dueDate) : null);
+    for (const milestone of fixed) {
+      const label = `${milestone.title} (${formatDayMonth(milestone.onDate)})`;
+      const constraint = projectStore.constraints.find((item) => item.taskId === row.id && item.milestoneId === milestone.id);
+      if (constraint) {
+        const date = constraint.boundary === "START" ? to.plannedStartOn : endTo;
+        const violated = date !== null && (constraint.relation === "ON_OR_BEFORE" ? date > milestone.onDate : date < milestone.onDate);
+        if (violated) conflicts.push({ kind: "FIXED_MILESTONE", milestoneId: milestone.id, message: `Vướng mốc cố định ${label}` });
+      } else if (endFrom && endTo && endFrom <= milestone.onDate !== endTo <= milestone.onDate) {
+        conflicts.push({ kind: "FIXED_MILESTONE", milestoneId: milestone.id, message: `Vượt mốc cố định ${label}` });
+      }
+    }
+    items.push({ row, plan, newDue: shiftedDue, move: { taskId: row.id, title: row.title, assigneeId: row.assigneeId, from, to, conflicts } });
+  }
+  const preview: StepShiftPreviewDTO = {
+    parentTaskId,
+    fromDueDate: oldDue.toISOString(),
+    toDueDate: newDue.toISOString(),
+    deltaDays: delta,
+    moves: items.map((item) => item.move),
+  };
+  return { ctx, items, newDue, delta, preview };
+}
+
+function projectRoleMap(projectId: string, memberIds: string[]) {
+  let map = w64().projectRoles.get(projectId);
+  if (!map) {
+    map = new Map();
+    if (projectId === REVIEW_PROJECT_ID && memberIds.length) {
+      const sorted = [...memberIds].sort();
+      const pick = (index: number) => sorted[index % sorted.length];
+      map.set("role_am", pick(0));
+      map.set("role_legal", pick(1));
+      map.set("role_accounting", pick(2));
+      map.set("role_design", pick(3));
+      // Hành chính để trống để duyệt ô "Chọn người".
+    }
+    w64().projectRoles.set(projectId, map);
+  }
+  return map;
+}
+
+function sortedRoles() {
+  return [...w64().roles].sort((a, b) => a.sortOrder - b.sortOrder);
+}
+
+function placeRole(role: RoleDTO, sortOrder: number | undefined) {
+  const others = sortedRoles().filter((item) => item.id !== role.id);
+  const index = sortOrder === undefined ? others.length : Math.min(Math.max(Math.trunc(sortOrder) - 1, 0), others.length);
+  others.splice(index, 0, role);
+  others.forEach((item, position) => (item.sortOrder = position + 1));
+  w64().roles = others;
+}
+
+const w64Api: Pick<
+  WorkloadStageAApi,
+  "resetParentDates" | "previewShiftSteps" | "shiftSteps" | "setStepParent" | "listRoles" | "saveRole" | "getProjectRoles" | "saveProjectRole"
+> = {
+  async resetParentDates({ taskId }) {
+    const ctx = await stepContext(taskId);
+    if (!ctx) return { ok: false, code: "NOT_FOUND", message: "Không tìm thấy việc" };
+    if (!ctx.access.canEdit) return { ok: false, code: "FORBIDDEN", message: "Bạn không có quyền sửa việc này" };
+    const children = childIdsOf(taskId);
+    if (!children.length) return { ok: false, code: "INVALID", message: "Việc chưa có bước" };
+    w64().parentMode.set(taskId, "AUTO");
+    return { ok: true, data: toPlanDTO(ctx.task, ctx.projectStore.groups, ctx.access.canEdit, await cancelledAmong(children)) };
+  },
+
+  async previewShiftSteps({ parentTaskId, newDueDate }) {
+    const result = await computeShift(parentTaskId, newDueDate);
+    if ("error" in result) return result.error!;
+    return { ok: true, data: result.preview };
+  },
+
+  async shiftSteps({ parentTaskId, newDueDate }) {
+    const result = await computeShift(parentTaskId, newDueDate);
+    if ("error" in result) return result.error!;
+    const { ctx, items, newDue, delta, preview } = result;
+    // MOCK ghi hạn cam kết thẳng vào Task; backend làm trong một transaction có revision và audit.
+    await prisma.$transaction([
+      prisma.task.update({ where: { id: parentTaskId }, data: { dueDate: newDue }, select: { id: true } }),
+      ...items
+        .filter((item) => item.newDue)
+        .map((item) => prisma.task.update({ where: { id: item.row.id }, data: { dueDate: item.newDue }, select: { id: true } })),
+    ]);
+    for (const { row, plan, move } of items) {
+      if (!move.to.plannedStartOn) continue;
+      store.plans.set(row.id, { ...plan, plannedStartOn: move.to.plannedStartOn, plannedEndOn: move.to.plannedEndOn, planningVersion: plan.planningVersion + 1 });
+    }
+    // Ngày cha đang sửa tay dời cùng khoảng để giữ tương quan với các bước.
+    if (delta !== 0 && w64().parentMode.get(parentTaskId) === "MANUAL") {
+      const parentPlan = planFor(ctx.task, ctx.projectStore.groups);
+      if (parentPlan.plannedStartOn && parentPlan.plannedEndOn) {
+        store.plans.set(parentTaskId, {
+          ...parentPlan,
+          plannedStartOn: addDays(parentPlan.plannedStartOn, delta),
+          plannedEndOn: addDays(parentPlan.plannedEndOn, delta),
+          planningVersion: parentPlan.planningVersion + 1,
+        });
+      }
+    }
+    return { ok: true, data: preview };
+  },
+
+  async setStepParent({ taskId, parentTaskId }) {
+    const ctx = await stepContext(taskId);
+    if (!ctx) return { ok: false, code: "NOT_FOUND", message: "Không tìm thấy việc" };
+    if (!ctx.access.canEdit) return { ok: false, code: "FORBIDDEN", message: "Bạn không có quyền sửa việc này" };
+    const { task, projectStore } = ctx;
+    const currentParent = steps().parent.get(taskId) ?? null;
+    const detachFrom = (parentId: string) => {
+      steps().parent.delete(taskId);
+      if (!childIdsOf(parentId).length) w64().parentMode.delete(parentId);
+    };
+    if (parentTaskId === null) {
+      if (!currentParent) return { ok: false, code: "INVALID", message: "Việc này không phải bước" };
+      detachFrom(currentParent);
+      return { ok: true, data: await stepsDTO(task, true, projectStore) };
+    }
+    if (parentTaskId === taskId) return { ok: false, code: "INVALID", message: "Không gắn việc vào chính nó" };
+    if (currentParent === parentTaskId) return { ok: true, data: await stepsDTO(task, true, projectStore) };
+    const target = await prisma.task.findUnique({ where: { id: parentTaskId }, select: taskSelect });
+    if (!target || target.projectId !== task.projectId) return { ok: false, code: "INVALID", message: "Việc cha phải cùng dự án" };
+    if (steps().parent.has(parentTaskId)) return { ok: false, code: "INVALID", message: "Không gắn vào một bước" };
+    if (childIdsOf(taskId).length) return { ok: false, code: "INVALID", message: "Việc đã có bước không gắn vào việc khác được" };
+    const blocked = [...new Set([...(await blockersOf(parentTaskId, projectStore)), ...(await blockersOf(taskId, projectStore))])];
+    if (blocked.length) return hasDependencies(blocked);
+    await freezeSeededPlans(task.projectId!, projectStore.groups);
+    const plan = planFor(task, projectStore.groups);
+    store.plans.set(taskId, { ...plan, groupId: planFor(target, projectStore.groups).groupId });
+    if (!childIdsOf(parentTaskId).length && !w64().parentMode.has(parentTaskId)) w64().parentMode.set(parentTaskId, "AUTO");
+    if (currentParent) detachFrom(currentParent);
+    steps().parent.set(taskId, parentTaskId);
+    return { ok: true, data: await stepsDTO(task, true, projectStore) };
+  },
+
+  async listRoles() {
+    await requireUser();
+    return { ok: true, data: sortedRoles().map((role) => ({ ...role })) };
+  },
+
+  async saveRole(input) {
+    const user = await requireUser();
+    if (user.role !== "ADMIN") return { ok: false, code: "FORBIDDEN", message: "Chỉ Admin quản lý danh mục vai trò" };
+    const name = input.name.trim();
+    if (!name) return { ok: false, code: "INVALID", message: "Cần tên vai trò" };
+    const same = roleByName(name);
+    if (same && same.id !== input.id) return { ok: false, code: "INVALID", message: "Vai trò này đã có" };
+    if (input.id) {
+      const existing = w64().roles.find((role) => role.id === input.id);
+      if (!existing) return { ok: false, code: "NOT_FOUND", message: "Không tìm thấy vai trò" };
+      existing.name = name;
+      if (input.active !== undefined) existing.active = input.active;
+      if (input.sortOrder !== undefined) placeRole(existing, input.sortOrder);
+      return { ok: true, data: { ...existing } };
+    }
+    const created: RoleDTO = { id: nextId("role"), name, sortOrder: 0, active: input.active ?? true };
+    placeRole(created, input.sortOrder);
+    return { ok: true, data: { ...created } };
+  },
+
+  async getProjectRoles({ projectId }) {
+    const access = await projectAccess(projectId);
+    if (!access) return { ok: false, code: "NOT_FOUND", message: "Không tìm thấy dự án" };
+    const memberIds = access.project.members.map((member) => member.userId);
+    const map = projectRoleMap(projectId, memberIds);
+    const members = new Set(memberIds);
+    const data: ProjectRoleDTO[] = sortedRoles()
+      .filter((role) => role.active)
+      .map((role) => {
+        const userId = map.get(role.id) ?? null;
+        return { roleId: role.id, userId: userId && members.has(userId) ? userId : null };
+      });
+    return { ok: true, data };
+  },
+
+  async saveProjectRole({ projectId, roleId, userId }) {
+    const access = await projectAccess(projectId);
+    if (!access) return { ok: false, code: "NOT_FOUND", message: "Không tìm thấy dự án" };
+    if (!access.canEditStructure) return { ok: false, code: "FORBIDDEN", message: "Bạn không có quyền sửa vai trò của dự án" };
+    const role = w64().roles.find((item) => item.id === roleId && item.active);
+    if (!role) return { ok: false, code: "NOT_FOUND", message: "Không tìm thấy vai trò" };
+    const memberIds = access.project.members.map((member) => member.userId);
+    if (userId && !memberIds.includes(userId)) return { ok: false, code: "INVALID", message: "Người được gán phải là thành viên dự án" };
+    projectRoleMap(projectId, memberIds).set(roleId, userId);
+    return { ok: true, data: { roleId, userId } };
   },
 };
 
@@ -1021,6 +1415,9 @@ export const stageAMockApi: WorkloadStageAApi = {
     }
     const ctx = await structureAccess(projectId);
     if (!ctx?.access.canEdit) return { ok: false, code: "FORBIDDEN", message: "Bạn không có quyền sửa phụ thuộc" };
+    if (childIdsOf(input.predecessorId).length || childIdsOf(input.successorId).length) {
+      return { ok: false, code: "INVALID", message: "Việc có bước không nối phụ thuộc được" };
+    }
     const deps = ctx.projectStore.dependencies;
     if (createsCycle(deps, input)) return { ok: false, code: "CYCLE", message: "Liên kết này tạo vòng lặp" };
     if (deps.some((d) => d.id !== input.id && d.predecessorId === input.predecessorId && d.successorId === input.successorId && d.type === input.type)) {
@@ -1119,4 +1516,5 @@ export const stageAMockApi: WorkloadStageAApi = {
   getCompanySchedule: schedule,
   ...templateApi,
   ...taskTemplateApi,
+  ...w64Api,
 };

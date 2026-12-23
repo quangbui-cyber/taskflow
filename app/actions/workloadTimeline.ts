@@ -12,6 +12,7 @@ import type {
   GroupInput,
   MilestoneInput,
   PlanPatch,
+  RoleInput,
   SaveTaskTemplateInput,
   SaveTemplateInput,
 } from "@/lib/workload/stageAContract";
@@ -121,4 +122,41 @@ export async function applyTaskTemplateAction(projectId: string, input: ApplyTas
 
 export async function addSubtaskAction(projectId: string, parentTaskId: string, title: string) {
   return run(`/projects/${projectId}`, () => stageAApi().addSubtask({ parentTaskId, title }));
+}
+
+// ---------- W-64: hệ bước trên Gantt và vai trò dự án ----------
+
+export async function resetParentDatesAction(projectId: string, taskId: string) {
+  return run(`/projects/${projectId}`, () => stageAApi().resetParentDates({ taskId }));
+}
+
+export async function previewShiftStepsAction(parentTaskId: string, newDueDate: string) {
+  if (!workloadEnabled()) return disabled;
+  return stageAApi().previewShiftSteps({ parentTaskId, newDueDate });
+}
+
+export async function shiftStepsAction(projectId: string, parentTaskId: string, newDueDate: string) {
+  return run(`/projects/${projectId}`, () => stageAApi().shiftSteps({ parentTaskId, newDueDate }));
+}
+
+export async function setStepParentAction(projectId: string, taskId: string, parentTaskId: string | null) {
+  return run(`/projects/${projectId}`, () => stageAApi().setStepParent({ taskId, parentTaskId }));
+}
+
+export async function listRolesAction() {
+  if (!workloadEnabled()) return disabled;
+  return stageAApi().listRoles();
+}
+
+export async function saveRoleAction(input: RoleInput) {
+  return run(null, () => stageAApi().saveRole(input));
+}
+
+export async function getProjectRolesAction(projectId: string) {
+  if (!workloadEnabled()) return disabled;
+  return stageAApi().getProjectRoles({ projectId });
+}
+
+export async function saveProjectRoleAction(projectId: string, roleId: string, userId: string | null) {
+  return run(`/projects/${projectId}`, () => stageAApi().saveProjectRole({ projectId, roleId, userId }));
 }

@@ -1,6 +1,8 @@
 import Link from "next/link";
 import { BarChart3 } from "lucide-react";
-import { meetingsEnabled, crmEnabled } from "@/lib/features";
+import { meetingsEnabled, crmEnabled, workloadEnabled } from "@/lib/features";
+import { stageAApi } from "@/lib/workload/stageAData";
+import RoleCatalogManager from "@/components/workload/RoleCatalogManager";
 import { crmLimitedAccessActive } from "@/lib/crm/access";
 import { OPEN_PROJECT_STATUSES, OPEN_TASK_STATUS_FILTER } from "@/lib/types";
 import { getCrmSettings, listReasons, listProgramTypesForAdmin, listSettingChanges, listClientTags, listCompetitors } from "@/lib/crm/settings";
@@ -35,6 +37,7 @@ const SETTINGS_TABS = [
   { key: "crm", label: "CRM" },
   { key: "account", label: "Team & Account" },
   { key: "quotation-templates", label: "Mẫu báo giá" },
+  { key: "roles", label: "Vai trò dự án" },
   { key: "rooms", label: "Phòng họp" },
   { key: "glossary", label: "Từ điển họp" },
   { key: "storage", label: "Lưu trữ" },
@@ -60,6 +63,11 @@ async function SettingsContent({
   driveResult?: string;
 }) {
   if (activeTab === "create-user") return <CreateUserForm />;
+  if (activeTab === "roles" && workloadEnabled()) {
+    const result = await stageAApi().listRoles();
+    if (!result.ok) return <p className="text-sm text-zinc-500">{result.message}</p>;
+    return <RoleCatalogManager initial={result.data} />;
+  }
   if (activeTab === "crm" && crmEnabled()) {
     const [settings, reasons, programTypes, teams, users, history, prepilotInput, clientTags, competitors, campaignTemplates] = await Promise.all([
       getCrmSettings(prisma), listReasons(prisma, { includeHidden: true }), listProgramTypesForAdmin(prisma),
@@ -344,7 +352,8 @@ export default async function AdminPage({
   const activeTab: SettingsTab =
     isSettingsTab(requestedTab) &&
     ((requestedTab !== "rooms" && requestedTab !== "glossary") || meetingsEnabled()) &&
-    (requestedTab !== "crm" || crmEnabled())
+    (requestedTab !== "crm" || crmEnabled()) &&
+    (requestedTab !== "roles" || workloadEnabled())
     ? requestedTab
     : "create-user";
   const sidebarProjects = await prisma.project.findMany({
@@ -386,6 +395,7 @@ export default async function AdminPage({
               (tab) =>
                 !HIDDEN_TABS.includes(tab.key) &&
                 (tab.key !== "crm" || crmEnabled()) &&
+                (tab.key !== "roles" || workloadEnabled()) &&
                 ((tab.key !== "rooms" && tab.key !== "glossary") || meetingsEnabled())
             ).map((tab) => (
               <Link

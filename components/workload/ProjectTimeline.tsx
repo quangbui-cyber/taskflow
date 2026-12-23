@@ -26,7 +26,7 @@ import {
 } from "lucide-react";
 import Avatar from "@/components/Avatar";
 import { useInteraction } from "@/components/InteractionProvider";
-import { previewTaskPlanAction, saveTaskPlanAction } from "@/app/actions/workloadTimeline";
+import { addSubtaskAction, previewTaskPlanAction, saveTaskPlanAction } from "@/app/actions/workloadTimeline";
 import { createTask, updateTask } from "@/app/actions/tasks";
 import { isClosedTaskStatus, STATUSES, TASK_CANCELLED, type MemberDTO, type TaskDTO } from "@/lib/types";
 import type {
@@ -50,6 +50,7 @@ import {
 import TimelineStructureEditor, { type StructureTab } from "@/components/workload/TimelineStructureEditor";
 import TemplateDialog, { type TemplateMode } from "@/components/workload/TemplateDialog";
 import EventCountdown from "@/components/workload/EventCountdown";
+import { readGanttPrefs, writeGanttPrefs, type GanttLevel } from "@/components/workload/ganttPrefs";
 
 type Scale = "week" | "month" | "quarter";
 type StatusFilter = "ALL" | "OPEN" | "LATE";
@@ -63,14 +64,36 @@ const LEFT_MIN = 300;
 const LEFT_MAX = 760;
 
 type Draft = { taskId: string; start: ISODate; end: ISODate };
-type Pending = Draft & { conflicts: TimelineConflictDTO[] | null; error: string | null };
+type Pending = Draft & { conflicts: TimelineConflictDTO[] | null; error: string | null; askParent?: boolean };
 
 type Row =
   | { kind: "milestones"; key: string }
   | { kind: "group"; key: string; group: TimelineGroupDTO; depth: number; stt: string; span: [ISODate, ISODate] | null; taskCount: number; collapsed: boolean }
   | { kind: "section"; key: string; label: string; count: number; collapsed: boolean }
-  | { kind: "task"; key: string; task: TaskDTO; plan: TaskPlanDTO; depth: number; sub?: boolean; hasChildren?: boolean; isShell?: boolean; childCount?: number; collapsed?: boolean }
-  | { kind: "add"; key: string; groupId: string | null; depth: number };
+  | {
+      kind: "task";
+      key: string;
+      task: TaskDTO;
+      plan: TaskPlanDTO;
+      depth: number;
+      stt: string;
+      sub?: boolean;
+      hasChildren?: boolean;
+      isShell?: boolean;
+      childCount?: number;
+      collapsed?: boolean;
+      /** Việc cha: có bước chưa xong đang trễ. */
+      stepLate?: boolean;
+    }
+  | { kind: "add"; key: string; groupId: string | null; depth: number }
+  | { kind: "addStep"; key: string; parentId: string; depth: number };
+
+const LEVEL_LABEL: Record<GanttLevel, string> = {
+  ALL: "Tất cả",
+  TASKS: "Chỉ việc",
+  STEPS: "Chỉ bước",
+  MINE: "Việc của tôi",
+};
 
 /** Chữ trạng thái. Cần làm để xám vì đỏ dành cho ô Kết thúc trễ hạn. */
 const STATUS_TEXT: Record<string, string> = {
@@ -153,6 +176,11 @@ export default function ProjectTimeline({
   const [openMenu, setOpenMenu] = useState<OpenMenu | null>(null);
   const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(() => new Set());
   const [collapsedParents, setCollapsedParents] = useState<Set<string>>(() => new Set());
+  const [level, setLevel] = useState<GanttLevel>("ALL");
+  const [prefsReady, setPrefsReady] = useState(false);
+  const [addingStep, setAddingStep] = useState<string | null>(null);
+  const [stepDraft, setStepDraft] = useState("");
+  const [stepError, setStepError] = useState<string | null>(null);
   const [leftWidth, setLeftWidth] = useState<number | null>(null);
   const [taskOverrides, setTaskOverrides] = useState<Record<string, { assigneeId?: string | null; status?: string }>>({});
   const [syncedTasks, setSyncedTasks] = useState(tasks);
@@ -200,6 +228,34 @@ export default function ProjectTimeline({
   const memberById = new Map(members.map((member) => [member.userId, member]));
   const hasFilter = Boolean(filterPic || filterStatus !== "ALL");
 
+  // W-64: việc có bước và việc cha của từng bước.
+  const { parentIds, parentOf } = useMemo(() => {
+    const parents = new Set<string>();
+    const ofStep = new Map<string, string>();
+    for (const item of timeline.taskSteps) {
+      if (!item.parentTaskId) continue;
+      parents.add(item.parentTaskId);
+      ofStep.set(item.taskId, item.parentTaskId);
+    }
+    return { parentIds: parents, parentOf: ofStep };
+  }, [timeline.taskSteps]);
+
+  useEffect(() => {
+    // Đọc localStorage sau khi hydrate để HTML máy chủ và máy khách khớp nhau.
+    const saved = readGanttPrefs(currentUserId, projectId);
+    if (saved) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setCollapsedParents(new Set(saved.collapsed));
+      setLevel(saved.level === "MINE" && !currentUserId ? "ALL" : saved.level);
+    }
+    setPrefsReady(true);
+  }, [currentUserId, projectId]);
+
+  useEffect(() => {
+    if (!prefsReady) return;
+    writeGanttPrefs(currentUserId, projectId, { collapsed: [...collapsedParents], level });
+  }, [prefsReady, currentUserId, projectId, collapsedParents, level]);
+
   const unassignedLeading = (
     <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-dashed border-zinc-300 text-zinc-400" aria-hidden="true">
       <UserRound size={11} />
@@ -219,11 +275,18 @@ export default function ProjectTimeline({
   const picFilterOptions = useMemo<MenuOption[]>(
     () => [
       { value: "", label: "Tất cả PIC" },
-      ...(currentUserId ? [{ value: "__mine__", label: "Việc của tôi" }] : []),
       { value: "__unassigned__", label: "Chưa giao", leading: unassignedLeading },
       ...memberOptions,
     ],
-    [currentUserId, memberOptions],
+    [memberOptions],
+  );
+
+  const levelOptions = useMemo<MenuOption[]>(
+    () =>
+      (Object.keys(LEVEL_LABEL) as GanttLevel[])
+        .filter((key) => key !== "MINE" || Boolean(currentUserId))
+        .map((key) => ({ value: key, label: LEVEL_LABEL[key] })),
+    [currentUserId],
   );
 
   const statusFilterOptions = useMemo<MenuOption[]>(
@@ -295,21 +358,33 @@ export default function ProjectTimeline({
   const rows = useMemo<Row[]>(() => {
     const result: Row[] = [{ kind: "milestones", key: "milestones" }];
     const planOf = (task: TaskDTO) => plans.get(task.id);
+    const rangeOfTask = (task: TaskDTO) => {
+      const plan = planOf(task);
+      return plan ? baseRange(plan) : null;
+    };
     const matchesTask = (task: TaskDTO): boolean => {
-      if (filterPic === "__mine__" && task.assigneeId !== currentUserId) return false;
+      if (level === "MINE" && (!currentUserId || task.assigneeId !== currentUserId)) return false;
       if (filterPic === "__unassigned__" && task.assigneeId) return false;
-      if (filterPic && filterPic !== "__mine__" && filterPic !== "__unassigned__" && task.assigneeId !== filterPic) return false;
+      if (filterPic && filterPic !== "__unassigned__" && task.assigneeId !== filterPic) return false;
       if (filterStatus === "OPEN" && isClosedTaskStatus(task.status)) return false;
       if (filterStatus === "LATE") {
         if (isClosedTaskStatus(task.status)) return false;
-        const plan = planOf(task);
-        const end = plan?.plannedEndOn;
+        const end = rangeOfTask(task)?.end;
         if (!end) return false;
         const due = task.dueDate ? isoToDateVN(task.dueDate) : null;
         if (!(due && end > due) && !(end < today)) return false;
       }
       return true;
     };
+    const isStepLate = (step: TaskDTO): boolean => {
+      if (isClosedTaskStatus(step.status)) return false;
+      const end = planOf(step)?.plannedEndOn;
+      if (!end) return false;
+      const due = step.dueDate ? isoToDateVN(step.dueDate) : null;
+      return Boolean(due && end > due) || end < today;
+    };
+    // Lọc thu hẹp danh sách: giai đoạn trống thì ẩn. "Chỉ việc" giữ nguyên mọi việc nên không tính.
+    const narrowing = hasFilter || level === "MINE" || level === "STEPS";
 
     // W-63: mọi bước đi ngay dưới việc cha (kể cả bước chưa có lịch hoặc đã huỷ), không xếp theo nhóm riêng.
     const visibleIds = new Set(visibleTasks.map((task) => task.id));
@@ -323,17 +398,37 @@ export default function ProjectTimeline({
     const childIds = new Set([...allChildrenOf.values()].flat().map((task) => task.id));
     const roots = visibleTasks.filter((task) => {
       if (childIds.has(task.id)) return false;
-      if (!hasFilter) return true;
       const kids = allChildrenOf.get(task.id) ?? [];
+      if (level === "STEPS") return kids.some(matchesTask);
+      if (!narrowing) return true;
       return matchesTask(task) || kids.some(matchesTask);
     });
-    const planned = roots.filter((task) => planOf(task)?.plannedStartOn);
-    const unplanned = roots.filter((task) => !planOf(task)?.plannedStartOn);
+    const planned = roots.filter((task) => rangeOfTask(task));
+    const unplanned = roots.filter((task) => !rangeOfTask(task));
+    let rootSeq = 0;
     const pushTask = (task: TaskDTO, plan: TaskPlanDTO, depth: number) => {
-      const allKids = allChildrenOf.get(task.id) ?? [];
+      const stt = String(++rootSeq);
+      const allKids = (allChildrenOf.get(task.id) ?? [])
+        .map((child) => ({ child, plan: plans.get(child.id) ?? emptyPlan(child) }))
+        .sort((a, b) => (a.plan.plannedEndOn ?? "9999").localeCompare(b.plan.plannedEndOn ?? "9999") || a.child.order - b.child.order);
       const hasChildren = allKids.length > 0;
-      const isShell = allKids.some((child) => child.status !== TASK_CANCELLED && Boolean(planOf(child)?.plannedStartOn));
-      const visibleKids = hasFilter ? allKids.filter(matchesTask) : allKids;
+      const isShell = allKids.some(({ child, plan: childPlan }) => child.status !== TASK_CANCELLED && Boolean(childPlan.plannedStartOn));
+      const kidRows: Row[] = allKids
+        .map((item, index) => ({ ...item, stt: `${stt}.${index + 1}` }))
+        .filter(({ child }) => !narrowing || matchesTask(child))
+        .map(({ child, plan: childPlan, stt: childStt }) => ({
+          kind: "task",
+          key: child.id,
+          task: child,
+          plan: childPlan,
+          depth: level === "STEPS" ? depth : depth + 1,
+          stt: childStt,
+          sub: true,
+        }));
+      if (level === "STEPS") {
+        result.push(...kidRows);
+        return;
+      }
       const isCollapsed = collapsedParents.has(task.id);
       result.push({
         kind: "task",
@@ -341,21 +436,21 @@ export default function ProjectTimeline({
         task,
         plan,
         depth,
+        stt,
         hasChildren,
         isShell,
         childCount: allKids.length,
         collapsed: isCollapsed,
+        stepLate: allKids.some(({ child }) => isStepLate(child)),
       });
-      if (!isCollapsed) {
-        visibleKids
-          .map((child) => ({ child, plan: plans.get(child.id) ?? emptyPlan(child) }))
-          .sort((a, b) => (a.plan.plannedEndOn ?? "9999").localeCompare(b.plan.plannedEndOn ?? "9999") || a.child.order - b.child.order)
-          .forEach(({ child, plan: childPlan }) => result.push({ kind: "task", key: child.id, task: child, plan: childPlan, depth: depth + 1, sub: true }));
+      if (level !== "TASKS" && !isCollapsed) result.push(...kidRows);
+      if (addingStep === task.id && level !== "TASKS") {
+        result.push({ kind: "addStep", key: `add-step-${task.id}`, parentId: task.id, depth: depth + 1 });
       }
     };
     const groupIds = new Set(timeline.groups.map((group) => group.id));
     const byStart = (a: TaskDTO, b: TaskDTO) =>
-      (planOf(a)!.plannedStartOn! + a.order).localeCompare(planOf(b)!.plannedStartOn! + b.order);
+      (rangeOfTask(a)!.start + a.order).localeCompare(rangeOfTask(b)!.start + b.order);
 
     const descendants = (groupId: string): string[] => {
       const children = timeline.groups.filter((group) => group.parentId === groupId).map((group) => group.id);
@@ -367,9 +462,9 @@ export default function ProjectTimeline({
       const inGroupPlanned = planned.filter((task) => ids.has(planOf(task)!.groupId ?? ""));
       const inGroupUnplanned = unplanned.filter((task) => ids.has(planOf(task)?.groupId ?? ""));
       const totalInGroup = inGroupPlanned.length + inGroupUnplanned.length;
-      if (hasFilter && totalInGroup === 0) return;
-      const starts = inGroupPlanned.map((task) => planOf(task)!.plannedStartOn!).sort();
-      const ends = inGroupPlanned.map((task) => planOf(task)!.plannedEndOn!).sort();
+      if (narrowing && totalInGroup === 0) return;
+      const starts = inGroupPlanned.map((task) => rangeOfTask(task)!.start).sort();
+      const ends = inGroupPlanned.map((task) => rangeOfTask(task)!.end).sort();
       const isCollapsed = collapsedGroups.has(group.id);
       result.push({
         kind: "group",
@@ -410,7 +505,7 @@ export default function ProjectTimeline({
       if (!collapsed) ungrouped.forEach((task) => pushTask(task, planOf(task)!, 1));
     }
     const looseUnplanned = unplanned.filter((task) => !groupIds.has(planOf(task)?.groupId ?? ""));
-    if (!hasFilter || looseUnplanned.length > 0) {
+    if (!narrowing || looseUnplanned.length > 0) {
       const collapsed = collapsedGroups.has("s-unplanned");
       result.push({ kind: "section", key: "s-unplanned", label: "Chưa lên kế hoạch", count: looseUnplanned.length, collapsed });
       if (!collapsed) {
@@ -421,7 +516,7 @@ export default function ProjectTimeline({
       }
     }
     return result;
-  }, [allTasks, visibleTasks, plans, timeline.groups, timeline.taskSteps, adding, filterPic, filterStatus, currentUserId, hasFilter, today, collapsedGroups, collapsedParents]);
+  }, [allTasks, visibleTasks, plans, timeline.groups, timeline.taskSteps, adding, addingStep, filterPic, filterStatus, level, currentUserId, hasFilter, today, collapsedGroups, collapsedParents]);
 
   const stepProgress = useMemo(() => {
     const map = new Map<string, string>();
@@ -467,14 +562,14 @@ export default function ProjectTimeline({
   function displayed(plan: TaskPlanDTO): { start: ISODate; end: ISODate } | null {
     if (drag?.taskId === plan.taskId) return drag;
     if (pending?.taskId === plan.taskId) return pending;
-    if (!plan.plannedStartOn || !plan.plannedEndOn) return null;
-    return { start: plan.plannedStartOn, end: plan.plannedEndOn };
+    return baseRange(plan);
   }
 
   function stage(draft: Draft) {
     const plan = plans.get(draft.taskId);
     if (!plan) return;
-    if (plan.plannedStartOn === draft.start && plan.plannedEndOn === draft.end) {
+    const current = baseRange(plan);
+    if (current?.start === draft.start && current?.end === draft.end) {
       setPending(null);
       return;
     }
@@ -497,25 +592,36 @@ export default function ProjectTimeline({
     });
   }
 
-  function confirmPending() {
+  /** `extendParent` chỉ gửi sau khi người dùng trả lời "Nới khoảng ngày việc cha?". */
+  function confirmPending(extendParent?: boolean) {
     if (!pending) return;
     const plan = plans.get(pending.taskId);
     if (!plan) return;
+    const isParent = plan.parentDatesMode !== null;
+    const isStep = parentOf.has(pending.taskId);
     startSaving(async () => {
       const result = await saveTaskPlanAction(projectId, {
         taskId: pending.taskId,
         expectedPlanningVersion: plan.planningVersion,
         plannedStartOn: pending.start,
         plannedEndOn: pending.end,
+        ...(extendParent === undefined ? {} : { extendParent }),
       });
       if (!result.ok) {
-        setPending((current) => (current ? { ...current, error: result.message } : current));
+        if (result.code === "PARENT_RANGE") {
+          setPending((current) => (current ? { ...current, askParent: true, error: null } : current));
+          return;
+        }
+        setPending((current) => (current ? { ...current, askParent: false, error: result.message } : current));
         if (result.code === "STALE") router.refresh();
         return;
       }
-      onPlansChange(result.data.plan, result.data.conflicts);
+      // Lưu lịch thẳng lên việc cha (kéo thanh cha): ngày cha thôi tự trải theo bước.
+      onPlansChange(isParent ? { ...result.data.plan, parentDatesMode: "MANUAL" } : result.data.plan, result.data.conflicts);
       setPending(null);
       notify("Đã lưu lịch mới");
+      // Ngày cha và khoảng các bước đổi theo, lấy lại từ máy chủ.
+      if (isParent || isStep) router.refresh();
     });
   }
 
@@ -589,6 +695,43 @@ export default function ProjectTimeline({
       if (next.has(id)) next.delete(id);
       else next.add(id);
       return next;
+    });
+  }
+
+  function expandAllParents() {
+    setCollapsedParents(new Set());
+  }
+
+  function collapseAllParents() {
+    setCollapsedParents(new Set(parentIds));
+  }
+
+  function startAddingStep(parentId: string) {
+    setCollapsedParents((current) => {
+      if (!current.has(parentId)) return current;
+      const next = new Set(current);
+      next.delete(parentId);
+      return next;
+    });
+    setAddingStep(parentId);
+    setStepDraft("");
+    setStepError(null);
+  }
+
+  /** Thêm bước nhanh dưới việc cha. Enter thêm tiếp, ô nhập giữ nguyên. */
+  function createStep(parentId: string) {
+    const title = stepDraft.trim();
+    if (!title || creating) return;
+    startCreating(async () => {
+      const result = await addSubtaskAction(projectId, parentId, title);
+      if (!result.ok) {
+        setStepError(result.blockers?.length ? `Gỡ trước: ${result.blockers.join(", ")}` : result.message);
+        return;
+      }
+      setStepDraft("");
+      setStepError(null);
+      setJustCreated(result.data.taskId);
+      router.refresh();
     });
   }
 
@@ -825,12 +968,37 @@ export default function ProjectTimeline({
             </span>
             <ChevronDown size={13} className="shrink-0 text-zinc-400" aria-hidden="true" />
           </button>
-          {hasFilter && (
+          <button
+            type="button"
+            data-menu-trigger="filter-level"
+            aria-haspopup="listbox"
+            aria-expanded={openMenu?.id === "filter-level"}
+            aria-label="Lọc theo cấp"
+            onClick={(event) =>
+              toggleDropdown(event, {
+                id: "filter-level",
+                value: level,
+                options: levelOptions,
+                minWidth: 156,
+                onSelect: (val) => setLevel(val as GanttLevel),
+              })
+            }
+            className={`inline-flex h-8 items-center gap-1.5 rounded-[8px] border px-2.5 text-xs font-medium transition-colors ${
+              level !== "ALL"
+                ? "border-brand-300 bg-brand-50/70 text-brand-800 hover:bg-brand-50"
+                : "border-zinc-200 bg-white text-zinc-700 hover:border-zinc-300 hover:bg-zinc-50"
+            }`}
+          >
+            <span className="truncate">{LEVEL_LABEL[level]}</span>
+            <ChevronDown size={13} className="shrink-0 text-zinc-400" aria-hidden="true" />
+          </button>
+          {(hasFilter || level !== "ALL") && (
             <button
               type="button"
               onClick={() => {
                 setFilterPic("");
                 setFilterStatus("ALL");
+                setLevel("ALL");
               }}
               className="rounded-[6px] px-2 py-1 text-xs font-medium text-brand-700 hover:bg-brand-50"
             >
@@ -838,6 +1006,26 @@ export default function ProjectTimeline({
             </button>
           )}
         </div>
+        {parentIds.size > 0 && level !== "TASKS" && level !== "STEPS" && (
+          <div className="flex items-center" role="group" aria-label="Các bước">
+            <button
+              type="button"
+              onClick={expandAllParents}
+              disabled={collapsedParents.size === 0}
+              className="rounded-[8px] px-2 py-1.5 text-xs font-medium text-zinc-600 hover:bg-zinc-100 disabled:text-zinc-300 disabled:hover:bg-transparent"
+            >
+              Mở hết
+            </button>
+            <button
+              type="button"
+              onClick={collapseAllParents}
+              disabled={[...parentIds].every((id) => collapsedParents.has(id))}
+              className="rounded-[8px] px-2 py-1.5 text-xs font-medium text-zinc-600 hover:bg-zinc-100 disabled:text-zinc-300 disabled:hover:bg-transparent"
+            >
+              Thu hết
+            </button>
+          </div>
+        )}
         <div className="ml-auto flex items-center gap-3">
           {toolbarEnd}
           {conflicts.length > 0 && (
@@ -1030,6 +1218,57 @@ export default function ProjectTimeline({
           </svg>
 
           {rows.map((row) => {
+            if (row.kind === "addStep") {
+              return (
+                <div key={row.key} className="relative flex border-b border-zinc-100" style={{ height: ADD_H }}>
+                  <div className={`${leftW} sticky left-0 z-30 flex shrink-0 items-center border-r border-zinc-200 bg-white pr-2`}>
+                    <span className={COL.stt} />
+                    <form
+                      className="flex min-w-0 flex-1 items-center gap-1.5"
+                      style={{ paddingLeft: indent(row.depth) }}
+                      onSubmit={(event) => {
+                        event.preventDefault();
+                        createStep(row.parentId);
+                      }}
+                    >
+                      <span className="flex min-w-0 flex-1 items-center gap-1.5 border-l border-zinc-200 pl-2">
+                        {creating ? (
+                          <span className="tf-spinner h-3.5 w-3.5 shrink-0 text-zinc-400" aria-hidden="true" />
+                        ) : (
+                          <Plus size={14} className="shrink-0 text-zinc-400" aria-hidden="true" />
+                        )}
+                        <input
+                          autoFocus
+                          value={stepDraft}
+                          readOnly={creating}
+                          onChange={(event) => {
+                            setStepDraft(event.target.value);
+                            if (stepError) setStepError(null);
+                          }}
+                          onKeyDown={(event) => {
+                            if (event.key === "Escape") setAddingStep(null);
+                          }}
+                          onBlur={() => {
+                            if (!stepDraft.trim() && !creating && !stepError) setAddingStep(null);
+                          }}
+                          placeholder="Tên bước"
+                          aria-label="Tên bước mới"
+                          aria-busy={creating}
+                          aria-invalid={Boolean(stepError)}
+                          className="min-w-0 flex-1 bg-transparent text-[13px] text-zinc-800 outline-none placeholder:text-zinc-400"
+                        />
+                        {stepError && (
+                          <span className="min-w-0 max-w-[60%] shrink truncate text-xs font-medium text-red-600" role="alert" title={stepError}>
+                            {stepError}
+                          </span>
+                        )}
+                      </span>
+                    </form>
+                  </div>
+                  <div className="shrink-0" style={{ width: trackWidth }} />
+                </div>
+              );
+            }
             if (row.kind === "add") {
               return (
                 <div key={row.key} className="relative flex border-b border-zinc-100" style={{ height: ADD_H }}>
@@ -1166,8 +1405,27 @@ export default function ProjectTimeline({
             const isPending = pending?.taskId === task.id || drag?.taskId === task.id;
             const done = isClosedTaskStatus(task.status);
             const pastDue = Boolean(range && due && range.end > due);
-            const late = !done && Boolean(range && (pastDue || range.end < today));
-            const lateTitle = pastDue && due ? `Vượt hạn cam kết ${formatDayMonth(due)}` : "Đã qua ngày kết thúc";
+            // W-64: việc cha đỏ ô Kết thúc khi vượt hạn cam kết, có bước mở đang trễ,
+            // hoặc ngày cha sửa tay không còn phủ hết các bước có lịch.
+            const outOfRange = Boolean(
+              row.hasChildren &&
+                plan.parentDatesMode === "MANUAL" &&
+                range &&
+                plan.rollupStartOn &&
+                plan.rollupEndOn &&
+                (plan.rollupStartOn < range.start || plan.rollupEndOn > range.end),
+            );
+            const late = row.hasChildren
+              ? Boolean(range && (pastDue || row.stepLate || outOfRange))
+              : !done && Boolean(range && (pastDue || range.end < today));
+            const lateTitle = pastDue && due
+              ? `Vượt hạn cam kết ${formatDayMonth(due)}`
+              : row.hasChildren
+                ? row.stepLate
+                  ? "Có bước trễ hạn"
+                  : "Có bước nằm ngoài khoảng ngày"
+                : "Đã qua ngày kết thúc";
+            const canAddStep = !row.sub && plan.canEditPlan && level !== "TASKS" && level !== "STEPS";
             const status = STATUSES.find((item) => item.key === task.status);
             return (
               <div
@@ -1178,10 +1436,10 @@ export default function ProjectTimeline({
                 onPointerLeave={() => setActiveTaskId((current) => (current === task.id && !dragRef.current ? null : current))}
               >
                 <div className={`${leftW} sticky left-0 z-30 flex shrink-0 items-center border-r border-zinc-200 pr-2 text-xs ${justCreated === task.id ? "bg-brand-50" : "bg-white group-hover/row:bg-zinc-50"}`}>
-                  <span className={COL.stt} />
-                  <span className="min-w-0 flex-1" style={{ paddingLeft: row.hasChildren ? Math.max(4, indent(row.depth) - 4) : indent(row.depth) }}>
+                  <span className={`${COL.stt} pl-3 tabular-nums text-zinc-400`}>{row.stt}</span>
+                  <span className="min-w-0 flex-1" style={{ paddingLeft: row.hasChildren && level !== "TASKS" ? Math.max(4, indent(row.depth) - 4) : indent(row.depth) }}>
                     <span className={`flex min-w-0 items-center gap-1.5 ${row.sub ? "border-l border-zinc-200 pl-2" : ""}`}>
-                      {row.hasChildren && (
+                      {row.hasChildren && level !== "TASKS" && (
                         <button
                           type="button"
                           onClick={() => toggleParent(task.id)}
@@ -1203,6 +1461,17 @@ export default function ProjectTimeline({
                         <span className="shrink-0 text-[11px] tabular-nums text-zinc-400" title={row.isShell ? "Tiến độ các bước (tải tính ở việc con)" : "Bước đã xong"}>
                           {progress}
                         </span>
+                      )}
+                      {canAddStep && (
+                        <button
+                          type="button"
+                          onClick={() => startAddingStep(task.id)}
+                          aria-label={`Thêm bước cho ${task.title}`}
+                          title="Thêm bước"
+                          className="ml-auto shrink-0 rounded-[6px] p-0.5 text-zinc-400 opacity-0 transition-opacity duration-150 hover:bg-zinc-200/70 hover:text-zinc-800 focus-visible:opacity-100 group-hover/row:opacity-100 motion-reduce:transition-none"
+                        >
+                          <Plus size={13} aria-hidden="true" />
+                        </button>
                       )}
                     </span>
                   </span>
@@ -1314,10 +1583,10 @@ export default function ProjectTimeline({
                       aria-label={`${task.title}, ${formatRange(range.start, range.end)}${due ? `, hạn ${formatDayMonth(due)}` : ""}${row.isShell ? ", việc cha gom việc con" : ""}`}
                       aria-keyshortcuts={plan.canEditPlan ? "ArrowLeft ArrowRight Shift+ArrowLeft Shift+ArrowRight Alt+ArrowLeft Alt+ArrowRight" : undefined}
                       className={`absolute top-2.5 bottom-2.5 z-20 touch-none rounded-[5px] outline-none transition-[box-shadow] duration-150 focus-visible:ring-2 focus-visible:ring-brand-700 focus-visible:ring-offset-1 ${
-                        row.isShell
+                        row.hasChildren
                           ? done
-                            ? "border border-zinc-300 bg-zinc-100"
-                            : "border border-brand-400 bg-brand-100/80"
+                            ? "border-[1.5px] border-zinc-300 bg-transparent"
+                            : "border-[1.5px] border-brand-500 bg-transparent"
                           : done
                             ? "bg-zinc-300"
                             : "bg-brand-400"
@@ -1343,14 +1612,42 @@ export default function ProjectTimeline({
               <span className="text-zinc-500"> → </span>
               {formatRange(pending.start, pending.end)}
             </p>
-            <div className="flex shrink-0 gap-2">
+            <div className="relative flex shrink-0 gap-2">
+              {pending.askParent && (
+                <div
+                  role="alertdialog"
+                  aria-label="Nới khoảng ngày việc cha?"
+                  className="tf-popover-enter absolute bottom-full right-0 z-50 mb-2 w-60 rounded-[12px] border border-zinc-200 bg-white p-3 shadow-[0_10px_30px_-8px_rgba(24,24,27,0.16)]"
+                >
+                  <p className="text-sm font-medium text-zinc-800">Nới khoảng ngày việc cha?</p>
+                  <div className="mt-2.5 flex justify-end gap-2">
+                    <button
+                      type="button"
+                      disabled={saving}
+                      onClick={() => confirmPending(false)}
+                      className="tf-button-secondary !min-h-8 !px-3 !py-1 text-sm"
+                    >
+                      Không
+                    </button>
+                    <button
+                      type="button"
+                      autoFocus
+                      disabled={saving}
+                      onClick={() => confirmPending(true)}
+                      className="tf-button-primary !min-h-8 !px-3 !py-1 text-sm"
+                    >
+                      Nới
+                    </button>
+                  </div>
+                </div>
+              )}
               <button type="button" onClick={() => setPending(null)} className="tf-button-secondary !min-h-9 !px-3 !py-1.5 text-sm">
                 Huỷ
               </button>
               <button
                 type="button"
-                disabled={saving || pending.conflicts === null}
-                onClick={confirmPending}
+                disabled={saving || pending.conflicts === null || pending.askParent}
+                onClick={() => confirmPending()}
                 className="tf-button-primary !min-h-9 !px-3 !py-1.5 text-sm"
               >
                 Lưu lịch mới
@@ -1386,6 +1683,7 @@ export default function ProjectTimeline({
         <TimelineStructureEditor
           projectId={projectId}
           tasks={visibleTasks}
+          dependencyEndpoints={visibleTasks.filter((task) => !parentIds.has(task.id))}
           timeline={timeline}
           initialTab={typeof structureOpen === "string" ? structureOpen : undefined}
           onClose={() => setStructureOpen(false)}
@@ -1475,9 +1773,21 @@ function AddHere({ label, onClick }: { label: string; onClick: () => void }) {
 
 function rowHeight(row: Row, milestonesHeight = ROW_H): number {
   if (row.kind === "milestones") return milestonesHeight;
-  if (row.kind === "add") return ADD_H;
+  if (row.kind === "add" || row.kind === "addStep") return ADD_H;
   if (row.kind === "group" && row.depth > 0) return SUB_H;
   return ROW_H;
+}
+
+/**
+ * W-64: khoảng ngày vẽ trên Gantt. Việc cha AUTO trải theo các bước có lịch;
+ * chưa bước nào có lịch hoặc MANUAL thì dùng lịch của chính việc cha.
+ */
+function baseRange(plan: TaskPlanDTO): { start: ISODate; end: ISODate } | null {
+  if (plan.parentDatesMode === "AUTO" && plan.rollupStartOn && plan.rollupEndOn) {
+    return { start: plan.rollupStartOn, end: plan.rollupEndOn };
+  }
+  if (!plan.plannedStartOn || !plan.plannedEndOn) return null;
+  return { start: plan.plannedStartOn, end: plan.plannedEndOn };
 }
 
 function emptyPlan(task: TaskDTO): TaskPlanDTO {
@@ -1489,6 +1799,9 @@ function emptyPlan(task: TaskDTO): TaskPlanDTO {
     planningVersion: 0,
     groupId: null,
     canEditPlan: false,
+    parentDatesMode: null,
+    rollupStartOn: null,
+    rollupEndOn: null,
   };
 }
 

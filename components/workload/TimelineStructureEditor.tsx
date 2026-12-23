@@ -46,12 +46,15 @@ const WEEKDAYS = [
 export default function TimelineStructureEditor({
   projectId,
   tasks,
+  dependencyEndpoints,
   timeline,
   onClose,
   initialTab,
 }: {
   projectId: string;
   tasks: TaskDTO[];
+  /** W-64: việc được chọn làm hai đầu phụ thuộc (không gồm việc có bước). Mặc định là `tasks`. */
+  dependencyEndpoints?: TaskDTO[];
   timeline: ProjectTimelineDTO;
   onClose: () => void;
   initialTab?: Tab;
@@ -128,7 +131,7 @@ export default function TimelineStructureEditor({
           {error && <p className="mb-3 rounded-[8px] bg-red-50 px-3 py-2 text-sm text-red-700" role="alert">{error}</p>}
           {tab === "groups" && <GroupsTab projectId={projectId} groups={timeline.groups} busy={busy} run={run} />}
           {tab === "milestones" && <MilestonesTab projectId={projectId} milestones={timeline.milestones} busy={busy} run={run} />}
-          {tab === "dependencies" && <DependenciesTab projectId={projectId} tasks={tasks} timeline={timeline} busy={busy} run={run} />}
+          {tab === "dependencies" && <DependenciesTab projectId={projectId} tasks={tasks} endpoints={dependencyEndpoints ?? tasks} timeline={timeline} busy={busy} run={run} />}
           {tab === "calendar" && <CalendarTab projectId={projectId} timeline={timeline} busy={busy} run={run} />}
         </div>
       </div>
@@ -321,7 +324,7 @@ function MilestoneRow({ milestone, projectId, busy, run }: { milestone: Mileston
   );
 }
 
-function DependenciesTab({ projectId, tasks, timeline, busy, run }: { projectId: string; tasks: TaskDTO[]; timeline: ProjectTimelineDTO; busy: boolean; run: Runner }) {
+function DependenciesTab({ projectId, tasks, endpoints, timeline, busy, run }: { projectId: string; tasks: TaskDTO[]; endpoints: TaskDTO[]; timeline: ProjectTimelineDTO; busy: boolean; run: Runner }) {
   const [predecessorId, setPredecessorId] = useState("");
   const [successorId, setSuccessorId] = useState("");
   const [type, setType] = useState<DependencyType>("FS");
@@ -363,7 +366,7 @@ function DependenciesTab({ projectId, tasks, timeline, busy, run }: { projectId:
       >
         <select value={predecessorId} onChange={(event) => setPredecessorId(event.target.value)} className="tf-field !min-h-9 text-sm" aria-label="Việc trước">
           <option value="">Việc trước</option>
-          {tasks.map((task) => <option key={task.id} value={task.id}>{task.title}</option>)}
+          {endpoints.map((task) => <option key={task.id} value={task.id}>{task.title}</option>)}
         </select>
         <select value={type} onChange={(event) => setType(event.target.value as DependencyType)} className="tf-field !min-h-9 text-sm" aria-label="Kiểu liên kết">
           {(Object.keys(DEPENDENCY_LABELS) as DependencyType[]).map((key) => (
@@ -372,7 +375,7 @@ function DependenciesTab({ projectId, tasks, timeline, busy, run }: { projectId:
         </select>
         <select value={successorId} onChange={(event) => setSuccessorId(event.target.value)} className="tf-field !min-h-9 text-sm" aria-label="Việc sau">
           <option value="">Việc sau</option>
-          {tasks.filter((task) => task.id !== predecessorId).map((task) => <option key={task.id} value={task.id}>{task.title}</option>)}
+          {endpoints.filter((task) => task.id !== predecessorId).map((task) => <option key={task.id} value={task.id}>{task.title}</option>)}
         </select>
         <div className="flex items-center gap-2">
           <label className="flex items-center gap-2 text-sm text-zinc-700">

@@ -24,6 +24,7 @@ import ProjectTaskViews from "@/components/workload/ProjectTaskViews";
 import { stageAApi, stageAUsesMock } from "@/lib/workload/stageAData";
 import { addDays, pickEventDate, todayVN } from "@/lib/workload/timelineDates";
 import EventCountdown from "@/components/workload/EventCountdown";
+import ProjectRolesPanel from "@/components/workload/ProjectRolesPanel";
 import { crmAllowed } from "@/lib/crm/access";
 import { loadMeetingComposerData } from "@/lib/meetingComposerData";
 import {
@@ -320,6 +321,11 @@ export default async function ProjectPage({
       ? await stageAApi().getProjectTimeline({ projectId: project.id, ...timelineWindow })
       : null;
   const timeline = timelineResult?.ok ? timelineResult.data : null;
+  // W-64: vai trò dự án ở tab Thành viên. Nguồn DB chưa có thì không hiện.
+  const [roleCatalog, projectRoles] =
+    workloadEnabled() && activeTab === "members"
+      ? await Promise.all([stageAApi().listRoles(), stageAApi().getProjectRoles({ projectId: project.id })])
+      : [null, null];
   const taskView = requestedView === "gantt" && workloadEnabled() ? "gantt" : "kanban";
   const eventDate = timeline
     ? pickEventDate(
@@ -608,6 +614,15 @@ export default async function ProjectPage({
               ownerId={project.ownerId}
               currentUserId={user.id}
             />
+            {roleCatalog?.ok && projectRoles?.ok && (
+              <ProjectRolesPanel
+                projectId={project.id}
+                roles={roleCatalog.data}
+                initial={projectRoles.data}
+                members={members}
+                canEdit={isMember || user.role === "ADMIN"}
+              />
+            )}
           </div>
         ) : activeTab === "files" ? (
           <div className="flex-1 overflow-auto bg-[#f7f8fa] p-4 sm:p-6">

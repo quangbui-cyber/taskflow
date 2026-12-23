@@ -63,7 +63,7 @@ export default function ProjectTaskViews({
     if (!plan) return null;
     return (
       <TaskPlanPanel
-        key={`${task.id}-${plan.planningVersion}`}
+        key={`${task.id}-${plan.planningVersion}-${plan.parentDatesMode ?? ""}-${plan.rollupStartOn ?? ""}-${plan.rollupEndOn ?? ""}`}
         projectId={projectId}
         plan={plan}
         groups={timeline.groups}
@@ -74,7 +74,7 @@ export default function ProjectTaskViews({
   };
 
   const stepsSectionFor = (task: TaskDTO, openTask: (taskId: string) => void) => (
-    <TaskStepsPanel key={task.id} projectId={projectId} task={task} tasks={tasks} members={members} calendar={timeline.calendar} onOpenTask={openTask} />
+    <TaskStepsPanel key={task.id} projectId={projectId} task={task} tasks={tasks} members={members} calendar={timeline.calendar} stepSummaries={timeline.taskSteps} onOpenTask={openTask} />
   );
 
   const openInGantt = (taskId: string | null) => {
