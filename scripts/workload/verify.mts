@@ -71,6 +71,7 @@ const workloadByWave = [
   [55, ["workloadStepShift.integration.test.ts", "workloadStepCloseGuard.test.ts"]],
   [56, ["workloadStepNotifications.test.ts", "workloadUnit56.integration.test.ts"]],
   [57, ["workloadUnit57.integration.test.ts"]],
+  [58, ["workloadStepQuickEdit.test.ts"]],
 ] as const;
 const crmRegression = [
   "crmKpiInvariant.integration.test.ts",
@@ -148,14 +149,17 @@ export function historicalWorkloadFiles(through: "40" | "41") {
     ...crmRegression.map((file) => "tests/" + file)];
 }
 
-export function fullWorkloadFilesThrough50() {
-  const wave50Count = workloadByWave.findIndex(([unit]) => unit === 50) + 1;
-  assert.equal(wave50Count, 49);
+function fullWorkloadFilesThrough(unit: 50 | 57, expectedWaves: number) {
+  const waveCount = workloadByWave.findIndex(([wave]) => wave === unit) + 1;
+  assert.equal(waveCount, expectedWaves);
   return [
-    ...workloadByWave.slice(0, wave50Count).flatMap(([, files]) => files.map((name) => "tests/" + name)),
+    ...workloadByWave.slice(0, waveCount).flatMap(([, files]) => files.map((name) => "tests/" + name)),
     ...crmRegression.map((file) => "tests/" + file),
   ];
 }
+
+export const fullWorkloadFilesThrough50 = () => fullWorkloadFilesThrough(50, 49);
+export const fullWorkloadFilesThrough57 = () => fullWorkloadFilesThrough(57, 56);
 
 export function assertWorkloadGateReport(scope: Scope, report: GateReport, expected = requiredWorkloadFiles(scope)) {
   assert.equal(report.scope, scope);
@@ -379,7 +383,7 @@ async function checkW64Evidence(directory: string) {
   const core = await json("workload-verify-core.json");
   const full = await json("workload-verify-full.json");
   assertWorkloadGateReport("core", core);
-  assertWorkloadGateReport("full", full);
+  assertWorkloadGateReport("full", full, fullWorkloadFilesThrough57());
   assert.equal(full.fingerprint.before, core.fingerprint.before);
   const migration = await json("migration-baseline.json");
   assert.deepEqual(migration.addedTables, ["ProjectWorkRole", "WorkRole"]);
