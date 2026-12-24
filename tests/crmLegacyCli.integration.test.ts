@@ -77,7 +77,8 @@ test("CLI dry-run, explicit approval apply and rollback restore the full synthet
     assert.ok(report.classifications.needsReview.some((r) => r.projectId === f.old.id));
     assert.ok(report.classifications.blocked.some((r) => r.projectId === f.blocked.id));
     assert.ok(report.classifications.missingClient.some((r) => r.projectId === f.missing.id));
-    assert.equal(report.winRate.causes.find((r) => r.key === "CANCEL_AFTER_WIN")?.count, 1);
+    const cancelledAfterWin = report.winRate.causes.find((r) => r.key === "CANCEL_AFTER_WIN");
+    assert.deepEqual(cancelledAfterWin?.projectIds.filter((id) => f.ids.includes(id)), [f.cancel.id]);
     assert.ok((await readFile(dry.reportPaths[1], "utf8")).startsWith("\uFEFF"));
     const batchCount = await db.crmMigrationBatch.count();
     assert.equal((await c.run("--apply", `--batch=${dry.batchId}`, `--approve-review-ids=${f.blocked.id}`)).exitCode, 1);

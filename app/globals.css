@@ -960,3 +960,27 @@ select.tf-field:not(.appearance-none) {
     animation: none;
   }
 }
+
+/* Phase 18 Gantt: chiều rộng cột tên công việc, dùng cho sticky và lớp nền. */
+.tf-timeline {
+  --tl-left: 168px;
+}
+.tf-timeline-party {
+  --tl-left: 214px;
+}
+@media (min-width: 640px) {
+  .tf-timeline {
+    --tl-left: 260px;
+  }
+  .tf-timeline-party {
+    --tl-left: 344px;
+  }
+}
+@media (min-width: 1024px) {
+  .tf-timeline {
+    --tl-left: var(--tl-left-lg, 600px);
+  }
+  .tf-timeline-party {
+    --tl-left: var(--tl-left-lg, 684px);
+  }
+}

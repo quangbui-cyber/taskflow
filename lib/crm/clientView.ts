@@ -1,3 +1,4 @@
+import { isClosedTaskStatus } from "../types";
 import { formatCrmDate } from "./dates";
 import { OPPORTUNITY_OUTCOMES, OPPORTUNITY_STAGES, OUTCOME_LEVELS, TOUCHPOINT_KINDS } from "./labels";
 import { formatCompactVnd } from "./opportunityFormat";
@@ -20,7 +21,7 @@ export type ClientNextTask = {
   opportunity: { id: string; name: string } | null; dueLabel: string | null; dueTone: "late" | "warn" | null;
 };
 const lowerFirst = (text: string) => text ? text[0].toLocaleLowerCase("vi") + text.slice(1) : text;
-const isOpenTask = (status: string) => status !== "DONE" && status !== "CANCELLED";
+const isOpenTask = (status: string) => !isClosedTaskStatus(status);
 
 export function clientSummary(profile: ClientProfileLike, now: Date) {
   const open = profile.opportunities.filter(o => o.outcome === null)

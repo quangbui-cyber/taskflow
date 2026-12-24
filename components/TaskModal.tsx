@@ -8,14 +8,16 @@ import {
   removeFollower,
   updateTask,
 } from "@/app/actions/tasks";
-import { PRIORITIES, STATUSES, type MemberDTO, type TaskDTO } from "@/lib/types";
+import { taskExecutionPartyLabel, PRIORITIES, type MemberDTO, type TaskDTO } from "@/lib/types";
 import DeadlineField, { toDeadlineLocalValue } from "@/components/DeadlineField";
+import TaskPlanFields from "@/components/workload/TaskPlanFields";
 import Avatar from "@/components/Avatar";
 import CommentBody from "@/components/CommentBody";
 import CommentComposer from "@/components/CommentComposer";
 import UserPicker from "@/components/UserPicker";
 import TaskFileSection from "@/components/TaskFileSection";
 import DetectedLinks from "@/components/DetectedLinks";
+import { taskStatusChoices } from "@/lib/workload/taskReviewRules";
 import { useInteraction } from "@/components/InteractionProvider";
 
 const PRIORITY_DOT: Record<string, string> = {
@@ -28,6 +30,7 @@ export default function TaskModal({
   task,
   members,
   currentUserId,
+  reviewEnabled = false,
   onClose,
   canDelete = true,
   canAssign = true,
@@ -35,6 +38,7 @@ export default function TaskModal({
   task: TaskDTO;
   members: MemberDTO[];
   currentUserId: string;
+  reviewEnabled?: boolean;
   onClose: () => void;
   canDelete?: boolean;
   canAssign?: boolean;
@@ -44,6 +48,10 @@ export default function TaskModal({
   const [description, setDescription] = useState(task.description ?? "");
   const [result, setResult] = useState(task.result ?? "");
   const [status, setStatus] = useState(task.status);
+  const [reviewApproverName, setReviewApproverName] = useState("");
+  const statusChoices = taskStatusChoices(task, currentUserId, reviewEnabled);
+  const showExecutionParty = reviewEnabled || (task.executionParty ?? "COMPANY") !== "COMPANY";
+  const submittingReview = status === "WAITING_APPROVAL" && task.status !== status;
   const [priority, setPriority] = useState(task.priority);
   const [assigneeId, setAssigneeId] = useState(task.assigneeId ?? "");
   const [openPicker, setOpenPicker] = useState<"followers" | "priority" | null>(
@@ -132,6 +140,8 @@ export default function TaskModal({
           description: description.trim() || null,
           result: result.trim() || null,
           status,
+          expectedUpdatedAt: task.updatedAt,
+          ...(submittingReview ? { reviewApproverName } : {}),
           priority,
           ...(canAssign ? { assigneeId: assigneeId || null } : {}),
           // Gửi thời điểm tuyệt đối (ISO) tính theo múi giờ trình duyệt,
@@ -156,7 +166,11 @@ export default function TaskModal({
     if (!confirm("Xoá task này?")) return;
     startSaving(async () => {
       try {
-        await deleteTask(task.id);
+        const result = await deleteTask(task.id);
+        if (!result.ok) {
+          notify({ message: result.error, tone: "error" });
+          return;
+        }
         notify({ message: "Đã xoá task.", tone: "success" });
         onClose();
       } catch {
@@ -296,7 +310,17 @@ export default function TaskModal({
             </div>
           </div>
 
+          {showExecutionParty && <dl className="space-y-1">
+            <dt className="text-xs font-medium text-zinc-500">Bên thực hiện</dt>
+            <dd className="text-sm text-zinc-900">{taskExecutionPartyLabel(task.executionParty)}</dd>
+            {task.externalPartyName && <dd className="break-words text-sm text-zinc-600">{task.externalPartyName}</dd>}
+          </dl>}
+          {reviewEnabled && <TaskPlanFields key={task.id} taskId={task.id} />}
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+            {submittingReview && <label className="block text-xs font-medium text-zinc-500">
+              Người duyệt phía khách
+              <input className="tf-field mt-1 w-full" value={reviewApproverName} onChange={(event) => setReviewApproverName(event.target.value)} maxLength={160} />
+            </label>}
             <label className="block">
               <span className="text-xs font-medium text-zinc-500">
                 Trạng thái
@@ -307,7 +331,7 @@ export default function TaskModal({
                   onChange={(e) => setStatus(e.target.value)}
                   className="tf-field !h-12 !min-h-12 appearance-none !py-2 !pr-11"
                 >
-                  {STATUSES.map((s) => (
+                  {statusChoices.map((s) => (
                     <option key={s.key} value={s.key}>
                       {s.label}
                     </option>

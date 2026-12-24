@@ -1,3 +1,4 @@
+import { taskReviewEntryEnabled } from "@/lib/workload/taskReview";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
@@ -85,6 +86,8 @@ export default async function OpportunityPage({ params, searchParams }: {
     description: selectedTask.description,
     result: selectedTask.result,
     status: selectedTask.status,
+    executionParty: selectedTask.executionParty,
+    externalPartyName: selectedTask.externalPartyName,
     priority: selectedTask.priority,
     startDate: selectedTask.startDate?.toISOString() ?? null, dueDate: selectedTask.dueDate?.toISOString() ?? null, order: selectedTask.order, assigneeId: selectedTask.assigneeId, creator: selectedTask.creator,
     completedAt: selectedTask.completedAt?.toISOString() ?? null, createdAt: selectedTask.createdAt.toISOString(), updatedAt: selectedTask.updatedAt.toISOString(),
@@ -172,6 +175,6 @@ export default async function OpportunityPage({ params, searchParams }: {
         </aside>
       </div>
     </div></main>
-    {task && selectedTask && <CrmTaskDialog key={task.id} task={task} members={members} currentUserId={user.id} closeHref={closeHref} canEdit={!closed && crmCan(actor, "EDIT_TASK", { kind: "TASK", owner: resource, assigneeId: selectedTask.assigneeId, creatorId: selectedTask.creatorId })} canDelete={!closed && canAssign} canAssign={!closed && canAssign} />}
+    {task && selectedTask && <CrmTaskDialog reviewEnabled={await taskReviewEntryEnabled(prisma)} key={task.id} task={task} members={members} currentUserId={user.id} closeHref={closeHref} canEdit={!closed && crmCan(actor, "EDIT_TASK", { kind: "TASK", owner: resource, assigneeId: selectedTask.assigneeId, creatorId: selectedTask.creatorId })} canDelete={!closed && canAssign} canAssign={!closed && canAssign} />}
   </div>;
 }

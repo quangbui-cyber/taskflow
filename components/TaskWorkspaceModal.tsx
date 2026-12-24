@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, useTransition, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useTransition, type ReactNode } from "react";
 import {
   Bell,
   ChevronDown,
@@ -21,7 +21,7 @@ import {
   removeFollower,
   updateTask,
 } from "@/app/actions/tasks";
-import { PRIORITIES, STATUSES, type MemberDTO, type TaskDTO } from "@/lib/types";
+import { taskExecutionPartyLabel, PRIORITIES, taskStatusLabel, type MemberDTO, type TaskDTO } from "@/lib/types";
 import DeadlineField, { toDeadlineLocalValue } from "@/components/DeadlineField";
 import Avatar from "@/components/Avatar";
 import CommentBody from "@/components/CommentBody";
@@ -30,7 +30,14 @@ import CommentComposer from "@/components/CommentComposer";
 import UserPicker from "@/components/UserPicker";
 import TaskFileSection from "@/components/TaskFileSection";
 import TaskAttributeSelect from "@/components/TaskAttributeSelect";
+import { taskStatusChoices } from "@/lib/workload/taskReviewRules";
 import { useInteraction } from "@/components/InteractionProvider";
+import TaskPlanFields from "@/components/workload/TaskPlanFields";
+import StepShiftPreview from "@/components/workload/StepShiftPreview";
+import { openStepsWarning } from "@/components/workload/stepCloseGuard";
+import { TaskDialogContext, type TaskDialogSteps } from "@/components/workload/taskDialogContext";
+
+const MODAL_CONTROLS = 'button, input, select, textarea, a[href], [tabindex], [contenteditable="true"]';
 
 const PRIORITY_DOT: Record<string, string> = {
   LOW: "bg-emerald-500",
@@ -42,12 +49,16 @@ const STATUS_DOT: Record<string, string> = {
   TODO: "bg-amber-500",
   IN_PROGRESS: "bg-blue-500",
   DONE: "bg-emerald-500",
+  WAITING_APPROVAL: "bg-violet-500",
+  CHANGES_REQUESTED: "bg-rose-500",
 };
 
 const STATUS_CLASS: Record<string, string> = {
   TODO: "bg-orange-50 text-orange-700",
   IN_PROGRESS: "bg-blue-50 text-blue-700",
   DONE: "bg-emerald-50 text-emerald-700",
+  WAITING_APPROVAL: "bg-violet-50 text-violet-700",
+  CHANGES_REQUESTED: "bg-rose-50 text-rose-700",
 };
 
 function formatMetadataDate(value: string | null) {
@@ -65,12 +76,20 @@ export default function TaskWorkspaceModal({
   task,
   members,
   currentUserId,
+  reviewEnabled = false,
   onClose,
+  planSection,
+  stepsSection,
 }: {
   task: TaskDTO;
   members: MemberDTO[];
   currentUserId: string;
+  reviewEnabled?: boolean;
   onClose: () => void;
+  /** Phase 18: lịch kế hoạch nhiều ngày, tách khỏi hạn cam kết. */
+  planSection?: ReactNode;
+  /** Phase 18 W-63: checklist và việc con. */
+  stepsSection?: ReactNode;
 }) {
   const { notify } = useInteraction();
   const initialStartDate = task.startDate ? toDeadlineLocalValue(task.startDate) : "";
@@ -79,6 +98,10 @@ export default function TaskWorkspaceModal({
   const [description, setDescription] = useState(task.description ?? "");
   const [result, setResult] = useState(task.result ?? "");
   const [status, setStatus] = useState(task.status);
+  const [reviewApproverName, setReviewApproverName] = useState("");
+  const statusChoices = taskStatusChoices(task, currentUserId, reviewEnabled);
+  const showExecutionParty = reviewEnabled || (task.executionParty ?? "COMPANY") !== "COMPANY";
+  const submittingReview = status === "WAITING_APPROVAL" && task.status !== status;
   const [priority, setPriority] = useState(task.priority);
   const [assigneeId, setAssigneeId] = useState(task.assigneeId ?? "");
   const [openPicker, setOpenPicker] = useState<
@@ -86,15 +109,20 @@ export default function TaskWorkspaceModal({
   >(null);
   const [startDate, setStartDate] = useState(initialStartDate);
   const [dueDate, setDueDate] = useState(initialDueDate);
+  const [steps, setSteps] = useState<TaskDialogSteps | null>(null);
+  const [shift, setShift] = useState<{ stage: "ask" | "preview"; status: string } | null>(null);
+  const [shiftedTime, setShiftedTime] = useState<{ updatedAt: string; startDate: string; dueDate: string } | null>(null);
   const [saving, startSaving] = useTransition();
   const [following, startFollowing] = useTransition();
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const closeButtonRef = useRef<HTMLButtonElement>(null);
   const followersPickerRef = useRef<HTMLDivElement>(null);
   const actionsPickerRef = useRef<HTMLDivElement>(null);
 
   const followerIds = new Set(task.followers.map((follower) => follower.id));
   const isFollowing = followerIds.has(currentUserId);
   const addableFollowers = members.filter((member) => !followerIds.has(member.userId));
-  const selectedStatus = STATUSES.find((item) => item.key === status) ?? STATUSES[0];
+  const selectedStatus = { key: status, label: taskStatusLabel(status) };
   const memberOptions = members.map((member) => ({
     id: member.userId,
     name: member.user.name,
@@ -111,11 +139,23 @@ export default function TaskWorkspaceModal({
     startDate !== initialStartDate ||
     dueDate !== initialDueDate;
 
-  function requestClose() {
-    if (saving) return;
-    if (isDirty && !window.confirm("Bỏ các thay đổi chưa lưu của task này?")) return;
-    onClose();
+  function confirmLeave() {
+    return !saving && (!isDirty || window.confirm("Bỏ các thay đổi chưa lưu của task này?"));
   }
+
+  function requestClose() {
+    if (confirmLeave()) onClose();
+  }
+
+  useEffect(() => {
+    const trigger = document.activeElement;
+    closeButtonRef.current?.focus({ preventScroll: true });
+    return () => {
+      if (trigger instanceof HTMLElement && trigger.isConnected) {
+        trigger.focus({ preventScroll: true });
+      }
+    };
+  }, []);
 
   useEffect(() => {
     if (!openPicker) return;
@@ -139,17 +179,32 @@ export default function TaskWorkspaceModal({
   }, [openPicker]);
 
   useEffect(() => {
-    function closeModalOnEscape(event: KeyboardEvent) {
-      if (
-        event.key === "Escape" &&
-        !openPicker &&
-        !document.querySelector('[data-floating-layer][data-open="true"]')
-      ) {
+    function handleModalKey(event: KeyboardEvent) {
+      if (event.defaultPrevented || event.isComposing) return;
+      const dialog = dialogRef.current;
+      if (!dialog) return;
+      const active = document.activeElement;
+      const floating = document.querySelector('[data-floating-layer][data-open="true"]');
+      if (event.key === "Escape" && !openPicker && !floating) {
+        event.preventDefault();
         requestClose();
       }
+      if (event.key !== "Tab" || floating || active?.closest("[data-floating-layer]")) return;
+
+      const controls = [...dialog.querySelectorAll<HTMLElement>(MODAL_CONTROLS)].filter(
+        (node) => node.tabIndex >= 0 && !node.matches(":disabled") &&
+          !node.closest("[inert]") && node.getClientRects().length > 0 &&
+          getComputedStyle(node).visibility === "visible",
+      );
+      const first = controls[0];
+      const last = controls.at(-1);
+      if (!dialog.contains(active) || active === dialog || active === (event.shiftKey ? first : last)) {
+        event.preventDefault();
+        ((event.shiftKey ? last : first) ?? dialog).focus();
+      }
     }
-    document.addEventListener("keydown", closeModalOnEscape);
-    return () => document.removeEventListener("keydown", closeModalOnEscape);
+    document.addEventListener("keydown", handleModalKey);
+    return () => document.removeEventListener("keydown", handleModalKey);
   });
 
   function toggleFollow() {
@@ -182,22 +237,39 @@ export default function TaskWorkspaceModal({
     });
   }
 
-  function save() {
+  function save(nextStatus = status) {
     if (!title.trim()) {
       notify({ message: "Tiêu đề task không được để trống.", tone: "error" });
       return;
     }
+    const warning = steps && openStepsWarning({ ...steps, fromStatus: task.status, toStatus: nextStatus });
+    if (warning && !window.confirm(warning)) return;
+    const currentDue = shiftedTime?.dueDate ?? initialDueDate;
+    if (steps && steps.total > 0 && dueDate && currentDue && dueDate !== currentDue) {
+      setShift({ stage: "ask", status: nextStatus });
+      return;
+    }
+    commit(nextStatus);
+  }
+
+  function commit(nextStatus: string, applied?: NonNullable<typeof shiftedTime>) {
+    setShift(null);
+    const baseline = applied ?? shiftedTime;
     startSaving(async () => {
       try {
         const response = await updateTask(task.id, {
           title: title.trim(),
           description: description.trim() || null,
           result: result.trim() || null,
-          status,
+          status: nextStatus,
+          expectedUpdatedAt: baseline?.updatedAt ?? task.updatedAt,
+          ...(nextStatus === "WAITING_APPROVAL" && task.status !== nextStatus ? { reviewApproverName } : {}),
           priority,
           assigneeId: assigneeId || null,
-          startDate: startDate ? new Date(startDate).toISOString() : null,
-          dueDate: dueDate ? new Date(dueDate).toISOString() : null,
+          ...(!applied && (!baseline || startDate !== baseline.startDate)
+            ? { startDate: startDate ? new Date(startDate).toISOString() : null } : {}),
+          ...(!applied && (!baseline || dueDate !== baseline.dueDate)
+            ? { dueDate: dueDate ? new Date(dueDate).toISOString() : null } : {}),
         });
         if (response.error) {
           notify({ message: response.error, tone: "error" });
@@ -211,12 +283,30 @@ export default function TaskWorkspaceModal({
     });
   }
 
+  const reportSteps = useCallback((next: TaskDialogSteps | null) => setSteps(next), []);
+  const canMarkDone = statusChoices.some(({ key }) => key === "DONE");
+  const markDone = useRef<() => void>(() => undefined);
+  const leaveGuard = useRef<() => boolean>(() => true);
+  useEffect(() => {
+    leaveGuard.current = confirmLeave;
+    markDone.current = () => {
+      if (canMarkDone && !saving) save("DONE");
+    };
+  });
+  const dialogContext = useMemo(() => ({
+    status, canMarkDone, markDone: () => markDone.current(), confirmLeave: () => leaveGuard.current(), reportSteps,
+  }), [status, canMarkDone, reportSteps]);
+
   function remove() {
     setOpenPicker(null);
     if (!window.confirm(`Xoá task “${task.title}”? Hành động này không thể hoàn tác.`)) return;
     startSaving(async () => {
       try {
-        await deleteTask(task.id);
+        const result = await deleteTask(task.id);
+        if (!result.ok) {
+          notify({ message: result.error, tone: "error" });
+          return;
+        }
         notify({ message: "Đã xoá task.", tone: "success" });
         onClose();
       } catch {
@@ -226,11 +316,15 @@ export default function TaskWorkspaceModal({
   }
 
   return (
+    <TaskDialogContext.Provider value={dialogContext}>
     <div
       className="tf-overlay-enter fixed inset-0 z-40 flex items-stretch justify-center bg-zinc-950/35 backdrop-blur-[2px] sm:items-center sm:p-4 lg:p-6"
       onClick={requestClose}
     >
       <div
+        ref={dialogRef}
+        inert={shift?.stage === "preview"}
+        tabIndex={-1}
         role="dialog"
         aria-modal="true"
         aria-labelledby={`task-title-${task.id}`}
@@ -266,7 +360,7 @@ export default function TaskWorkspaceModal({
                 {isFollowing ? "Đang theo dõi" : "Theo dõi"}
               </span>
             </button>
-            <button type="button" onClick={requestClose} className="tf-icon-button !h-9 !min-h-9 !w-9" aria-label="Đóng">
+            <button ref={closeButtonRef} type="button" onClick={requestClose} className="tf-icon-button !h-9 !min-h-9 !w-9" aria-label="Đóng">
               <X size={17} aria-hidden="true" />
             </button>
           </div>
@@ -289,6 +383,8 @@ export default function TaskWorkspaceModal({
                 />
                 <TaskFileSection taskId={task.id} kind="BRIEF" initialFiles={task.files.filter((file) => file.kind === "BRIEF")} currentUserId={currentUserId} />
               </TaskContentSection>
+
+              {stepsSection}
 
               <TaskContentSection
                 icon={<CircleCheckBig size={16} className="text-emerald-600" aria-hidden="true" />}
@@ -337,7 +433,11 @@ export default function TaskWorkspaceModal({
             <aside className="space-y-5 bg-white p-4 sm:p-6 lg:bg-zinc-50/70">
               <section className="space-y-4" aria-labelledby={`task-details-${task.id}`}>
                 <h2 id={`task-details-${task.id}`} className="text-xs font-semibold uppercase tracking-[0.08em] text-zinc-400">Thông tin</h2>
-                <TaskAttributeSelect label="Trạng thái" value={status} onChange={setStatus} options={STATUSES} dotClasses={STATUS_DOT} />
+                <TaskAttributeSelect label="Trạng thái" value={status} onChange={setStatus} options={statusChoices} dotClasses={STATUS_DOT} />
+                {submittingReview && <label className="block text-xs font-medium text-zinc-500">
+                  Người duyệt phía khách
+                  <input className="tf-field mt-1 w-full" value={reviewApproverName} onChange={(event) => setReviewApproverName(event.target.value)} maxLength={160} />
+                </label>}
                 <label className="block">
                   <span className="text-xs font-medium text-zinc-500">Người làm</span>
                   <UserPicker value={assigneeId} onChange={setAssigneeId} options={memberOptions} placeholder="Chọn người làm" emptyLabel="— Chưa gán —" ariaLabel="Người làm" className="mt-1" />
@@ -345,7 +445,14 @@ export default function TaskWorkspaceModal({
 
                 <TaskAttributeSelect label="Độ ưu tiên" value={priority} onChange={setPriority} options={PRIORITIES} dotClasses={PRIORITY_DOT} />
 
-                <DeadlineField label="Hạn chót" startValue={startDate} value={dueDate} onStartChange={setStartDate} onChange={setDueDate} />
+                {showExecutionParty && <dl className="space-y-1">
+                  <dt className="text-xs font-medium text-zinc-500">Bên thực hiện</dt>
+                  <dd className="text-sm text-zinc-900">{taskExecutionPartyLabel(task.executionParty)}</dd>
+                  {task.externalPartyName && <dd className="break-words text-sm text-zinc-600">{task.externalPartyName}</dd>}
+                </dl>}
+                {planSection ?? (reviewEnabled && <TaskPlanFields key={task.id} taskId={task.id} />)}
+
+                <DeadlineField label={planSection || reviewEnabled ? "Hạn cam kết" : "Hạn chót"} startValue={startDate} value={dueDate} onStartChange={setStartDate} onChange={setDueDate} />
               </section>
 
               <section className="border-t border-zinc-200 pt-5">
@@ -401,17 +508,37 @@ export default function TaskWorkspaceModal({
               </div>
             )}
           </div>
-          <div className="flex items-center gap-2">
+          {shift?.stage === "ask" ? (
+            <div className="tf-popover-enter flex flex-wrap items-center justify-end gap-2" role="group" aria-label="Dời các bước theo hạn mới">
+              <span className="text-sm font-medium text-zinc-800">Dời các bước theo hạn mới?</span>
+              <button type="button" onClick={() => setShift(null)} className="px-2 text-xs font-medium text-zinc-500 hover:text-zinc-900">Huỷ</button>
+              <button type="button" onClick={() => commit(shift.status)} className="tf-button-secondary !min-h-9 !px-3">Không</button>
+              <button type="button" onClick={() => setShift({ ...shift, stage: "preview" })} className="tf-button-primary !min-h-9 !px-3">Dời bước</button>
+            </div>
+          ) : <div className="flex items-center gap-2">
             {isDirty && <span className="hidden text-xs text-amber-700 sm:inline">Có thay đổi chưa lưu</span>}
             <button type="button" onClick={requestClose} className="tf-button-secondary">Huỷ</button>
-            <button type="button" onClick={save} disabled={saving || !title.trim() || !isDirty} className="tf-button-primary" aria-busy={saving}>
+            <button type="button" onClick={() => save()} disabled={saving || !title.trim() || !isDirty} className="tf-button-primary" aria-busy={saving}>
               {saving ? <span className="tf-spinner" aria-hidden="true" /> : <Save size={16} aria-hidden="true" />}
               {saving ? "Đang lưu..." : "Lưu thay đổi"}
             </button>
-          </div>
+          </div>}
         </footer>
       </div>
+      {shift?.stage === "preview" && steps && dueDate && (
+        <StepShiftPreview projectId={steps.projectId} parentTaskId={task.id} newDueDate={new Date(dueDate).toISOString()}
+          onCancel={() => setShift({ ...shift, stage: "ask" })}
+          onConfirmed={(applied) => {
+            const saved = { updatedAt: applied.taskUpdatedAt, dueDate: toDeadlineLocalValue(applied.toDueDate),
+              startDate: applied.parentStartDate ? toDeadlineLocalValue(applied.parentStartDate) : "" };
+            setShiftedTime(saved);
+            setStartDate(saved.startDate);
+            setDueDate(saved.dueDate);
+            commit(shift.status, saved);
+          }} />
+      )}
     </div>
+    </TaskDialogContext.Provider>
   );
 }
 

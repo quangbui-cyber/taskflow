@@ -11,12 +11,18 @@ import { parseCommentMentions } from "@/lib/commentMentions";
 import { hasProjectChat, sendProjectChat } from "@/lib/projectChatMessage";
 import { taskCommentChatMessage, taskGoogleChatMessage, type TaskChatInput } from "@/lib/taskGoogleChat";
 import type { GoogleChatMessage } from "@/lib/googleChat";
-import { PRIORITIES, STATUSES, TASK_CANCELLED } from "@/lib/types";
+import { isTaskReviewStatus, PRIORITIES, STATUSES, TASK_CANCELLED, taskStatusLabel as statusLabel } from "@/lib/types";
 import { readTaskCreationFiles } from "@/lib/taskCreationFiles";
 import { discardStagedTaskFiles, readStagedTaskFiles } from "@/lib/taskCreationUploads";
 import { driveFolderKeys, queueOwnerDrivePush, renameDriveFolderSafe, trashTaskFolderSafe } from "@/lib/driveStorage";
 import { after } from "next/server";
 import { validTaskTimeRange } from "@/lib/taskTimeRange";
+import { workloadEnabled, workloadPlanningEnabled } from "@/lib/features";
+import { deleteTaskWithSteps } from "@/lib/workload/taskStepsService";
+import { recordNewTaskRevisionsTx } from "@/lib/workload/revisionBootstrap";
+import { mutateTaskWithReview } from "@/lib/workload/taskReview";
+import { notifyParentIfStepsDone, notifyStepAssignees } from "@/lib/workload/stepNotifications";
+import { executionPartyProposalRequired, normalizeTaskExecutionParty } from "@/lib/workload/taskExecutionParty";
 
 async function projectChat(projectId: string) {
   const project = await prisma.project.findUnique({
@@ -24,10 +30,6 @@ async function projectChat(projectId: string) {
     select: { name: true, googleChatSpaceName: true },
   });
   return project;
-}
-
-function statusLabel(status: string) {
-  return STATUSES.find((item) => item.key === status)?.label ?? status;
 }
 
 function deadlineLabel(value: Date | null) {
@@ -73,7 +75,7 @@ async function sendTaskChat(
   );
 }
 
-export type ActionState = { error?: string; success?: string };
+export type ActionState = { error?: string; success?: string; /** Id task vừa tạo, để Gantt (Phase 18) gán nhóm/lịch ngay sau khi tạo. */ taskId?: string; taskUpdatedAt?: string };
 
 const STATUS_KEYS: ReadonlySet<string> = new Set(STATUSES.map((s) => s.key));
 const PRIORITY_KEYS: ReadonlySet<string> = new Set(
@@ -122,6 +124,8 @@ export async function createTask(
   const result = String(formData.get("result") ?? "").trim();
   const status = String(formData.get("status") ?? "TODO");
   const priority = String(formData.get("priority") ?? "MEDIUM");
+  const execution = normalizeTaskExecutionParty(formData.get("executionParty") ?? "COMPANY", formData.get("externalPartyName"));
+  if (!execution || execution.executionParty !== "COMPANY") return { error: executionPartyProposalRequired };
   const assigneeId = String(formData.get("assigneeId") ?? "") || null;
   const startDateRaw = String(formData.get("startDate") ?? "").trim();
   const dueDateRaw = String(formData.get("dueDate") ?? "").trim();
@@ -165,30 +169,34 @@ export async function createTask(
     orderBy: { order: "desc" },
   });
 
-  const task = await prisma.task.create({
-    data: {
-      title,
-      description: description || null,
-      result: result || null,
-      ...ownerData(owner),
-      status,
-      priority,
-      startDate,
-      dueDate,
-      assigneeId,
-      creatorId: user.id,
-      order: (last?.order ?? 0) + 1,
-      completedAt: status === "DONE" ? new Date() : null,
-      // Nested writes commit the task and every attachment together.
-      files: {
-        create: attachments.map(({ kind, upload }) => ({
-          ...upload,
-          kind,
-          uploaderId: user.id,
-        })),
+  const task = await prisma.$transaction(async (tx) => {
+    const created = await tx.task.create({
+      data: {
+        title,
+        description: description || null,
+        result: result || null,
+        ...ownerData(owner),
+        status,
+        priority,
+        startDate,
+        dueDate,
+        assigneeId,
+        creatorId: user.id,
+        order: (last?.order ?? 0) + 1,
+        completedAt: status === "DONE" ? new Date() : null,
+        // Nested writes commit the task and every attachment together.
+        files: {
+          create: attachments.map(({ kind, upload }) => ({
+            ...upload,
+            kind,
+            uploaderId: user.id,
+          })),
+        },
       },
-    },
-    include: { assignee: { select: { name: true } } },
+      include: { assignee: { select: { name: true } } },
+    });
+    if (workloadEnabled()) await recordNewTaskRevisionsTx(tx, [created]);
+    return created;
   });
   if (stagedPaths.length > 0) after(() => discardStagedTaskFiles(stagedPaths));
 
@@ -209,7 +217,21 @@ export async function createTask(
 
   if (attachments.length > 0) queueOwnerDrivePush(owner);
   revalidateOwner(owner);
-  return {};
+  return { taskId: task.id, taskUpdatedAt: task.updatedAt.toISOString() };
+}
+
+async function completionRecipients(task: { creatorId: string; parentTaskId: string | null; assigneeId: string | null }, followers: string[]) {
+  if (!task.parentTaskId || task.creatorId === task.assigneeId || followers.includes(task.creatorId)) {
+    return [task.creatorId, ...followers];
+  }
+  const parent = await prisma.task.findUnique({ where: { id: task.parentTaskId }, select: { assigneeId: true } });
+  return parent?.assigneeId === task.creatorId ? followers : [task.creatorId, ...followers];
+}
+
+async function notifyCompletedStep(stepId: string | null) {
+  if (stepId && workloadEnabled()) {
+    await notifyParentIfStepsDone(prisma, [stepId], notify).catch(() => console.warn("Could not notify the parent task assignee."));
+  }
 }
 
 export async function updateTask(
@@ -223,8 +245,14 @@ export async function updateTask(
     dueDate?: string | null;
     assigneeId?: string | null;
     status?: string;
+    expectedUpdatedAt?: string;
+    reviewApproverName?: string | null;
+    executionParty?: string;
+    externalPartyName?: string | null;
   }
 ): Promise<ActionState> {
+  if (workloadPlanningEnabled() && ["plannedStartOn", "plannedEndOn", "timelineGroupId", "workTypeCode", "participants", "intensity"]
+    .some((key) => Object.hasOwn(data, key))) return { error: "Thay đổi lịch qua đề xuất kế hoạch." };
   const task = await prisma.task.findUnique({ where: { id: taskId } });
   if (!task) return { error: "Task không tồn tại." };
   const actor = await taskActor(taskId, "EDIT");
@@ -237,7 +265,7 @@ export async function updateTask(
   if (data.title !== undefined && !data.title.trim()) {
     return { error: "Tiêu đề task không được để trống." };
   }
-  if (data.status !== undefined && !STATUS_KEYS.has(data.status)) {
+  if (data.status !== undefined && !STATUS_KEYS.has(data.status) && !isTaskReviewStatus(data.status)) {
     return { error: "Trạng thái không hợp lệ." };
   }
   if (data.priority !== undefined && !PRIORITY_KEYS.has(data.priority)) {
@@ -267,37 +295,19 @@ export async function updateTask(
     return { error: "Giờ kết thúc phải sau giờ bắt đầu trong cùng ngày." };
   }
 
-  const updatedTask = await prisma.task.update({
-    where: { id: taskId },
+  const mutation = await mutateTaskWithReview(prisma, actor, {
+    taskId, status: data.status, expectedUpdatedAt: data.expectedUpdatedAt ?? task.updatedAt.toISOString(),
+    reviewApproverName: data.reviewApproverName,
+    executionParty: data.executionParty, externalPartyName: data.externalPartyName,
     data: {
-      ...(data.title !== undefined ? { title: data.title } : {}),
-      ...(data.description !== undefined
-        ? { description: data.description }
-        : {}),
-      ...(data.result !== undefined ? { result: data.result } : {}),
-      ...(data.priority !== undefined ? { priority: data.priority } : {}),
-      ...(data.startDate !== undefined ? { startDate } : {}),
-      ...(data.dueDate !== undefined
-        ? { dueDate }
-        : {}),
-      ...(data.assigneeId !== undefined
-        ? { assigneeId: data.assigneeId }
-        : {}),
-      ...(data.status !== undefined
-        ? {
-            status: data.status,
-            // Ghi nhận thời điểm hoàn thành để tính đúng hạn / trễ hạn
-            completedAt:
-              data.status === "DONE"
-                ? task.status === "DONE"
-                  ? task.completedAt
-                  : new Date()
-                : null,
-          }
-        : {}),
+      title: data.title, description: data.description, result: data.result,
+      priority: data.priority, startDate, dueDate, assigneeId: data.assigneeId,
     },
-    include: { assignee: { select: { name: true } } },
   });
+  if (!mutation.ok) return { error: mutation.error };
+  if (mutation.replay) return {};
+  const updatedTask = mutation.current;
+  await notifyCompletedStep(mutation.completedStepId);
 
   const title = data.title ?? task.title;
   const statusChanged =
@@ -317,18 +327,22 @@ export async function updateTask(
     assigneeChanged &&
     data.assigneeId !== actor.id
   ) {
-    await notify([data.assigneeId], {
-      type: "TASK_ASSIGNED",
-      message: `${actor.name} đã giao cho bạn task “${title}”`,
-      taskId,
-      ...ownerNotificationFields(owner),
-    });
+    if (updatedTask.parentTaskId) {
+      await notifyStepAssignees(prisma, [taskId], actor.id, notify);
+    } else {
+      await notify([data.assigneeId], {
+        type: "TASK_ASSIGNED",
+        message: `${actor.name} đã giao cho bạn task “${title}”`,
+        taskId,
+        ...ownerNotificationFields(owner),
+      });
+    }
   }
 
   // 🔔 Hoàn thành: báo người giao (creator) + người theo dõi
   if (data.status === "DONE" && statusChanged) {
     await notify(
-      [task.creatorId, ...followers].filter(
+      (await completionRecipients(task, followers)).filter(
         (id) =>
           id !== actor.id &&
           (!assigneeChanged || id !== data.assigneeId)
@@ -398,37 +412,35 @@ export async function updateTask(
 export async function moveTask(
   taskId: string,
   status: string,
-  order: number
-) {
+  order: number,
+  options?: { expectedUpdatedAt?: string; reviewApproverName?: string | null },
+): Promise<ActionState> {
   const task = await prisma.task.findUnique({ where: { id: taskId } });
-  if (!task) return;
+  if (!task) return { error: "Task không tồn tại." };
   const actor = await taskActor(taskId, "EDIT");
   const owner = ownerOf(task);
-  if (task.status === TASK_CANCELLED) return;
-  if (!STATUS_KEYS.has(status) || !Number.isFinite(order)) return;
+  if (task.status === TASK_CANCELLED) return { error: "Task đã đóng." };
+  if ((!STATUS_KEYS.has(status) && !isTaskReviewStatus(status)) || !Number.isFinite(order)) return { error: "Trạng thái không hợp lệ." };
 
-  const updatedTask = await prisma.task.update({
-    where: { id: taskId },
-    data: {
-      status,
-      order,
-      // Ghi nhận thời điểm hoàn thành để tính đúng hạn / trễ hạn
-      completedAt:
-        status === "DONE"
-          ? task.status === "DONE"
-            ? task.completedAt
-            : new Date()
-          : null,
-    },
-    include: { assignee: { select: { name: true } } },
+  const mutation = await mutateTaskWithReview(prisma, actor, {
+    taskId, status, expectedUpdatedAt: options?.expectedUpdatedAt ?? task.updatedAt.toISOString(),
+    reviewApproverName: options?.reviewApproverName, data: { order },
   });
+  if (!mutation.ok) {
+    // Làm mới bảng để thẻ về đúng trạng thái đang lưu.
+    revalidateOwner(owner);
+    return { error: mutation.error };
+  }
+  if (mutation.replay) return {};
+  const updatedTask = mutation.current;
+  await notifyCompletedStep(mutation.completedStepId);
 
   // 🔔 Thay đổi trạng thái: người theo dõi nhận cập nhật; hoàn thành báo thêm người giao
   if (status !== task.status) {
     const followers = await followerIds(taskId);
     if (status === "DONE") {
       await notify(
-        [task.creatorId, ...followers].filter((id) => id !== actor.id),
+        (await completionRecipients(task, followers)).filter((id) => id !== actor.id),
         {
           type: "TASK_COMPLETED",
           message: `${actor.name} đã hoàn thành task “${task.title}”`,
@@ -460,18 +472,19 @@ export async function moveTask(
 
   revalidateOwner(owner);
   revalidatePath("/");
+  return {};
 }
 
-export async function deleteTask(taskId: string) {
-  const task = await prisma.task.findUnique({ where: { id: taskId } });
-  if (!task) return;
-  await taskActor(taskId, "DELETE");
-  const owner = ownerOf(task);
-
-  await prisma.task.delete({ where: { id: taskId } });
+export async function deleteTask(taskId: string): Promise<{ ok: true } | { ok: false; error: string }> {
+  const user = await requireUser();
+  const result = await deleteTaskWithSteps(prisma, user, taskId);
+  if (!result.ok) return result;
+  if (!result.task) return { ok: true };
+  const owner = ownerOf(result.task);
   if (owner.kind === "PROJECT") after(() => trashTaskFolderSafe(taskId));
   revalidateOwner(owner);
   revalidatePath("/");
+  return { ok: true };
 }
 
 export async function addComment(
@@ -602,4 +615,3 @@ export async function removeFollower(taskId: string, userId: string) {
   revalidateOwner(owner);
   revalidatePath("/");
 }
-
