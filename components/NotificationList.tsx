@@ -3,8 +3,11 @@
 import Link from "next/link";
 import { useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
+import { ownerHref } from "@/lib/workOwner";
+import { isCrmNotificationType } from "@/lib/crm/notificationDisplay";
 import {
   CalendarCheck,
+  Handshake,
   Cake,
   CalendarClock,
   CalendarDays,
@@ -34,6 +37,8 @@ export type NotificationItem = {
   type: string;
   message: string;
   projectId: string | null;
+  clientId?: string | null;
+  opportunityId?: string | null;
   taskId: string | null;
   recognitionId: string | null;
   meetingId: string | null;
@@ -155,6 +160,10 @@ export default function NotificationList({
       ? `/meetings/${notification.meetingId}/recap`
       : notification.meetingId
       ? `/meetings?focus=${notification.meetingId}#meeting-${notification.meetingId}`
+      : notification.opportunityId
+      ? ownerHref({ kind: "OPPORTUNITY", id: notification.opportunityId }, notification.taskId ?? undefined)
+      : notification.clientId
+      ? ownerHref({ kind: "CLIENT", id: notification.clientId }, notification.taskId ?? undefined)
       : notification.projectId
         ? `/projects/${notification.projectId}${
             notification.taskId ? `?task=${notification.taskId}` : ""
@@ -295,7 +304,7 @@ export default function NotificationList({
       ) : (
         <ul className="divide-y divide-zinc-100">
           {notifications.map((notification) => {
-            const Icon = TYPE_ICON[notification.type] ?? Bell;
+            const Icon = isCrmNotificationType(notification.type) ? Handshake : TYPE_ICON[notification.type] ?? Bell;
             const isReading = readingId === notification.id;
 
             return (

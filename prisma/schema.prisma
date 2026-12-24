@@ -87,6 +87,29 @@ model User {
   createdDossiers          Dossier[]                @relation("DossierCreator")
   uploadedDossierFiles     DossierFile[]            @relation("DossierFileUploader")
 
+  isCrmDataSteward       Boolean                 @default(false) // Phụ trách chất lượng dữ liệu CRM
+  clientPotentialScorer  Client[]                @relation("ClientPotentialScorer")
+  potentialScorer        ClientPotentialScore[]  @relation("PotentialScorer")
+  crmManager             CrmTeamManager[]        @relation("CrmManager")
+  opportunityCloser      Opportunity[]           @relation("OpportunityCloser")
+  opportunityCreator     Opportunity[]           @relation("OpportunityCreator")
+  opportunityStageActor  OpportunityStageEvent[] @relation("OpportunityStageActor")
+  opportunityMemberUser  OpportunityMember[]     @relation("OpportunityMemberUser")
+  expectedEventCreator   ExpectedEvent[]         @relation("ExpectedEventCreator")
+  touchpointAuthor       Touchpoint[]            @relation("TouchpointAuthor")
+  touchpointConfirmer    Touchpoint[]            @relation("TouchpointConfirmer")
+  postponeActor          TaskPostpone[]          @relation("PostponeActor")
+  crmSettingUpdater      CrmSetting[]            @relation("CrmSettingUpdater")
+  crmSettingChangeUser   CrmSettingChange[]      @relation("CrmSettingChangeUser")
+  trackerImportActor     TrackerImportRun[]      @relation("TrackerImportActor")
+  trackerResolver        TrackerImportRow[]      @relation("TrackerResolver")
+  clientMergeActor       ClientMergeLog[]        @relation("ClientMergeActor")
+  clientArchiver         Client[]                @relation("ClientArchiver")
+  clientFieldChangeActor ClientFieldChange[]     @relation("ClientFieldChangeActor")
+  clientPlaybookUpdater  ClientPlaybookUpdate[]  @relation("ClientPlaybookUpdater")
+  projectFeedbackAuthor  ProjectFeedback[]       @relation("ProjectFeedbackAuthor")
+  careCampaignCreator    CareCampaign[]          @relation("CareCampaignCreator")
+
   @@index([isActive])
 }
 
@@ -152,6 +175,11 @@ model Project {
   onProcessAt         DateTime? // thời điểm đầu tiên chuyển sang ON_PROCESS - dùng ghi nhận doanh thu
   completedAt         DateTime? // thời điểm chuyển sang DONE
   createdAt           DateTime        @default(now())
+
+  sourceOpportunityId String?          @unique
+  sourceOpportunity   Opportunity?     @relation("ProjectSourceOpportunity", fields: [sourceOpportunityId], references: [id], onDelete: SetNull)
+  programType         ProgramType      @relation(fields: [type], references: [code], onDelete: Restrict, onUpdate: Cascade)
+  feedback            ProjectFeedback? @relation("ProjectFeedback")
 
   @@index([status, onProcessAt])
   @@index([status, completedAt])
@@ -341,6 +369,72 @@ model Client {
   createdAt DateTime  @default(now())
   projects  Project[]
   dossiers  Dossier[]
+
+  industry              String?
+  potentialLevel        String?
+  potentialScoredAt     DateTime?
+  budgetSeason          String?
+  budgetSeasonMonth     Int? // Tháng chốt ngân sách
+  vendorSelection       String?
+  valuedMost            String?
+  importStatus          String?
+  importConfirmedAt     DateTime?
+  version               Int                    @default(0)
+  picAccountId          String?
+  picAccount            Account?               @relation("ClientPic", fields: [picAccountId], references: [id], onDelete: SetNull)
+  responsibleTeamId     String?
+  responsibleTeam       SalesTeam?             @relation("ClientTeam", fields: [responsibleTeamId], references: [id], onDelete: SetNull)
+  potentialScoredById   String?
+  potentialScoredBy     User?                  @relation("ClientPotentialScorer", fields: [potentialScoredById], references: [id], onDelete: SetNull)
+  taskClient            Task[]                 @relation("TaskClient")
+  projectFileClient     ProjectFile[]          @relation("ProjectFileClient")
+  meetingClient         Meeting[]              @relation("MeetingClient")
+  clientPotentialScores ClientPotentialScore[] @relation("ClientPotentialScores")
+  clientBuyingUnits     BuyingUnit[]           @relation("ClientBuyingUnits")
+  clientOpportunities   Opportunity[]          @relation("ClientOpportunities")
+  clientExpectedEvents  ExpectedEvent[]        @relation("ClientExpectedEvents")
+  clientCadences        CadenceReminder[]      @relation("ClientCadences")
+  clientTouchpoints     Touchpoint[]           @relation("ClientTouchpoints")
+  trackerMatchedClient  TrackerImportRow[]     @relation("TrackerMatchedClient")
+
+  // crm50: hồ sơ công ty, mọi trường không bắt buộc.
+  taxCode            String?             @unique
+  legalName          String?
+  shortName          String?
+  website            String?
+  address            String?
+  parentClientId     String?
+  parentClient       Client?             @relation("ClientParent", fields: [parentClientId], references: [id], onDelete: SetNull)
+  childClients       Client[]            @relation("ClientParent")
+  acquisitionSource  String?
+  referredBy         String?
+  notes              String?
+  archivedAt         DateTime?
+  archivedReason     String?
+  archivedById       String?
+  archivedBy         User?               @relation("ClientArchiver", fields: [archivedById], references: [id], onDelete: SetNull)
+  clientAliases      ClientAlias[]       @relation("ClientAliases")
+  clientTagLinks     ClientTagLink[]     @relation("ClientTagLinks")
+  clientCompetitors  ClientCompetitor[]  @relation("ClientCompetitors")
+  clientFieldChanges ClientFieldChange[] @relation("ClientFieldChanges")
+
+  // crm53: sổ tay làm việc, mọi trường không bắt buộc, văn bản tối đa 1000 ký tự.
+  vendorStatus           String? // NOT_REGISTERED | IN_PROGRESS | REGISTERED | EXPIRED
+  vendorRegisteredUntil  DateTime?
+  frameworkContractUntil DateTime?
+  quotesRequired         Int?
+  approvalFlow           String?
+  paymentTermsText       String?
+  paymentPractice        String?
+  invoiceNotes           String?
+  brandGuidelineUrl      String?
+  brandDos               String?
+  brandDonts             String?
+  executionNotes         String?
+  clientPlaybookUpdates  ClientPlaybookUpdate[] @relation("ClientPlaybookUpdates")
+  careCampaignTargets    CareCampaignTarget[]   @relation("CareCampaignTargetClient")
+
+  @@index([parentClientId])
 }
 
 // Danh mục account (đầu mối phụ trách) — do admin tạo sẵn
@@ -356,6 +450,10 @@ model Account {
   ledTeam    SalesTeam?         @relation("SalesTeamLeader")
   kpiTargets KpiAccountTarget[]
 
+  clientPic       Client[]             @relation("ClientPic")
+  opportunityPic  Opportunity[]        @relation("OpportunityPic")
+  careCampaignPic CareCampaignTarget[] @relation("CareCampaignTargetPic")
+
   @@index([teamId])
 }
 
@@ -370,6 +468,11 @@ model SalesTeam {
   leaderId   String?         @unique
   leader     Account?        @relation("SalesTeamLeader", fields: [leaderId], references: [id], onDelete: SetNull)
   kpiTargets KpiTeamTarget[]
+
+  clientTeam       Client[]         @relation("ClientTeam")
+  crmManagedTeam   CrmTeamManager[] @relation("CrmManagedTeam")
+  careCampaignTeam CareCampaign[]   @relation("CareCampaignTeam")
+  opportunityTeam  Opportunity[]    @relation("OpportunityTeam")
 }
 
 // Kế hoạch KPI doanh số theo năm. Chỉ tiêu tháng của công ty = tổng chỉ tiêu các team.
@@ -463,7 +566,7 @@ model ProjectMember {
 
 model ProjectFile {
   id                 String    @id @default(cuid())
-  projectId          String
+  projectId          String?
   uploaderId         String?
   name               String
   mimeType           String
@@ -472,9 +575,16 @@ model ProjectFile {
   data               Bytes?
   driveFileId        String? // file trên Shared Drive của công ty
   driveSyncStartedAt DateTime? // đang đẩy lên Drive (chống đẩy trùng)
-  project            Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  project            Project?  @relation(fields: [projectId], references: [id], onDelete: Cascade)
   uploader           User?     @relation("ProjectFileUploader", fields: [uploaderId], references: [id], onDelete: SetNull)
   createdAt          DateTime  @default(now())
+
+  opportunityId       String?
+  opportunity         Opportunity? @relation("ProjectFileOpportunity", fields: [opportunityId], references: [id], onDelete: Cascade)
+  clientId            String?
+  client              Client?      @relation("ProjectFileClient", fields: [clientId], references: [id], onDelete: Restrict)
+  sourceOpportunityId String?
+  sourceOpportunity   Opportunity? @relation("ProjectFileSourceOpportunity", fields: [sourceOpportunityId], references: [id], onDelete: SetNull)
 
   @@index([projectId, createdAt])
   @@index([uploaderId])
@@ -485,14 +595,14 @@ model Task {
   title           String
   description     String?
   result          String? // kết quả/bàn giao sau khi hoàn thành công việc
-  status          String                  @default("TODO") // "TODO" | "IN_PROGRESS" | "DONE"
+  status          String                  @default("TODO") // "TODO" | "IN_PROGRESS" | "DONE" | "CANCELLED"
   priority        String                  @default("MEDIUM") // "LOW" | "MEDIUM" | "HIGH"
   startDate       DateTime? // thời gian bắt đầu dự kiến; cùng ngày và trước dueDate
   dueDate         DateTime?
   completedAt     DateTime? // thời điểm chuyển sang DONE — dùng tính đúng hạn/trễ hạn
   order           Float                   @default(0)
-  projectId       String
-  project         Project                 @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  projectId       String?
+  project         Project?                @relation(fields: [projectId], references: [id], onDelete: Cascade)
   assigneeId      String?
   assignee        User?                   @relation("TaskAssignee", fields: [assigneeId], references: [id], onDelete: SetNull)
   creatorId       String
@@ -504,6 +614,23 @@ model Task {
   recapActionItem MeetingRecapActionItem? // việc cần làm trong biên bản họp đã tạo ra task này
   createdAt       DateTime                @default(now())
   updatedAt       DateTime                @updatedAt
+
+  opportunityId       String?
+  opportunity         Opportunity?      @relation("TaskOpportunity", fields: [opportunityId], references: [id], onDelete: Cascade)
+  clientId            String?
+  client              Client?           @relation("TaskClient", fields: [clientId], references: [id], onDelete: Restrict)
+  sourceOpportunityId String?
+  sourceOpportunity   Opportunity?      @relation("TaskSourceOpportunity", fields: [sourceOpportunityId], references: [id], onDelete: SetNull)
+  crmKind             String?
+  closedReason        String?
+  escalatedAt         DateTime?
+  reminderTask        ReminderStep[]    @relation("ReminderTask")
+  cadenceTask         CadenceReminder[] @relation("CadenceTask")
+  taskPostpones       TaskPostpone[]    @relation("TaskPostpones")
+  careCampaignTask    CareCampaignTask? @relation("CareCampaignTaskTask")
+
+  @@index([opportunityId, status])
+  @@index([clientId, status])
 }
 
 // Tệp đính kèm của task — BRIEF khi giao việc, RESULT khi bàn giao kết quả
@@ -555,6 +682,9 @@ model Notification {
   meeting       Meeting?     @relation(fields: [meetingId], references: [id], onDelete: Cascade)
   read          Boolean      @default(false)
   createdAt     DateTime     @default(now())
+
+  clientId      String? // Liên kết khách CRM
+  opportunityId String? // Liên kết Cơ hội CRM
 
   @@index([userId, read])
   @@index([userId, createdAt])
@@ -737,6 +867,13 @@ model Meeting {
   cancelledAt     DateTime?
   createdAt       DateTime                @default(now())
   updatedAt       DateTime                @updatedAt
+
+  opportunityId       String?
+  opportunity         Opportunity? @relation("MeetingOpportunity", fields: [opportunityId], references: [id], onDelete: SetNull)
+  clientId            String?
+  client              Client?      @relation("MeetingClient", fields: [clientId], references: [id], onDelete: SetNull)
+  sourceOpportunityId String?
+  sourceOpportunity   Opportunity? @relation("MeetingSourceOpportunity", fields: [sourceOpportunityId], references: [id], onDelete: SetNull)
 
   @@index([seriesId, startAt])
   @@index([status, startAt])
@@ -1049,6 +1186,595 @@ model SudokuMatch {
   finishedAt   DateTime @default(now())
 
   @@index([finishedAt])
+}
+
+// Dữ liệu CRM dùng chung, không di chuyển dữ liệu cũ.
+model ClientPotentialScore {
+  id           String   @id @default(cuid())
+  level        String
+  note         String?
+  scoredByName String
+  createdAt    DateTime @default(now())
+
+  clientId   String
+  client     Client  @relation("ClientPotentialScores", fields: [clientId], references: [id], onDelete: Cascade)
+  scoredById String?
+  scoredBy   User?   @relation("PotentialScorer", fields: [scoredById], references: [id], onDelete: SetNull)
+
+  @@index([clientId, createdAt])
+}
+
+// Dữ liệu CRM dùng chung, không di chuyển dữ liệu cũ.
+model BuyingUnit {
+  id        String   @id @default(cuid())
+  name      String
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now())
+
+  clientId                String
+  client                  Client          @relation("ClientBuyingUnits", fields: [clientId], references: [id], onDelete: Cascade)
+  opportunityBuyingUnit   Opportunity[]   @relation("OpportunityBuyingUnit")
+  expectedEventBuyingUnit ExpectedEvent[] @relation("ExpectedEventBuyingUnit")
+
+  @@unique([clientId, name])
+}
+
+// Dữ liệu CRM dùng chung, không di chuyển dữ liệu cũ.
+model CrmTeamManager {
+  id        String   @id @default(cuid())
+  createdAt DateTime @default(now())
+
+  teamId String
+  team   SalesTeam @relation("CrmManagedTeam", fields: [teamId], references: [id], onDelete: Cascade)
+  userId String
+  user   User      @relation("CrmManager", fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([teamId, userId])
+}
+
+// Dữ liệu CRM dùng chung, không di chuyển dữ liệu cũ.
+model ProgramType {
+  code      String   @id
+  label     String
+  color     String
+  active    Boolean  @default(true)
+  order     Int      @default(0)
+  createdAt DateTime @default(now())
+
+  projects       Project[]
+  opportunities  Opportunity[]
+  expectedEvents ExpectedEvent[]
+  aliases        ProgramTypeAlias[]
+}
+
+// Dữ liệu CRM dùng chung, không di chuyển dữ liệu cũ.
+model ProgramTypeAlias {
+  alias String @id
+
+  code        String
+  programType ProgramType @relation(fields: [code], references: [code], onDelete: Cascade)
+}
+
+// Dữ liệu CRM dùng chung, không di chuyển dữ liệu cũ.
+model Opportunity {
+  id                String         @id @default(cuid())
+  name              String
+  expectedYear      Int
+  expectedMonth     Int?
+  expectedQuarter   Int?
+  source            String
+  demandSignal      String
+  confirmReason     String?
+  budgetMin         Decimal?       @db.Decimal(18, 0)
+  budgetMax         Decimal?       @db.Decimal(18, 0)
+  stage             String         @default("CARE")
+  outcome           String?
+  outcomeNote       String?
+  lessons           String?
+  briefReceivedAt   DateTime?
+  proposalDueAt     DateTime?
+  briefSummary      String?
+  winStrategy       String?
+  proposalPlannedAt DateTime?
+  contractValue     Decimal?       @db.Decimal(18, 0)
+  wonAt             DateTime?
+  closedAt          DateTime?
+  expectedEventId   String?        @unique
+  expectedEvent     ExpectedEvent? @relation(fields: [expectedEventId], references: [id], onDelete: SetNull)
+  legacyProjectId   String?        @unique
+  legacyStatus      String?
+  version           Int            @default(0)
+  createdAt         DateTime       @default(now())
+  updatedAt         DateTime       @updatedAt
+
+  project                      Project?                @relation("ProjectSourceOpportunity")
+  taskOpportunity              Task[]                  @relation("TaskOpportunity")
+  taskSourceOpportunity        Task[]                  @relation("TaskSourceOpportunity")
+  projectFileOpportunity       ProjectFile[]           @relation("ProjectFileOpportunity")
+  projectFileSourceOpportunity ProjectFile[]           @relation("ProjectFileSourceOpportunity")
+  meetingOpportunity           Meeting[]               @relation("MeetingOpportunity")
+  meetingSourceOpportunity     Meeting[]               @relation("MeetingSourceOpportunity")
+  clientId                     String
+  client                       Client                  @relation("ClientOpportunities", fields: [clientId], references: [id], onDelete: Restrict)
+  buyingUnitId                 String?
+  buyingUnit                   BuyingUnit?             @relation("OpportunityBuyingUnit", fields: [buyingUnitId], references: [id], onDelete: SetNull)
+  picAccountId                 String?
+  picAccount                   Account?                @relation("OpportunityPic", fields: [picAccountId], references: [id], onDelete: SetNull)
+  responsibleTeamId            String?
+  responsibleTeam              SalesTeam?              @relation("OpportunityTeam", fields: [responsibleTeamId], references: [id], onDelete: SetNull)
+  outcomeReasonId              String?
+  outcomeReason                CrmReason?              @relation("OpportunityReason", fields: [outcomeReasonId], references: [id], onDelete: SetNull)
+  closedById                   String?
+  closedBy                     User?                   @relation("OpportunityCloser", fields: [closedById], references: [id], onDelete: SetNull)
+  createdById                  String?
+  createdBy                    User?                   @relation("OpportunityCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  opportunityStageEvents       OpportunityStageEvent[] @relation("OpportunityStageEvents")
+  opportunityMembers           OpportunityMember[]     @relation("OpportunityMembers")
+  opportunityTouchpoints       Touchpoint[]            @relation("OpportunityTouchpoints")
+  opportunityCompetitors       OpportunityCompetitor[] @relation("OpportunityCompetitors")
+  programTypeCode              String
+  programType                  ProgramType             @relation(fields: [programTypeCode], references: [code], onDelete: Restrict)
+
+  @@index([clientId, outcome])
+  @@index([stage, outcome])
+  @@index([picAccountId])
+}
+
+// Dữ liệu CRM dùng chung, không di chuyển dữ liệu cũ.
+model OpportunityStageEvent {
+  id         String   @id @default(cuid())
+  fromStage  String?
+  toStage    String
+  outcome    String?
+  actorName  String
+  occurredAt DateTime @default(now())
+  note       String?
+
+  opportunityId String
+  opportunity   Opportunity @relation("OpportunityStageEvents", fields: [opportunityId], references: [id], onDelete: Cascade)
+  actorId       String?
+  actor         User?       @relation("OpportunityStageActor", fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([opportunityId, occurredAt])
+}
+
+// Dữ liệu CRM dùng chung, không di chuyển dữ liệu cũ.
+model OpportunityMember {
+  id        String   @id @default(cuid())
+  createdAt DateTime @default(now())
+
+  opportunityId String
+  opportunity   Opportunity @relation("OpportunityMembers", fields: [opportunityId], references: [id], onDelete: Cascade)
+  userId        String
+  user          User        @relation("OpportunityMemberUser", fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([opportunityId, userId])
+}
+
+// Dữ liệu CRM dùng chung, không di chuyển dữ liệu cũ.
+model ExpectedEvent {
+  id          String       @id @default(cuid())
+  precision   String
+  year        Int
+  month       Int?
+  quarter     Int?
+  date        DateTime?
+  source      String
+  note        String?
+  revision    Int          @default(0)
+  status      String       @default("ACTIVE")
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+  opportunity Opportunity?
+
+  clientId           String
+  client             Client         @relation("ClientExpectedEvents", fields: [clientId], references: [id], onDelete: Restrict)
+  buyingUnitId       String?
+  buyingUnit         BuyingUnit?    @relation("ExpectedEventBuyingUnit", fields: [buyingUnitId], references: [id], onDelete: SetNull)
+  createdById        String?
+  createdBy          User?          @relation("ExpectedEventCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  expectedEventSteps ReminderStep[] @relation("ExpectedEventSteps")
+  programTypeCode    String
+  programType        ProgramType    @relation(fields: [programTypeCode], references: [code], onDelete: Restrict)
+
+  @@index([clientId, status])
+}
+
+// Dữ liệu CRM dùng chung, không di chuyển dữ liệu cũ.
+model ReminderStep {
+  id           String   @id @default(cuid())
+  revision     Int
+  kind         String
+  offsetDays   Int?
+  dueDate      DateTime
+  status       String   @default("PLANNED")
+  closedReason String?
+  createdAt    DateTime @default(now())
+
+  expectedEventId String
+  expectedEvent   ExpectedEvent @relation("ExpectedEventSteps", fields: [expectedEventId], references: [id], onDelete: Cascade)
+  taskId          String?
+  task            Task?         @relation("ReminderTask", fields: [taskId], references: [id], onDelete: SetNull)
+
+  @@index([status, dueDate])
+  @@index([expectedEventId, revision])
+}
+
+// Dữ liệu CRM dùng chung, không di chuyển dữ liệu cũ.
+model CadenceReminder {
+  id        String   @id @default(cuid())
+  periodKey String
+  createdAt DateTime @default(now())
+
+  clientId String
+  client   Client  @relation("ClientCadences", fields: [clientId], references: [id], onDelete: Cascade)
+  taskId   String?
+  task     Task?   @relation("CadenceTask", fields: [taskId], references: [id], onDelete: SetNull)
+
+  @@unique([clientId, periodKey])
+}
+
+// Dữ liệu CRM dùng chung, không di chuyển dữ liệu cũ.
+model Touchpoint {
+  id              String    @id @default(cuid())
+  kind            String
+  occurredAt      DateTime
+  outcomeLevel    Int?
+  notes           String?
+  status          String    @default("CONFIRMED")
+  sourceType      String?
+  sourceId        String?
+  clientRequestId String?   @unique
+  confirmedAt     DateTime?
+  createdAt       DateTime  @default(now())
+
+  clientId          String
+  client            Client             @relation("ClientTouchpoints", fields: [clientId], references: [id], onDelete: Restrict)
+  opportunityId     String?
+  opportunity       Opportunity?       @relation("OpportunityTouchpoints", fields: [opportunityId], references: [id], onDelete: SetNull)
+  authorId          String?
+  author            User?              @relation("TouchpointAuthor", fields: [authorId], references: [id], onDelete: SetNull)
+  confirmedById     String?
+  confirmedBy       User?              @relation("TouchpointConfirmer", fields: [confirmedById], references: [id], onDelete: SetNull)
+  careCampaignTasks CareCampaignTask[] @relation("CareCampaignTaskTouchpoint")
+
+  @@unique([sourceType, sourceId, clientId])
+  @@index([clientId, status, occurredAt])
+}
+
+// Dữ liệu CRM dùng chung, không di chuyển dữ liệu cũ.
+model TaskPostpone {
+  id          String    @id @default(cuid())
+  fromDueDate DateTime?
+  toDueDate   DateTime
+  reason      String
+  actorName   String
+  createdAt   DateTime  @default(now())
+
+  taskId  String
+  task    Task    @relation("TaskPostpones", fields: [taskId], references: [id], onDelete: Cascade)
+  actorId String?
+  actor   User?   @relation("PostponeActor", fields: [actorId], references: [id], onDelete: SetNull)
+}
+
+// Dữ liệu CRM dùng chung, không di chuyển dữ liệu cũ.
+model CrmSetting {
+  key       String   @id
+  value     Json
+  version   Int      @default(0)
+  updatedAt DateTime @updatedAt
+
+  updatedById String?
+  updatedBy   User?   @relation("CrmSettingUpdater", fields: [updatedById], references: [id], onDelete: SetNull)
+}
+
+// Dữ liệu CRM dùng chung, không di chuyển dữ liệu cũ.
+model CrmSettingChange {
+  id        String   @id @default(cuid())
+  key       String
+  oldValue  Json?
+  newValue  Json
+  userName  String
+  createdAt DateTime @default(now())
+
+  userId String?
+  user   User?   @relation("CrmSettingChangeUser", fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([key, createdAt])
+}
+
+// Dữ liệu CRM dùng chung, không di chuyển dữ liệu cũ.
+model CrmReason {
+  id           String   @id @default(cuid())
+  group        String
+  label        String
+  requiresNote Boolean  @default(false)
+  active       Boolean  @default(true)
+  order        Int
+  createdAt    DateTime @default(now())
+
+  opportunityReason Opportunity[] @relation("OpportunityReason")
+
+  @@unique([group, label])
+}
+
+// Dữ liệu CRM dùng chung, không di chuyển dữ liệu cũ.
+model CrmMigrationBatch {
+  id           String    @id @default(cuid())
+  mode         String
+  status       String
+  databaseHost String
+  actorName    String
+  summary      Json?
+  startedAt    DateTime  @default(now())
+  finishedAt   DateTime?
+
+  migrationBatchRecords CrmMigrationRecord[] @relation("MigrationBatchRecords")
+}
+
+// Dữ liệu CRM dùng chung, không di chuyển dữ liệu cũ.
+model CrmMigrationRecord {
+  id              String   @id @default(cuid())
+  legacyProjectId String
+  opportunityId   String?
+  classification  String
+  snapshot        Json
+  status          String
+  createdAt       DateTime @default(now())
+
+  batchId String
+  batch   CrmMigrationBatch @relation("MigrationBatchRecords", fields: [batchId], references: [id], onDelete: Cascade)
+
+  @@unique([batchId, legacyProjectId])
+}
+
+// Dữ liệu CRM dùng chung, không di chuyển dữ liệu cũ.
+model TrackerImportRun {
+  id        String   @id @default(cuid())
+  mode      String
+  fileName  String
+  actorName String
+  summary   Json?
+  createdAt DateTime @default(now())
+
+  actorId           String?
+  actor             User?              @relation("TrackerImportActor", fields: [actorId], references: [id], onDelete: SetNull)
+  trackerImportRows TrackerImportRow[] @relation("TrackerImportRows")
+}
+
+// Dữ liệu CRM dùng chung, không di chuyển dữ liệu cũ.
+model TrackerImportRow {
+  id         String    @id @default(cuid())
+  sheet      String
+  rowNumber  Int
+  raw        Json
+  proposed   Json
+  status     String
+  resolvedAt DateTime?
+  note       String?
+
+  runId           String
+  run             TrackerImportRun @relation("TrackerImportRows", fields: [runId], references: [id], onDelete: Cascade)
+  matchedClientId String?
+  matchedClient   Client?          @relation("TrackerMatchedClient", fields: [matchedClientId], references: [id], onDelete: SetNull)
+  resolvedById    String?
+  resolvedBy      User?            @relation("TrackerResolver", fields: [resolvedById], references: [id], onDelete: SetNull)
+
+  @@unique([runId, sheet, rowNumber])
+}
+
+// Dữ liệu CRM dùng chung, không di chuyển dữ liệu cũ.
+model ClientMergeLog {
+  id               String   @id @default(cuid())
+  sourceClientId   String
+  sourceClientName String
+  targetClientId   String
+  movedCounts      Json
+  actorName        String
+  createdAt        DateTime @default(now())
+
+  actorId String?
+  actor   User?   @relation("ClientMergeActor", fields: [actorId], references: [id], onDelete: SetNull)
+}
+
+// crm50: tên gọi khác, key theo clientDuplicateKey.
+model ClientAlias {
+  id        String   @id @default(cuid())
+  name      String
+  key       String   @unique
+  createdAt DateTime @default(now())
+
+  clientId String
+  client   Client @relation("ClientAliases", fields: [clientId], references: [id], onDelete: Cascade)
+
+  @@index([clientId])
+}
+
+// crm50: danh mục nhãn khách do Admin quản lý; tắt thay vì xóa.
+model ClientTag {
+  id        String   @id @default(cuid())
+  label     String   @unique
+  active    Boolean  @default(true)
+  order     Int      @default(0)
+  createdAt DateTime @default(now())
+
+  clientTagLinks ClientTagLink[] @relation("ClientTagLinkTag")
+}
+
+model ClientTagLink {
+  id        String   @id @default(cuid())
+  createdAt DateTime @default(now())
+
+  clientId String
+  client   Client    @relation("ClientTagLinks", fields: [clientId], references: [id], onDelete: Cascade)
+  tagId    String
+  tag      ClientTag @relation("ClientTagLinkTag", fields: [tagId], references: [id], onDelete: Restrict)
+
+  @@unique([clientId, tagId])
+  @@index([tagId])
+}
+
+// crm50: agency/đối thủ; tắt thay vì xóa.
+model Competitor {
+  id        String   @id @default(cuid())
+  name      String   @unique
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now())
+
+  clientCompetitors      ClientCompetitor[]      @relation("ClientCompetitorCompetitor")
+  opportunityCompetitors OpportunityCompetitor[] @relation("OpportunityCompetitorCompetitor")
+}
+
+model ClientCompetitor {
+  id        String    @id @default(cuid())
+  note      String?
+  since     DateTime?
+  createdAt DateTime  @default(now())
+
+  clientId     String
+  client       Client     @relation("ClientCompetitors", fields: [clientId], references: [id], onDelete: Cascade)
+  competitorId String
+  competitor   Competitor @relation("ClientCompetitorCompetitor", fields: [competitorId], references: [id], onDelete: Restrict)
+
+  @@unique([clientId, competitorId])
+  @@index([competitorId])
+}
+
+model OpportunityCompetitor {
+  id        String   @id @default(cuid())
+  isWinner  Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  opportunityId String
+  opportunity   Opportunity @relation("OpportunityCompetitors", fields: [opportunityId], references: [id], onDelete: Cascade)
+  competitorId  String
+  competitor    Competitor  @relation("OpportunityCompetitorCompetitor", fields: [competitorId], references: [id], onDelete: Restrict)
+
+  @@unique([opportunityId, competitorId])
+  @@index([competitorId])
+}
+
+// crm50: lịch sử thay đổi trường hồ sơ, ghi trong cùng transaction với thay đổi.
+model ClientFieldChange {
+  id        String   @id @default(cuid())
+  field     String
+  oldValue  Json?
+  newValue  Json?
+  actorName String
+  createdAt DateTime @default(now())
+
+  clientId String
+  client   Client  @relation("ClientFieldChanges", fields: [clientId], references: [id], onDelete: Cascade)
+  actorId  String?
+  actor    User?   @relation("ClientFieldChangeActor", fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([clientId, createdAt])
+}
+
+// crm53: người và thời điểm cập nhật từng mục sổ tay; giá trị nằm trên Client, thay đổi ghi ClientFieldChange.
+model ClientPlaybookUpdate {
+  id        String   @id @default(cuid())
+  section   String // PROCUREMENT | PAYMENT | BRAND | EXECUTION
+  updatedAt DateTime @updatedAt
+
+  clientId    String
+  client      Client  @relation("ClientPlaybookUpdates", fields: [clientId], references: [id], onDelete: Cascade)
+  updatedById String?
+  updatedBy   User?   @relation("ClientPlaybookUpdater", fields: [updatedById], references: [id], onDelete: SetNull)
+
+  @@unique([clientId, section])
+}
+
+// crm53: đánh giá của khách sau dự án; không lưu tên hay thông tin cá nhân người đánh giá phía khách.
+model ProjectFeedback {
+  id        String   @id @default(cuid())
+  rating    Int // 1-5
+  note      String?
+  caseStudy String   @default("NOT_ASKED") // ALLOWED | NOT_ASKED | DENIED
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  projectId   String  @unique
+  project     Project @relation("ProjectFeedback", fields: [projectId], references: [id], onDelete: Cascade)
+  createdById String?
+  createdBy   User?   @relation("ProjectFeedbackAuthor", fields: [createdById], references: [id], onDelete: SetNull)
+}
+
+// crm52: mẫu chiến dịch chăm sóc do Admin quản lý; bước chỉ ghi việc, không lưu giá trị quà (G-LEGAL).
+model CareCampaignTemplate {
+  id          String   @id @default(cuid())
+  name        String   @unique
+  description String?
+  steps       Json
+  active      Boolean  @default(true)
+  order       Int      @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+// crm52: chiến dịch chăm sóc một nhóm khách. steps/options/filter là bản chụp lúc lưu; chỉ tạo việc cho người làm, không gửi email.
+model CareCampaign {
+  id                  String    @id @default(cuid())
+  name                String
+  goal                String?
+  targetOpportunities Int?
+  status              String    @default("DRAFT") // DRAFT | ACTIVE | PAUSED | DONE | CANCELLED
+  startDate           DateTime
+  endDate             DateTime?
+  steps               Json
+  options             Json
+  filter              Json
+  assignments         Json      @default("{}")
+  launchedAt          DateTime?
+  pausedAt            DateTime?
+  closedAt            DateTime?
+  version             Int       @default(0)
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+
+  teamId      String?
+  team        SalesTeam?           @relation("CareCampaignTeam", fields: [teamId], references: [id], onDelete: SetNull)
+  createdById String?
+  createdBy   User?                @relation("CareCampaignCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  targets     CareCampaignTarget[] @relation("CareCampaignTargets")
+
+  @@index([status])
+  @@index([teamId])
+}
+
+model CareCampaignTarget {
+  id            String    @id @default(cuid())
+  status        String    @default("ACTIVE") // ACTIVE | STOPPED | DONE
+  stoppedReason String?
+  stoppedAt     DateTime?
+  createdAt     DateTime  @default(now())
+
+  campaignId   String
+  campaign     CareCampaign       @relation("CareCampaignTargets", fields: [campaignId], references: [id], onDelete: Cascade)
+  clientId     String
+  client       Client             @relation("CareCampaignTargetClient", fields: [clientId], references: [id], onDelete: Restrict)
+  picAccountId String?
+  picAccount   Account?           @relation("CareCampaignTargetPic", fields: [picAccountId], references: [id], onDelete: SetNull)
+  tasks        CareCampaignTask[] @relation("CareCampaignTargetTasks")
+
+  @@unique([campaignId, clientId])
+  @@index([clientId, status])
+}
+
+model CareCampaignTask {
+  id        String   @id @default(cuid())
+  stepIndex Int
+  createdAt DateTime @default(now())
+
+  targetId     String
+  target       CareCampaignTarget @relation("CareCampaignTargetTasks", fields: [targetId], references: [id], onDelete: Cascade)
+  taskId       String             @unique
+  task         Task               @relation("CareCampaignTaskTask", fields: [taskId], references: [id], onDelete: Cascade)
+  touchpointId String?
+  touchpoint   Touchpoint?        @relation("CareCampaignTaskTouchpoint", fields: [touchpointId], references: [id], onDelete: SetNull)
+
+  @@unique([targetId, stepIndex])
+  @@index([touchpointId])
 }
 
 // ---------- Gửi thư cho khách (cảm ơn / thông báo sau chương trình) ----------

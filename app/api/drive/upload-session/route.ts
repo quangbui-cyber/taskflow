@@ -1,6 +1,6 @@
 import { getCurrentUser } from "@/lib/auth";
 import { parseUploadRequest, signUploadTicket, uploadAccess } from "@/lib/driveUpload";
-import { dossierFolder, projectDocsFolder, taskFolder } from "@/lib/driveStorage";
+import { dossierFolder, ownerDocsFolder, taskFolder } from "@/lib/driveStorage";
 import { DriveNotConnectedError, createResumableUpload, driveConnected } from "@/lib/googleDrive";
 
 export const runtime = "nodejs";
@@ -27,24 +27,27 @@ export async function POST(request: Request) {
   const origin = request.headers.get("origin") ?? new URL(request.url).origin;
   try {
     const folderId =
-      parsed.target.type === "project"
-        ? await projectDocsFolder(access.projectId)
+      parsed.target.type === "dossier"
+        ? await dossierFolder(parsed.target.dossierId)
         : parsed.target.type === "task"
           ? await taskFolder(parsed.target.taskId)
-          : await dossierFolder(parsed.target.dossierId);
+          : await ownerDocsFolder(access.owner!);
     const uploadUrl = await createResumableUpload({
       ...parsed.meta,
       parentId: folderId,
       origin,
       appProperties: {
         app: "mycreative",
-        ...(parsed.target.type === "dossier" ? { dossierId: parsed.target.dossierId } : { projectId: access.projectId }),
+        ...(parsed.target.type === "dossier"
+          ? { dossierId: parsed.target.dossierId }
+          : { ownerKind: access.owner!.kind, ownerId: access.owner!.id }),
       },
     });
     const ticket = await signUploadTicket({
       ...parsed.meta,
       target: parsed.target,
-      projectId: access.projectId,
+      ownerKind: access.owner?.kind,
+      ownerId: access.owner?.id,
       folderId,
       userId: user.id,
     });

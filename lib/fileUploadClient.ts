@@ -7,6 +7,7 @@ import { MAX_PROJECT_FILE_SIZE } from "@/lib/projectFiles";
 
 export type UploadTargetInput =
   | { target: "project"; projectId: string }
+  | { target: "opportunity"; opportunityId: string }
   | { target: "task"; taskId: string; kind: "BRIEF" | "RESULT" }
   | { target: "dossier"; dossierId: string; step: string };
 
@@ -32,9 +33,11 @@ async function legacyUpload<T>(input: UploadTargetInput, file: File): Promise<T>
   const url =
     input.target === "project"
       ? `/api/projects/${input.projectId}/files`
-      : input.target === "task"
-        ? `/api/tasks/${input.taskId}/files`
-        : `/api/dossiers/${input.dossierId}/files`;
+      : input.target === "opportunity"
+        ? `/api/crm/opportunities/${input.opportunityId}/files`
+        : input.target === "task"
+          ? `/api/tasks/${input.taskId}/files`
+          : `/api/dossiers/${input.dossierId}/files`;
   const response = await fetch(url, { method: "POST", body });
   if (!response.ok) throw new Error(await errorMessage(response, "Không thể tải tệp lên."));
   const result = (await response.json()) as { file: T };
