@@ -738,6 +738,9 @@ model Meeting {
   createdAt       DateTime                @default(now())
   updatedAt       DateTime                @updatedAt
 
+  calendarEmailedAt DateTime? // người tổ chức đã nhận email lịch; null = buổi này chưa từng gửi
+  startPromptedAt   DateTime? // đã nhắc ghi biên bản lúc bắt đầu, mỗi cuộc họp một lần
+
   @@index([seriesId, startAt])
   @@index([status, startAt])
   @@index([roomId, status, startAt])
@@ -755,6 +758,8 @@ model MeetingAttendee {
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   response  String   @default("PENDING") // "PENDING" | "ACCEPTED" | "DECLINED"
   createdAt DateTime @default(now())
+
+  calendarEmailedAt DateTime? // người này đã nhận email lịch của cuộc họp
 
   @@unique([meetingId, userId])
   @@index([userId])

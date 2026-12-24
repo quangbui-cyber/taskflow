@@ -4,11 +4,8 @@ import Link from "next/link";
 import { useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import {
-  CalendarCheck,
   Cake,
-  CalendarClock,
   CalendarDays,
-  CalendarX2,
   AlarmClock,
   Bell,
   CheckCheck,
@@ -19,7 +16,6 @@ import {
   FileText,
   Inbox,
   MessageSquare,
-  Mic,
   RefreshCw,
   Star,
   type LucideIcon,
@@ -28,6 +24,9 @@ import {
   markAllNotificationsRead,
   markNotificationRead,
 } from "@/app/actions/notifications";
+import MeetingInboxBlock from "@/components/MeetingInboxBlock";
+import type { MeetingInboxEntry } from "@/lib/notificationInbox";
+import { notificationLink } from "@/lib/notificationLink";
 
 export type NotificationItem = {
   id: string;
@@ -51,15 +50,6 @@ const TYPE_ICON: Record<string, LucideIcon> = {
   DEADLINE_REMINDER: AlarmClock,
   RECOGNITION_RECEIVED: Star,
   RECOGNITION_COMMENT: MessageSquare,
-  MEETING_INVITED: CalendarClock,
-  MEETING_UPDATED: CalendarClock,
-  MEETING_CANCELLED: CalendarX2,
-  MEETING_RESPONSE: CalendarCheck,
-  MEETING_REMINDER: CalendarClock,
-  MEETING_RECAP_READY: FileText,
-  MEETING_RECAP_FAILED: FileText,
-  MEETING_RECAP_SHARED: FileText,
-  MEETING_RECAP_PROMPT: Mic,
   LEAVE_REQUEST: CalendarDays,
   LEAVE_DECISION: CalendarDays,
   FINANCE_APPROVAL_REQUEST: FileText,
@@ -84,6 +74,7 @@ export default function NotificationList({
   activeView,
   currentPage,
   initialNotifications,
+  meetingInbox,
   totalPages,
   totalUnread: initialTotalUnread,
   totalUnreadAll: initialTotalUnreadAll,
@@ -91,17 +82,33 @@ export default function NotificationList({
   activeView: "all" | "unread" | "archive";
   currentPage: number;
   initialNotifications: NotificationItem[];
+  meetingInbox: { summary: string; entries: MeetingInboxEntry[] };
   totalPages: number;
   totalUnread: number;
   totalUnreadAll: number;
 }) {
   const router = useRouter();
-  const [notifications, setNotifications] = useState(initialNotifications);
-  const [totalUnread, setTotalUnread] = useState(initialTotalUnread);
-  const [totalUnreadAll, setTotalUnreadAll] = useState(initialTotalUnreadAll);
+  const serverInbox = {
+    notifications: initialNotifications,
+    meetings: meetingInbox.entries,
+    totalUnread: initialTotalUnread,
+    totalUnreadAll: initialTotalUnreadAll,
+  };
+  const [inbox, setInbox] = useState(serverInbox);
+  const [syncedNotifications, setSyncedNotifications] = useState(initialNotifications);
   const [readingId, setReadingId] = useState<string | null>(null);
   const [isMarkingAllRead, setIsMarkingAllRead] = useState(false);
   const [, startTransition] = useTransition();
+
+  // Mỗi lần server trả dữ liệu là một mảng mới: thay trạng thái "đã đọc" tạm bằng
+  // dữ liệu đó mà không dựng lại danh sách, để khối Lịch họp vẫn mở.
+  if (syncedNotifications !== initialNotifications) {
+    setSyncedNotifications(initialNotifications);
+    setInbox(serverInbox);
+    setReadingId(null);
+    setIsMarkingAllRead(false);
+  }
+  const { notifications, meetings, totalUnread, totalUnreadAll } = inbox;
 
   // Trang này không tự tải lại: trên điện thoại, mở lại trình duyệt chỉ hiện bản
   // cũ đang lưu. Lấy dữ liệu mới khi quay lại tab và định kỳ khi đang mở.
@@ -140,42 +147,26 @@ export default function NotificationList({
     return query ? `/notifications?${query}` : "/notifications";
   };
 
-  function openNotification(notification: NotificationItem) {
+  function openNotification(notification: NotificationItem | MeetingInboxEntry) {
     if (readingId || isMarkingAllRead) return;
 
-    const destination = notification.type.startsWith("LEAVE_")
-      ? "/leave"
-      : notification.type.startsWith("FINANCE_") && notification.projectId
-      ? `/projects/${notification.projectId}?tab=finance`
-      : notification.recognitionId
-      ? `/recognition?focus=${notification.recognitionId}#recognition-${notification.recognitionId}`
-      : notification.meetingId && notification.type === "MEETING_RECAP_PROMPT"
-      ? `/meetings/${notification.meetingId}/recap?record=1`
-      : notification.meetingId && notification.type.startsWith("MEETING_RECAP_")
-      ? `/meetings/${notification.meetingId}/recap`
-      : notification.meetingId
-      ? `/meetings?focus=${notification.meetingId}#meeting-${notification.meetingId}`
-      : notification.projectId
-        ? `/projects/${notification.projectId}${
-            notification.taskId ? `?task=${notification.taskId}` : ""
-          }`
-        : null;
+    const destination = notificationLink(notification);
 
     if (notification.read) {
       if (destination) router.push(destination);
       return;
     }
 
+    const markRead = <T extends { id: string; read: boolean }>(item: T): T =>
+      item.id === notification.id ? { ...item, read: true } : item;
+    const optimistic = {
+      notifications: notifications.map(markRead),
+      meetings: meetings.map(markRead),
+      totalUnread: activeView === "archive" ? totalUnread : Math.max(0, totalUnread - 1),
+      totalUnreadAll: Math.max(0, totalUnreadAll - 1),
+    };
     setReadingId(notification.id);
-    setNotifications((current) =>
-      current.map((item) =>
-        item.id === notification.id ? { ...item, read: true } : item
-      )
-    );
-    if (!notification.read && activeView !== "archive") {
-      setTotalUnread((current) => Math.max(0, current - 1));
-    }
-    setTotalUnreadAll((current) => Math.max(0, current - 1));
+    setInbox(optimistic);
 
     startTransition(async () => {
       try {
@@ -186,17 +177,10 @@ export default function NotificationList({
           router.refresh();
         }
       } catch {
-        setNotifications((current) =>
-          current.map((item) =>
-            item.id === notification.id ? { ...item, read: false } : item
-          )
-        );
-        if (!notification.read && activeView !== "archive") {
-          setTotalUnread((current) => current + 1);
-        }
-        setTotalUnreadAll((current) => current + 1);
+        // Dữ liệu mới từ server đã thay bản tạm thì giữ dữ liệu mới.
+        setInbox((current) => (current === optimistic ? inbox : current));
       } finally {
-        setReadingId(null);
+        setReadingId((current) => (current === notification.id ? null : current));
       }
     });
   }
@@ -204,24 +188,21 @@ export default function NotificationList({
   function markAllRead() {
     if (totalUnreadAll === 0 || readingId || isMarkingAllRead) return;
 
-    const previousNotifications = notifications;
-    const previousTotalUnread = totalUnread;
-    const previousTotalUnreadAll = totalUnreadAll;
+    const optimistic = {
+      notifications: notifications.map((item) => ({ ...item, read: true })),
+      meetings: meetings.map((item) => ({ ...item, read: true })),
+      totalUnread: 0,
+      totalUnreadAll: 0,
+    };
     setIsMarkingAllRead(true);
-    setNotifications((current) =>
-      current.map((notification) => ({ ...notification, read: true }))
-    );
-    setTotalUnread(0);
-    setTotalUnreadAll(0);
+    setInbox(optimistic);
 
     startTransition(async () => {
       try {
         await markAllNotificationsRead();
         router.refresh();
       } catch {
-        setNotifications(previousNotifications);
-        setTotalUnread(previousTotalUnread);
-        setTotalUnreadAll(previousTotalUnreadAll);
+        setInbox((current) => (current === optimistic ? inbox : current));
       } finally {
         setIsMarkingAllRead(false);
       }
@@ -284,7 +265,16 @@ export default function NotificationList({
         </div>
       </div>
 
-      {notifications.length === 0 ? (
+      {meetings.length > 0 && (
+        <MeetingInboxBlock
+          entries={meetings}
+          summary={meetingInbox.summary}
+          readingId={readingId}
+          onOpen={openNotification}
+        />
+      )}
+
+      {notifications.length === 0 && meetings.length === 0 ? (
         <div className="tf-empty px-5 py-8">
           {activeView === "unread"
             ? "Bạn đã đọc hết thông báo."
@@ -292,7 +282,7 @@ export default function NotificationList({
               ? "Chưa có thông báo nào quá 7 ngày."
               : "Chưa có thông báo nào."}
         </div>
-      ) : (
+      ) : notifications.length > 0 && (
         <ul className="divide-y divide-zinc-100">
           {notifications.map((notification) => {
             const Icon = TYPE_ICON[notification.type] ?? Bell;
