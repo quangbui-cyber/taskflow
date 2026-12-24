@@ -155,6 +155,8 @@ export default function NotificationList({
       ? `/meetings/${notification.meetingId}/recap`
       : notification.meetingId
       ? `/meetings?focus=${notification.meetingId}#meeting-${notification.meetingId}`
+      : notification.type === "MEETING_REMINDER"
+      ? "/meetings"
       : notification.projectId
         ? `/projects/${notification.projectId}${
             notification.taskId ? `?task=${notification.taskId}` : ""

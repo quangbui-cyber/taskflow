@@ -1,5 +1,5 @@
 // Đếm chưa đọc và dữ liệu khối Lịch họp: mỗi cuộc họp là một mục, dù còn nhiều dòng cũ.
-import type { PrismaClient } from "@prisma/client";
+import type { Prisma, PrismaClient } from "@prisma/client";
 import { formatHour } from "@/lib/dates";
 import { vnDayRange } from "@/lib/meetings";
 
@@ -36,6 +36,27 @@ export function dailyMeetingReminder(meetings: { title: string; startAt: Date }[
   if (sorted.length === 1) return `Hôm nay bạn có họp “${sorted[0].title}” lúc ${formatHour(sorted[0].startAt)}.`;
   const list = sorted.map((meeting) => `${formatHour(meeting.startAt)} ${meeting.title}`).join(", ");
   return `Hôm nay bạn có ${sorted.length} cuộc họp: ${list}.`;
+}
+
+type ReminderMeeting = { title: string; startAt: Date; organizerId: string; attendees: { userId: string }[] };
+
+/** Mỗi người một thông báo cho cả ngày, không phải mỗi cuộc họp một thông báo. */
+export function dailyMeetingReminderRows(meetings: ReminderMeeting[], dateKey: string): Prisma.NotificationCreateManyInput[] {
+  const meetingsByUser = new Map<string, ReminderMeeting[]>();
+  for (const meeting of meetings) {
+    const userIds = new Set([meeting.organizerId, ...meeting.attendees.map((attendee) => attendee.userId)]);
+    for (const userId of userIds) {
+      const own = meetingsByUser.get(userId);
+      if (own) own.push(meeting);
+      else meetingsByUser.set(userId, [meeting]);
+    }
+  }
+  return [...meetingsByUser].map(([userId, own]) => ({
+    dedupeKey: `meetings:${dateKey}:${userId}`,
+    userId,
+    type: "MEETING_REMINDER",
+    message: dailyMeetingReminder(own),
+  }));
 }
 
 /** Mục của họp đã kết thúc hoặc đã hủy quá một ngày tự đọc, trừ biên bản. Nhắc họp gộp thì sang ngày mới là đọc. */

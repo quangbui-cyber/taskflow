@@ -9,7 +9,7 @@ import { daysUntil, formatDue, isOverdue } from "@/lib/dates";
 import { meetingsEnabled } from "@/lib/features";
 import { cleanupMeetingRecaps } from "@/lib/meetingRecapJob";
 import { vnDayRange } from "@/lib/meetings";
-import { autoReadPastMeetings, dailyMeetingReminder } from "@/lib/notificationInbox";
+import { autoReadPastMeetings, dailyMeetingReminderRows } from "@/lib/notificationInbox";
 import { ARCHIVED_PROJECT_STATUS_KEYS } from "@/lib/types";
 
 // Đọc/ghi database nên phải chạy trên Node runtime, không dùng edge.
@@ -230,24 +230,7 @@ export async function GET(request: Request) {
         },
       })
     );
-    // Mỗi người một thông báo cho cả ngày, không phải mỗi cuộc họp một thông báo.
-    const meetingsByUser = new Map<string, typeof meetingsToday>();
-    for (const meeting of meetingsToday) {
-      const userIds = new Set([meeting.organizerId, ...meeting.attendees.map((attendee) => attendee.userId)]);
-      for (const userId of userIds) {
-        const own = meetingsByUser.get(userId);
-        if (own) own.push(meeting);
-        else meetingsByUser.set(userId, [meeting]);
-      }
-    }
-    const meetingRows: Prisma.NotificationCreateManyInput[] = [...meetingsByUser].map(
-      ([userId, meetings]) => ({
-        dedupeKey: `meetings:${dateKey}:${userId}`,
-        userId,
-        type: "MEETING_REMINDER",
-        message: dailyMeetingReminder(meetings),
-      })
-    );
+    const meetingRows = dailyMeetingReminderRows(meetingsToday, dateKey);
     const createdMeetingReminders =
       meetingRows.length > 0
         ? await withDatabaseRetry(() =>

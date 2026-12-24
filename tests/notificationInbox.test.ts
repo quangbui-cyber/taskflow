@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { awaitingReply, dailyMeetingReminder, meetingInboxSummary, type MeetingInboxItem } from "../lib/notificationInbox";
+import { awaitingReply, dailyMeetingReminder, dailyMeetingReminderRows, meetingInboxSummary, type MeetingInboxItem } from "../lib/notificationInbox";
 
 const now = new Date("2026-12-24T03:00:00Z");
 
@@ -78,4 +78,22 @@ test("one reminder covers the whole day", () => {
   const meetings = [at("Tổng kết", "16:30"), at("Kickoff", "09:00"), at("Duyệt KV", "14:00")];
   assert.equal(dailyMeetingReminder(meetings), "Hôm nay bạn có 3 cuộc họp: 09:00 Kickoff, 14:00 Duyệt KV, 16:30 Tổng kết.");
   assert.equal(meetings[0].title, "Tổng kết");
+});
+
+test("each person gets one reminder row for the day", () => {
+  const meeting = (title: string, time: string, organizerId: string, attendeeIds: string[]) => ({
+    title,
+    startAt: new Date(`2026-12-24T${time}:00+07:00`),
+    organizerId,
+    attendees: attendeeIds.map((userId) => ({ userId })),
+  });
+  const row = (userId: string, message: string) => ({ dedupeKey: `meetings:2026-12-24:${userId}`, userId, type: "MEETING_REMINDER", message });
+  const meetings = [meeting("Duyệt KV", "14:00", "an", ["an", "binh"]), meeting("Kickoff", "09:00", "binh", ["an", "chi"])];
+  const both = "Hôm nay bạn có 2 cuộc họp: 09:00 Kickoff, 14:00 Duyệt KV.";
+  assert.deepEqual(dailyMeetingReminderRows(meetings, "2026-12-24"), [
+    row("an", both),
+    row("binh", both),
+    row("chi", "Hôm nay bạn có họp “Kickoff” lúc 09:00."),
+  ]);
+  assert.deepEqual(dailyMeetingReminderRows([], "2026-12-24"), []);
 });
