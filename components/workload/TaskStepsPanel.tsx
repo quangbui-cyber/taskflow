@@ -2,10 +2,12 @@
 
 import { useEffect, useMemo, useRef, useState, useTransition, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
-import { CornerLeftUp, LayoutTemplate, ListChecks, Pencil, Plus, Trash2, UserRound, X } from "lucide-react";
+import { Check, CornerLeftUp, LayoutTemplate, ListChecks, Pencil, Plus, Trash2, UserRound, X } from "lucide-react";
 import Avatar from "@/components/Avatar";
 import { useInteraction } from "@/components/InteractionProvider";
 import { useTaskDialog } from "./taskDialogContext";
+import { stepDuePatch, stepTickStatus } from "./stepQuickEdit";
+import { useQuickTaskEdits, type QuickPatch } from "./useQuickTaskEdits";
 import {
   addSubtaskAction,
   applyTaskTemplateAction,
@@ -18,10 +20,12 @@ import {
   saveTaskTemplateAction,
   setStepParentAction,
 } from "@/app/actions/workloadTimeline";
-import { STATUSES, TASK_CANCELLED, type MemberDTO, type TaskDTO } from "@/lib/types";
+import { isClosedTaskStatus, TASK_CANCELLED, taskStatusLabel, type MemberDTO, type TaskDTO } from "@/lib/types";
 import {
   type ActionResult,
+  type ISODate,
   type RoleDTO,
+  type SubtaskDTO,
   type TaskStepSummaryDTO,
   type TaskStepsDTO,
   type TaskTemplateDTO,
@@ -34,7 +38,7 @@ type EditorStep = { id: number; title: string; offset: string; roleId: string; l
 type EditorState = { id?: string; version?: number; name: string; shared: boolean; steps: EditorStep[] };
 type Mode = { kind: "pick" } | { kind: "edit"; editor: EditorState } | null;
 
-const STATUS_DOT: Record<string, string> = { TODO: "bg-zinc-300", IN_PROGRESS: "bg-blue-500", DONE: "bg-emerald-500", CANCELLED: "bg-zinc-200" };
+const STATUS_TEXT: Record<string, string> = { IN_PROGRESS: "text-blue-700", WAITING_APPROVAL: "text-violet-700", CHANGES_REQUESTED: "text-rose-700" };
 
 let editorSeq = 1;
 const LEGACY_ROLE = "__legacy";
@@ -60,6 +64,7 @@ function PicSelect({
   label,
   disabled,
   attention,
+  compact,
   onChange,
 }: {
   value: string | null;
@@ -69,13 +74,15 @@ function PicSelect({
   disabled?: boolean;
   /** Còn trống mà cần chọn: viền brand. */
   attention?: boolean;
+  /** Màn hẹp chỉ hiện avatar. */
+  compact?: boolean;
   onChange: (userId: string | null) => void;
 }) {
   const member = value ? members.find((item) => item.userId === value) : null;
   const flagged = Boolean(attention && !member);
   return (
     <span
-      className={`relative inline-flex h-7 w-[118px] shrink-0 items-center gap-1.5 rounded-[6px] px-1.5 text-xs transition-colors duration-150 focus-within:ring-1 focus-within:ring-brand-300 ${
+      className={`relative inline-flex h-7 ${compact ? "w-8 sm:w-[118px]" : "w-[118px]"} shrink-0 items-center gap-1.5 rounded-[6px] px-1.5 text-xs transition-colors duration-150 focus-within:ring-1 focus-within:ring-brand-300 ${
         flagged ? "bg-brand-50 ring-1 ring-brand-300" : disabled ? "" : "hover:bg-zinc-100"
       }`}
       title={member?.user.name ?? placeholder}
@@ -87,7 +94,7 @@ function PicSelect({
           <UserRound size={11} />
         </span>
       )}
-      <span className={`min-w-0 truncate ${member ? "text-zinc-700" : flagged ? "font-medium text-brand-700" : "text-zinc-400"}`}>{member ? shortName(member.user.name) : placeholder}</span>
+      <span className={`min-w-0 truncate ${compact ? "hidden sm:block" : ""} ${member ? "text-zinc-700" : flagged ? "font-medium text-brand-700" : "text-zinc-400"}`}>{member ? shortName(member.user.name) : placeholder}</span>
       <select
         value={value ?? ""}
         disabled={disabled}
@@ -114,6 +121,8 @@ export default function TaskStepsPanel({
   members,
   calendar,
   stepSummaries,
+  currentUserId,
+  reviewEnabled,
   onOpenTask,
 }: {
   projectId: string;
@@ -122,11 +131,14 @@ export default function TaskStepsPanel({
   members: MemberDTO[];
   calendar: WorkCalendarDTO | null;
   stepSummaries: TaskStepSummaryDTO[];
+  currentUserId: string;
+  reviewEnabled: boolean;
   onOpenTask: (taskId: string) => void;
 }) {
   const router = useRouter();
   const { notify } = useInteraction();
   const dialog = useTaskDialog();
+  const quick = useQuickTaskEdits();
   const [data, setData] = useState<TaskStepsDTO | null>(null);
   const [mode, setMode] = useState<Mode>(null);
   const [error, setError] = useState<string | null>(null);
@@ -178,6 +190,11 @@ export default function TaskStepsPanel({
   const steps = new Set(stepSummaries.filter(({ parentTaskId }) => parentTaskId).map(({ taskId }) => taskId));
   const parentCandidates = tasks.filter((item) =>
     item.id !== task.id && item.status !== TASK_CANCELLED && item.status !== "DONE" && !steps.has(item.id));
+
+  /** Mở việc khác trong cùng dialog: hỏi lại nếu việc đang mở còn thay đổi chưa lưu. */
+  function openTask(taskId: string) {
+    if (!dialog || dialog.confirmLeave()) onOpenTask(taskId);
+  }
 
   function refresh(next?: TaskStepsDTO) {
     if (next) setData(next);
@@ -264,7 +281,7 @@ export default function TaskStepsPanel({
 
       {parent && (
         <div className="mb-3 flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
-          <button type="button" onClick={() => onOpenTask(parent.id)} className="inline-flex min-w-0 max-w-full items-center gap-1.5 text-xs text-zinc-500 hover:text-zinc-900">
+          <button type="button" onClick={() => openTask(parent.id)} className="inline-flex min-w-0 max-w-full items-center gap-1.5 text-xs text-zinc-500 hover:text-zinc-900">
             <CornerLeftUp size={13} aria-hidden="true" />
             <span className="truncate">Bước của <span className="font-medium text-zinc-700">{parent.title}</span></span>
           </button>
@@ -339,26 +356,12 @@ export default function TaskStepsPanel({
         <div>
           <ul className="space-y-0.5">
             {subtasks.map((sub) => {
-              const assignee = sub.assigneeId ? memberById.get(sub.assigneeId) : null;
-              const status = STATUSES.find((item) => item.key === sub.status);
-              const cancelled = sub.status === TASK_CANCELLED;
-              const isDone = sub.status === "DONE";
-              const displayDate = sub.plannedEndOn ?? sub.dueOn ?? null;
-              const late = Boolean(displayDate && !isDone && !cancelled && displayDate < today);
+              const saved = taskById.get(sub.taskId);
               return (
-                <li key={sub.taskId}>
-                  <button type="button" onClick={() => onOpenTask(sub.taskId)} className="flex min-h-8 w-full items-center gap-2.5 rounded-[7px] px-1 text-left hover:bg-zinc-50">
-                    <span className={`h-2 w-2 shrink-0 rounded-full ${STATUS_DOT[sub.status] ?? "bg-zinc-300"}`} title={cancelled ? "Đã huỷ" : status?.label} aria-hidden="true" />
-                    <span className={`min-w-0 flex-1 truncate text-sm ${isDone || cancelled ? "text-zinc-400 line-through" : "text-zinc-800"}`}>{sub.title}</span>
-                    <span className="sr-only">{cancelled ? "Đã huỷ" : status?.label}</span>
-                    {assignee && <Avatar id={assignee.userId} name={assignee.user.name} avatarUrl={assignee.user.avatarUrl} className="h-5 w-5 shrink-0 text-[9px]" />}
-                    {displayDate && (
-                      <span className={`w-11 shrink-0 text-right text-xs tabular-nums ${late ? "rounded-[5px] bg-red-50 px-1 font-semibold text-red-700" : "text-zinc-400"}`}>
-                        {formatDayMonth(displayDate)}
-                      </span>
-                    )}
-                  </button>
-                </li>
+                <StepRow key={sub.taskId} step={sub} task={saved && quick.apply(saved)} members={members} today={today}
+                  currentUserId={currentUserId} reviewEnabled={reviewEnabled}
+                  locked={!data.canEdit || !saved || quick.isSaving(saved)}
+                  onSave={(patch) => saved && void quick.save(saved, patch)} onOpen={() => openTask(sub.taskId)} />
               );
             })}
           </ul>
@@ -380,6 +383,75 @@ export default function TaskStepsPanel({
 
       {error && <p className="mt-2 text-xs font-medium text-red-600" role="alert">{error}</p>}
     </section>
+  );
+}
+
+/** Một bước: tick xong, đổi người và hạn ngay trên dòng; bấm tên để mở đầy đủ. */
+function StepRow({ step, task, members, today, currentUserId, reviewEnabled, locked, onSave, onOpen }: {
+  step: SubtaskDTO; task: TaskDTO | undefined; members: MemberDTO[]; today: ISODate; currentUserId: string; reviewEnabled: boolean;
+  locked: boolean; onSave: (patch: QuickPatch) => void; onOpen: () => void;
+}) {
+  const [before, setBefore] = useState<string>();
+  const status = task?.status ?? step.status;
+  const title = task?.title ?? step.title;
+  const cancelled = status === TASK_CANCELLED;
+  const closed = isClosedTaskStatus(status);
+  const readOnly = locked || cancelled;
+  const next = task && !cancelled ? stepTickStatus(task, currentUserId, reviewEnabled, before) : null;
+  const dueOn = task ? (task.dueDate ? isoToDateVN(task.dueDate) : null) : step.dueOn ?? null;
+  const shown = dueOn ?? step.plannedEndOn;
+  const late = Boolean(!closed && shown && (shown < today || (step.plannedEndOn && step.plannedEndOn > shown)));
+  return (
+    <li className="flex min-h-9 items-center gap-2 rounded-[7px] px-1 hover:bg-zinc-50">
+      <button type="button" role="checkbox" aria-checked={status === "DONE"} aria-label={`Xong: ${title}`} disabled={readOnly || !next}
+        onClick={() => { if (!next) return; setBefore(status); onSave({ status: next }); }}
+        className="group/tick -m-1 flex h-8 w-7 shrink-0 items-center justify-center rounded-[6px] outline-none focus-visible:ring-2 focus-visible:ring-brand-400">
+        <span className={`flex h-[18px] w-[18px] items-center justify-center rounded-[5px] border transition-colors ${
+          status === "DONE" ? "border-emerald-600 bg-emerald-600 text-white" : cancelled ? "border-zinc-200 bg-zinc-100" : "border-zinc-300 bg-white group-enabled/tick:group-hover/tick:border-emerald-600"}`}>
+          {status === "DONE" && <Check size={13} strokeWidth={3} aria-hidden="true" />}
+        </span>
+      </button>
+      <button type="button" onClick={onOpen} title={title}
+        className={`min-h-8 min-w-0 flex-1 truncate text-left text-sm hover:underline ${closed ? "text-zinc-400 line-through" : "text-zinc-800"}`}>{title}</button>
+      {status !== "TODO" && status !== "DONE" && (
+        <span className={`hidden shrink-0 text-xs sm:block ${STATUS_TEXT[status] ?? "text-zinc-400"}`}>{cancelled ? "Đã huỷ" : taskStatusLabel(status)}</span>
+      )}
+      <PicSelect compact value={task ? task.assigneeId : step.assigneeId} members={members} placeholder="Chưa giao" label={`Người phụ trách: ${title}`}
+        disabled={readOnly} onChange={(assigneeId) => onSave({ assigneeId })} />
+      <DueCell key={dueOn ?? "none"} value={dueOn} shown={shown} late={late} label={`Hạn: ${title}`} disabled={readOnly || !task}
+        onCommit={(day) => task && onSave(stepDuePatch(task, day))} />
+    </li>
+  );
+}
+
+/** Chọn bằng lịch thì lưu ngay; gõ phím thì lưu khi rời ô hoặc Enter, để không lưu ngày đang gõ dở. */
+function DueCell({ value, shown, late, label, disabled, onCommit }: {
+  value: ISODate | null; shown: ISODate | null; late: boolean; label: string; disabled: boolean; onCommit: (day: ISODate | null) => void;
+}) {
+  const [draft, setDraft] = useState(value ?? "");
+  const typing = useRef(false);
+  const commit = (day: string) => {
+    typing.current = false;
+    if (day === (value ?? "")) return;
+    if (day && day < "2000-01-01") { setDraft(value ?? ""); return; }
+    onCommit(day || null);
+  };
+  const text = shown ? formatDayMonth(shown) : "Hạn";
+  return (
+    <span title={value ? "Hạn" : shown ? "Kết thúc kế hoạch, chưa đặt hạn" : "Chưa đặt hạn"}
+      className={`relative inline-flex h-7 w-12 shrink-0 items-center justify-center rounded-[6px] text-xs tabular-nums focus-within:ring-1 focus-within:ring-brand-300 ${
+        late ? "bg-red-50 font-semibold text-red-700" : shown ? "text-zinc-600" : "text-zinc-400"} ${disabled || late ? "" : "hover:bg-zinc-100"}`}>
+      {!shown && disabled ? "" : text}
+      <input type="date" value={draft} min="2000-01-01" max="2100-12-31" aria-label={label} disabled={disabled}
+        onClick={(event) => { try { event.currentTarget.showPicker(); } catch { /* Trình duyệt không hỗ trợ: vẫn gõ được. */ } }}
+        onKeyDown={(event) => {
+          if (event.key === "Enter") { event.preventDefault(); commit(event.currentTarget.value); }
+          else if (event.key !== "Tab" && event.key !== "Escape") typing.current = true;
+        }}
+        onChange={(event) => { setDraft(event.target.value); if (!typing.current) commit(event.target.value); }}
+        onBlur={(event) => { if (event.currentTarget.validity.badInput) setDraft(value ?? ""); else commit(event.currentTarget.value); }}
+        className="absolute inset-0 w-full cursor-pointer opacity-0 disabled:cursor-default" />
+    </span>
   );
 }
 

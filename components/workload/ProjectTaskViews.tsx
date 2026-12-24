@@ -90,7 +90,7 @@ export default function ProjectTaskViews({
 
   const stepsSectionFor = (task: TaskDTO, open: (taskId: string) => void) => (
     <TaskStepsPanel key={task.id} projectId={projectId} task={task} tasks={tasks} members={members} calendar={timeline.calendar}
-      stepSummaries={timeline.taskSteps} onOpenTask={open} />
+      currentUserId={currentUserId} reviewEnabled={reviewEnabled} stepSummaries={timeline.taskSteps} onOpenTask={open} />
   );
 
   const eventDate = pickEventDate(
@@ -152,6 +152,7 @@ export default function ProjectTaskViews({
         />
       ) : (
         <ProjectTimeline
+          reviewEnabled={reviewEnabled}
           currentUserId={currentUserId}
           projectId={projectId}
           tasks={tasks}

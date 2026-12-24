@@ -139,10 +139,12 @@ export default function TaskWorkspaceModal({
     startDate !== initialStartDate ||
     dueDate !== initialDueDate;
 
+  function confirmLeave() {
+    return !saving && (!isDirty || window.confirm("Bỏ các thay đổi chưa lưu của task này?"));
+  }
+
   function requestClose() {
-    if (saving) return;
-    if (isDirty && !window.confirm("Bỏ các thay đổi chưa lưu của task này?")) return;
-    onClose();
+    if (confirmLeave()) onClose();
   }
 
   useEffect(() => {
@@ -284,13 +286,15 @@ export default function TaskWorkspaceModal({
   const reportSteps = useCallback((next: TaskDialogSteps | null) => setSteps(next), []);
   const canMarkDone = statusChoices.some(({ key }) => key === "DONE");
   const markDone = useRef<() => void>(() => undefined);
+  const leaveGuard = useRef<() => boolean>(() => true);
   useEffect(() => {
+    leaveGuard.current = confirmLeave;
     markDone.current = () => {
       if (canMarkDone && !saving) save("DONE");
     };
   });
   const dialogContext = useMemo(() => ({
-    status, canMarkDone, markDone: () => markDone.current(), reportSteps,
+    status, canMarkDone, markDone: () => markDone.current(), confirmLeave: () => leaveGuard.current(), reportSteps,
   }), [status, canMarkDone, reportSteps]);
 
   function remove() {

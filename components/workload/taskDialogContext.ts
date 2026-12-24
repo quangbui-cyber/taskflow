@@ -11,6 +11,8 @@ export type TaskDialogContextValue = {
   canMarkDone: boolean;
   /** Đóng việc: đặt trạng thái Xong và lưu dialog. */
   markDone: () => void;
+  /** Hỏi lại nếu dialog còn thay đổi chưa lưu; false là ở lại. */
+  confirmLeave: () => boolean;
   reportSteps: (steps: TaskDialogSteps | null) => void;
 };
 

@@ -3,6 +3,9 @@ import type { ISODate, ProjectTimelineDTO, TaskPlanDTO, TimelineGroupDTO } from 
 import { isoToDateVN } from "@/lib/workload/timelineDates";
 import type { GanttLevel } from "./ganttPrefs";
 
+export type GanttStatusFilter = "ALL" | "OPEN" | "LATE";
+export const UNASSIGNED_PIC = "__unassigned__";
+
 type RowTask = Pick<TaskDTO, "id" | "order" | "assigneeId" | "status" | "dueDate" | "updatedAt">;
 
 export type GanttRow<T extends RowTask = TaskDTO> =
@@ -30,6 +33,12 @@ export function emptyGanttPlan(task: RowTask): TaskPlanDTO {
   };
 }
 
+/** Việc không có bước, hoặc một bước: ngày kết thúc đã qua hoặc vượt hạn cam kết. */
+export function taskEndLate(task: Pick<RowTask, "status" | "dueDate">, end: ISODate | null | undefined, today: ISODate) {
+  if (!end || isClosedTaskStatus(task.status)) return false;
+  return end < today || Boolean(task.dueDate && end > isoToDateVN(task.dueDate));
+}
+
 export function parentEndLate(
   plan: TaskPlanDTO,
   steps: readonly { status: string; dueDate: string | null; plannedEndOn: ISODate | null }[],
@@ -40,17 +49,18 @@ export function parentEndLate(
   if (plan.dueDate && range.end > isoToDateVN(plan.dueDate)) return true;
   if (plan.parentDatesMode === "MANUAL" && plan.rollupStartOn && plan.rollupEndOn &&
       (plan.rollupStartOn < range.start || plan.rollupEndOn > range.end)) return true;
-  return steps.some((step) => !isClosedTaskStatus(step.status) && step.plannedEndOn !== null &&
-    (step.plannedEndOn < today || Boolean(step.dueDate && step.plannedEndOn > isoToDateVN(step.dueDate))));
+  return steps.some((step) => taskEndLate(step, step.plannedEndOn, today));
 }
 
 export function buildGanttRows<T extends RowTask>({
   tasks: allTasks, plans, timeline, today, currentUserId, level, collapsedParents,
-  collapsedGroups = new Set<string>(), adding, addingStep,
+  collapsedGroups = new Set<string>(), pic = "", status = "ALL", adding, addingStep,
 }: {
   tasks: readonly T[]; plans: ReadonlyMap<string, TaskPlanDTO>; timeline: Pick<ProjectTimelineDTO, "groups" | "taskSteps">;
   today: ISODate; currentUserId?: string; level: GanttLevel; collapsedParents: ReadonlySet<string>;
-  collapsedGroups?: ReadonlySet<string>; adding: string | null; addingStep: string | null;
+  collapsedGroups?: ReadonlySet<string>;
+  /** Người phụ trách cần xem: rỗng là tất cả, UNASSIGNED_PIC là việc chưa giao. */
+  pic?: string; status?: GanttStatusFilter; adding: string | null; addingStep: string | null;
 }): GanttRow<T>[] {
   const visibleTasks = allTasks.filter((task) => task.status !== TASK_CANCELLED);
 
@@ -60,12 +70,23 @@ export function buildGanttRows<T extends RowTask>({
     const plan = planOf(task);
     return plan ? baseGanttRange(plan) : null;
   };
+  // Trễ hạn khớp đúng với ô Kết thúc đang đỏ trên dòng đó.
+  const isLate = (task: T): boolean => {
+    const plan = planOf(task);
+    if (!plan) return false;
+    const kids = allChildrenOf.get(task.id);
+    return kids?.length
+      ? parentEndLate(plan, kids.map((kid) => ({ ...kid, plannedEndOn: planOf(kid)?.plannedEndOn ?? null })), today)
+      : taskEndLate(task, baseGanttRange(plan)?.end, today);
+  };
   const matchesTask = (task: T): boolean => {
     if (level === "MINE" && (!currentUserId || task.assigneeId !== currentUserId)) return false;
-    return true;
+    if (pic && (pic === UNASSIGNED_PIC ? task.assigneeId !== null : task.assigneeId !== pic)) return false;
+    if (status === "OPEN" && isClosedTaskStatus(task.status)) return false;
+    return status !== "LATE" || isLate(task);
   };
   // Lọc thu hẹp danh sách: giai đoạn trống thì ẩn. "Chỉ việc" giữ nguyên mọi việc nên không tính.
-  const narrowing = level === "MINE" || level === "STEPS";
+  const narrowing = level === "MINE" || level === "STEPS" || pic !== "" || status !== "ALL";
 
   // W-63: mọi bước đi ngay dưới việc cha (kể cả bước chưa có lịch hoặc đã huỷ), không xếp theo nhóm riêng.
   const visibleIds = new Set(visibleTasks.map((task) => task.id));

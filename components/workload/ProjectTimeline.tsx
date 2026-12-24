@@ -9,11 +9,13 @@ import {
   useState,
   useSyncExternalStore,
   useTransition,
+  type CSSProperties,
   type ReactNode,
   type DragEvent as ReactDragEvent,
   type KeyboardEvent as ReactKeyboardEvent,
   type PointerEvent as ReactPointerEvent,
 } from "react";
+import { flushSync } from "react-dom";
 import { useRouter } from "next/navigation";
 import {
   AlertTriangle,
@@ -22,6 +24,7 @@ import {
   GripVertical,
   Plus,
   Settings2,
+  UserRound,
 } from "lucide-react";
 import Avatar from "@/components/Avatar";
 import { useInteraction } from "@/components/InteractionProvider";
@@ -48,8 +51,12 @@ import {
 import TimelineStructureEditor, { type StructureTab } from "@/components/workload/TimelineStructureEditor";
 import TemplateDialog, { type TemplateMode } from "@/components/workload/TemplateDialog";
 import EventCountdown from "@/components/workload/EventCountdown";
-import { readGanttPrefs, writeGanttPrefs, type GanttLevel, type GanttPrefs } from "./ganttPrefs";
-import { baseGanttRange, buildGanttRows, type GanttRow } from "./ganttRows";
+import { taskStatusChoices } from "@/lib/workload/taskReviewRules";
+import { clampLeftWidth, DEFAULT_GANTT_PREFS, LEFT_MAX, LEFT_MIN, readGanttPrefs, writeGanttPrefs, type GanttLevel, type GanttPrefs } from "./ganttPrefs";
+import { baseGanttRange, buildGanttRows, taskEndLate, UNASSIGNED_PIC, type GanttRow, type GanttStatusFilter } from "./ganttRows";
+import GanttCellMenu from "./GanttCellMenu";
+import { openStepsWarning } from "./stepCloseGuard";
+import { useQuickTaskEdits, type QuickPatch } from "./useQuickTaskEdits";
 
 type Scale = "week" | "month" | "quarter";
 const DAY_WIDTH: Record<Scale, number> = { week: 48, month: 28, quarter: 12 };
@@ -70,6 +77,18 @@ const STATUS_TEXT: Record<string, string> = {
   IN_PROGRESS: "text-blue-700",
   DONE: "text-emerald-700",
 };
+const STATUS_DOT: Record<string, string> = {
+  IN_PROGRESS: "bg-blue-500",
+  WAITING_APPROVAL: "bg-amber-400",
+  CHANGES_REQUESTED: "bg-red-500",
+  DONE: "bg-emerald-500",
+};
+const NO_PIC = (
+  <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-dashed border-zinc-300 text-zinc-400" aria-hidden="true">
+    <UserRound size={11} />
+  </span>
+);
+
 
 /** Cột bảng bên trái, theo file Master Plan: STT, Công việc, PIC, Trạng thái, Bắt đầu, Kết thúc, Ngày. */
 const COL = {
@@ -80,6 +99,10 @@ const COL = {
   date: "hidden w-[52px] shrink-0 lg:block",
   days: "hidden w-9 shrink-0 lg:block",
 };
+
+/** Bảng hẹp thì ẩn cột ngày trước, rồi tới trạng thái và bên thực hiện, để tên việc còn chỗ. */
+const HIDE_DATES_BELOW = 480;
+const HIDE_STATUS_BELOW = 380;
 
 const indent = (depth: number) => 12 + depth * 12;
 
@@ -104,7 +127,8 @@ function shortName(name: string): string {
 export default function ProjectTimeline({
   projectId,
   currentUserId,
-  tasks,
+  reviewEnabled = false,
+  tasks: savedTasks,
   members,
   timeline,
   showExecutionParty = false,
@@ -118,6 +142,7 @@ export default function ProjectTimeline({
 }: {
   projectId: string;
   currentUserId?: string;
+  reviewEnabled?: boolean;
   tasks: TaskDTO[];
   members: MemberDTO[];
   showExecutionParty?: boolean;
@@ -134,15 +159,19 @@ export default function ProjectTimeline({
   const router = useRouter();
   const { notify } = useInteraction();
   const [scale, setScale] = useState<Scale>("month");
-  const [prefs, setPrefs] = useState<GanttPrefs>({ collapsed: [], level: "ALL" });
+  const [prefs, setPrefs] = useState<GanttPrefs>(DEFAULT_GANTT_PREFS);
   const [prefsReady, setPrefsReady] = useState(false);
+  const [filterPic, setFilterPic] = useState("");
+  const [filterStatus, setFilterStatus] = useState<GanttStatusFilter>("ALL");
+  const quick = useQuickTaskEdits();
+  const resizeRef = useRef<{ x: number; width: number } | null>(null);
   const [addingStep, setAddingStep] = useState<string | null>(null);
   const [stepTitle, setStepTitle] = useState("");
   const [stepError, setStepError] = useState<string | null>(null);
   const [parentRange, setParentRange] = useState(false);
   useEffect(() => {
     const id = globalThis.requestAnimationFrame(() => {
-      setPrefs(readGanttPrefs(currentUserId, projectId) ?? { collapsed: [], level: "ALL" });
+      setPrefs(readGanttPrefs(currentUserId, projectId) ?? DEFAULT_GANTT_PREFS);
       setPrefsReady(true);
     });
     return () => globalThis.cancelAnimationFrame(id);
@@ -175,13 +204,33 @@ export default function ProjectTimeline({
   const today = timeline.asOf;
   const x = (date: ISODate) => diffDays(window.from, date) * dw;
 
+  const applyQuick = quick.apply;
+  const tasks = useMemo(() => savedTasks.map(applyQuick), [savedTasks, applyQuick]);
   const visibleTasks = useMemo(() => tasks.filter((task) => task.status !== TASK_CANCELLED), [tasks]);
   const memberById = new Map(members.map((member) => [member.userId, member]));
 
   const rows = useMemo(() => buildGanttRows({
     tasks, plans, timeline, today, currentUserId, level: prefs.level,
-    collapsedParents: new Set(prefs.collapsed), adding, addingStep,
-  }), [tasks, plans, timeline, today, currentUserId, prefs, adding, addingStep]);
+    collapsedParents: new Set(prefs.collapsed), collapsedGroups: new Set(prefs.collapsedGroups),
+    pic: filterPic, status: filterStatus, adding, addingStep,
+  }), [tasks, plans, timeline, today, currentUserId, prefs.level, prefs.collapsed, prefs.collapsedGroups, filterPic, filterStatus, adding, addingStep]);
+
+  // Mốc gần nhau xếp thành nhiều hàng để tên không đè lên nhau.
+  const { milestoneItems, milestonesHeight } = useMemo(() => {
+    const laneEnds: number[] = [];
+    const items = timeline.milestones
+      .filter((milestone) => milestone.onDate >= window.from && milestone.onDate <= window.to)
+      .sort((a, b) => a.onDate.localeCompare(b.onDate) || a.title.localeCompare(b.title, "vi"))
+      .map((milestone) => {
+        const left = diffDays(window.from, milestone.onDate) * dw + dw / 2 - 1;
+        const width = Math.max(88, (milestone.title.length + (milestone.isEventDay ? 16 : 0)) * 6.8 + 20);
+        const free = laneEnds.findIndex((end) => left >= end + 8);
+        const lane = free < 0 ? laneEnds.length : free;
+        laneEnds[lane] = left + width;
+        return { milestone, lane, left };
+      });
+    return { milestoneItems: items, milestonesHeight: Math.max(ROW_H, laneEnds.length * 22 + 12) };
+  }, [timeline.milestones, window.from, window.to, dw]);
 
   const rowDrag = useRef<RowDrag | null>(null);
   const [dropTarget, setDropTarget] = useState<DropTarget | null>(null);
@@ -304,10 +353,10 @@ export default function ProjectTimeline({
     let offset = 0;
     rows.forEach((row) => {
       if (row.kind === "task") map.set(row.task.id, offset);
-      offset += rowHeight(row);
+      offset += rowHeight(row, milestonesHeight);
     });
     return map;
-  }, [rows]);
+  }, [rows, milestonesHeight]);
 
 
   useLayoutEffect(() => {
@@ -480,8 +529,52 @@ export default function ProjectTimeline({
     });
   }
 
+  function toggleGroup(key: string) {
+    setPrefs((prev) => ({ ...prev, collapsedGroups: prev.collapsedGroups.includes(key)
+      ? prev.collapsedGroups.filter((id) => id !== key) : [...prev.collapsedGroups, key] }));
+  }
+
+  function clearFilters() {
+    setFilterPic("");
+    setFilterStatus("ALL");
+  }
+
+  function quickUpdate(task: TaskDTO, patch: QuickPatch) {
+    const steps = timeline.taskSteps.find((item) => item.taskId === task.id);
+    const warning = patch.status && steps && openStepsWarning({
+      fromStatus: task.status, toStatus: patch.status, done: steps.stepDone, total: steps.stepTotal,
+    });
+    if (warning && !globalThis.confirm(warning)) return;
+    void quick.save(task, patch);
+  }
+
+  function setLeftWidth(width: number) {
+    setPrefs((prev) => ({ ...prev, leftWidth: clampLeftWidth(width) }));
+  }
+
+  function onResizePointerDown(event: ReactPointerEvent<HTMLDivElement>) {
+    if (event.button !== 0) return;
+    event.preventDefault();
+    resizeRef.current = { x: event.clientX, width: event.currentTarget.parentElement!.getBoundingClientRect().width };
+    event.currentTarget.setPointerCapture(event.pointerId);
+  }
+
+  function onResizePointerMove(event: ReactPointerEvent<HTMLDivElement>) {
+    if (resizeRef.current) setLeftWidth(resizeRef.current.width + event.clientX - resizeRef.current.x);
+  }
+
+  function onResizeKeyDown(event: ReactKeyboardEvent<HTMLDivElement>) {
+    if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+    event.preventDefault();
+    setLeftWidth(event.currentTarget.parentElement!.getBoundingClientRect().width + (event.key === "ArrowLeft" ? -20 : 20));
+  }
+
   function startAdding(key: string) {
     setAddMenuOpen(false);
+    // Ô nhập nằm trong giai đoạn: mở giai đoạn và bỏ lọc để ô và việc vừa tạo không bị ẩn.
+    const group = key === "add-none" ? "s-unplanned" : key.slice("add-".length);
+    setPrefs((prev) => ({ ...prev, collapsedGroups: prev.collapsedGroups.filter((id) => id !== group) }));
+    clearFilters();
     setAdding(key);
     setDraftTitle("");
   }
@@ -553,7 +646,30 @@ export default function ProjectTimeline({
     stage({ taskId: plan.taskId, start, end });
   }
 
+  /** Mở mọi thứ đang che một việc: bộ lọc, cấp, giai đoạn, việc cha. */
+  function revealTask(taskId: string) {
+    const parentId = parentOf.get(taskId);
+    const hiding = new Set(["s-ungrouped", "s-unplanned"]);
+    let groupId = plans.get(parentId ?? taskId)?.groupId ?? null;
+    while (groupId && !hiding.has(groupId)) {
+      hiding.add(groupId);
+      groupId = timeline.groups.find((group) => group.id === groupId)?.parentId ?? null;
+    }
+    flushSync(() => {
+      clearFilters();
+      setPrefs((prev) => ({ ...prev, level: "ALL", collapsed: prev.collapsed.filter((id) => id !== parentId),
+        collapsedGroups: prev.collapsedGroups.filter((id) => !hiding.has(id)) }));
+    });
+    const bar = document.getElementById(`bar-${taskId}`);
+    bar?.scrollIntoView({ block: "center", inline: "center" });
+    bar?.focus({ preventScroll: true });
+  }
+
   function focusTask(taskId: string) {
+    if (!rowIndexOf.has(taskId)) {
+      revealTask(taskId);
+      return;
+    }
     const top = rowIndexOf.get(taskId);
     const plan = plans.get(taskId);
     const scroller = scrollerRef.current;
@@ -574,7 +690,18 @@ export default function ProjectTimeline({
     const dep = conflict.dependencyId ? timeline.dependencies.find((item) => item.id === conflict.dependencyId) : null;
     return Boolean(dep && (dep.predecessorId === pending.taskId || dep.successorId === pending.taskId));
   }) ?? null;
-  const leftW = showExecutionParty ? "w-[214px] sm:w-[344px] lg:w-[684px]" : "w-[168px] sm:w-[260px] lg:w-[600px]";
+  const leftW = "w-[var(--tl-left)]";
+  const columnsWidth = prefs.leftWidth === null ? Infinity : prefs.leftWidth - (showExecutionParty ? 84 : 0);
+  const showDates = columnsWidth >= HIDE_DATES_BELOW;
+  const showStatus = columnsWidth >= HIDE_STATUS_BELOW;
+  const partyCol = `${COL.party} ${showStatus ? "" : "lg:hidden"}`;
+  const picOptions = [
+    { value: "", label: "Chưa giao", leading: NO_PIC },
+    ...members.map((member) => ({
+      value: member.userId, label: member.user.name,
+      leading: <Avatar id={member.userId} name={member.user.name} avatarUrl={member.user.avatarUrl} className="h-5 w-5 shrink-0 text-[9px]" />,
+    })),
+  ];
 
   return (
     <div className="flex min-h-0 flex-1 flex-col bg-white">
@@ -582,12 +709,27 @@ export default function ProjectTimeline({
         {toolbarStart}
         <select aria-label="Cấp công việc" value={prefs.level} onChange={(event) =>
           setPrefs((current) => ({ ...current, level: event.target.value as GanttLevel }))}
-          className="tf-field !min-h-8 w-fit text-xs">
+          className="tf-field !min-h-8 !w-auto !py-1 text-xs">
           <option value="ALL">Tất cả</option>
           <option value="TASKS">Chỉ việc</option>
           <option value="STEPS">Chỉ bước</option>
           <option value="MINE">Việc của tôi</option>
         </select>
+        <select aria-label="Lọc theo người phụ trách" value={filterPic} onChange={(event) => setFilterPic(event.target.value)}
+          className={`tf-field !min-h-8 !w-auto !py-1 max-w-[160px] text-xs ${filterPic ? "!border-brand-400 !bg-brand-50" : ""}`}>
+          <option value="">Tất cả PIC</option>
+          <option value={UNASSIGNED_PIC}>Chưa giao</option>
+          {members.map((member) => <option key={member.userId} value={member.userId}>{member.user.name}</option>)}
+        </select>
+        <select aria-label="Lọc theo trạng thái" value={filterStatus} onChange={(event) => setFilterStatus(event.target.value as GanttStatusFilter)}
+          className={`tf-field !min-h-8 !w-auto !py-1 text-xs ${filterStatus !== "ALL" ? "!border-brand-400 !bg-brand-50" : ""}`}>
+          <option value="ALL">Tất cả trạng thái</option>
+          <option value="OPEN">Chưa xong</option>
+          <option value="LATE">Trễ hạn</option>
+        </select>
+        {(filterPic || filterStatus !== "ALL") && (
+          <button type="button" onClick={clearFilters} className="rounded-[8px] px-2 py-1.5 text-xs font-medium text-zinc-600 hover:bg-zinc-100">Xoá lọc</button>
+        )}
         {(prefs.level === "ALL" || prefs.level === "MINE") && timeline.taskSteps.some((item) => item.stepTotal > 0) && (
           <div className="flex items-center gap-1">
             <button type="button" onClick={() => setPrefs((prev) => ({ ...prev, collapsed: [] }))}
@@ -696,7 +838,8 @@ export default function ProjectTimeline({
         </ul>
       )}
 
-      <div ref={scrollerRef} className="tf-timeline relative min-h-0 flex-1 overflow-auto overscroll-contain" data-testid="project-timeline"
+      <div ref={scrollerRef} className={`tf-timeline ${showExecutionParty ? "tf-timeline-party" : ""} relative min-h-0 flex-1 overflow-auto overscroll-contain`} data-testid="project-timeline"
+        style={prefs.leftWidth === null ? undefined : { "--tl-left-lg": `min(${prefs.leftWidth}px, 62vw)` } as CSSProperties}
         onDragOver={() => { if (dropTarget) setDropTarget(null); }}>
         <div className="relative" style={{ width: `calc(${trackWidth}px + var(--tl-left))` }}>
           {/* Đầu bảng: cột bên trái và lịch theo tuần */}
@@ -705,11 +848,22 @@ export default function ProjectTimeline({
               <span className={`${COL.stt} pl-3`}>STT</span>
               <span className="min-w-0 flex-1 pl-3">Công việc</span>
               <span className={COL.pic}>PIC</span>
-              {showExecutionParty && <span className={COL.party}>Bên</span>}
-              <span className={COL.status}>Trạng thái</span>
-              <span className={COL.date}>Bắt đầu</span>
-              <span className={COL.date}>Kết thúc</span>
-              <span className={`${COL.days} text-right`}>Ngày</span>
+              {showExecutionParty && <span className={partyCol}>Bên</span>}
+              {showStatus && <span className={COL.status}>Trạng thái</span>}
+              {showDates && <>
+                <span className={COL.date}>Bắt đầu</span>
+                <span className={COL.date}>Kết thúc</span>
+                <span className={`${COL.days} text-right`}>Ngày</span>
+              </>}
+              <div role="separator" aria-orientation="vertical" aria-label="Độ rộng bảng công việc" tabIndex={0}
+                aria-valuemin={LEFT_MIN} aria-valuemax={LEFT_MAX} aria-valuenow={prefs.leftWidth ?? (showExecutionParty ? 684 : 600)}
+                title="Kéo để đổi độ rộng, nhấp đúp để đặt lại"
+                onPointerDown={onResizePointerDown} onPointerMove={onResizePointerMove}
+                onPointerUp={() => { resizeRef.current = null; }} onPointerCancel={() => { resizeRef.current = null; }}
+                onDoubleClick={() => setPrefs((prev) => ({ ...prev, leftWidth: null }))} onKeyDown={onResizeKeyDown}
+                className="group/resize absolute inset-y-0 -right-1 hidden w-2 cursor-col-resize touch-none justify-center outline-none lg:flex">
+                <span className="h-full w-0.5 transition-colors group-hover/resize:bg-brand-400 group-focus-visible/resize:bg-brand-500" />
+              </div>
             </div>
             <div className="relative shrink-0" style={{ width: trackWidth }}>
               {scale === "quarter" ? <MonthLabels days={days} dw={dw} /> : <WeekLabels days={days} dw={dw} />}
@@ -751,7 +905,7 @@ export default function ProjectTimeline({
           </div>
 
           {/* Phụ thuộc: chỉ vẽ cho việc đang chọn */}
-          <svg className="pointer-events-none absolute z-10 overflow-visible" style={{ top: HEADER_H, left: "var(--tl-left)", width: trackWidth, height: rows.reduce((sum, row) => sum + rowHeight(row), 0) }} aria-hidden="true">
+          <svg className="pointer-events-none absolute z-10 overflow-visible" style={{ top: HEADER_H, left: "var(--tl-left)", width: trackWidth, height: rows.reduce((sum, row) => sum + rowHeight(row, milestonesHeight), 0) }} aria-hidden="true">
             <defs>
               <marker id="tl-arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
                 <path d="M0,0 L8,4 L0,8 z" className="fill-zinc-500" />
@@ -849,21 +1003,19 @@ export default function ProjectTimeline({
             }
             if (row.kind === "milestones") {
               return (
-                <div key={row.key} className="relative flex border-b border-zinc-100" style={{ height: ROW_H }}>
+                <div key={row.key} className="relative flex border-b border-zinc-100" style={{ height: milestonesHeight }}>
                   <div className={`${leftW} sticky left-0 z-30 flex shrink-0 items-center border-r border-zinc-200 bg-white pr-2 text-xs font-semibold text-zinc-500`}>
                     <span className={COL.stt} />
                     <span className="pl-3">Mốc</span>
                   </div>
                   <div className="relative shrink-0" style={{ width: trackWidth }}>
-                    {timeline.milestones
-                      .filter((milestone) => milestone.onDate >= window.from && milestone.onDate <= window.to)
-                      .map((milestone) => (
+                    {milestoneItems.map(({ milestone, lane, left }) => (
                         <div
                           key={milestone.id}
-                          className={`absolute inset-y-2.5 z-10 flex items-center gap-1 whitespace-nowrap border-l-2 pl-1.5 text-[11px] font-medium text-zinc-700 ${
+                          className={`absolute z-10 flex h-5 items-center gap-1 whitespace-nowrap border-l-2 bg-white/85 pl-1.5 pr-1 text-[11px] font-medium text-zinc-700 ${
                             milestone.isEventDay ? "border-brand-500" : "border-zinc-400"
                           }`}
-                          style={{ left: x(milestone.onDate) + dw / 2 - 1 }}
+                          style={{ left, top: 10 + lane * 22 }}
                           title={`${milestone.title} · ${formatDayMonth(milestone.onDate)}${milestone.isFixed ? " · cố định" : ""}`}
                         >
                           {milestone.title}
@@ -890,15 +1042,20 @@ export default function ProjectTimeline({
                       ? "bg-brand-50 ring-1 ring-inset ring-brand-400" : top ? "bg-zinc-50" : "bg-white"}`}
                   >
                     <span className={`${COL.stt} pl-3 text-xs tabular-nums`}>{row.stt}</span>
-                    <span className="flex min-w-0 flex-1 items-center gap-1" style={{ paddingLeft: indent(row.depth) }}>
+                    <span className="flex min-w-0 flex-1 items-center gap-1" style={{ paddingLeft: indent(row.depth) - 8 }}>
+                      <GroupToggle name={row.group.name} collapsed={row.collapsed} onClick={() => toggleGroup(row.group.id)} />
                       <span className="truncate">{row.group.name}</span>
+                      {row.collapsed && <span className="shrink-0 text-[11px] font-normal text-zinc-500">{row.taskCount}</span>}
                       {top && <AddHere label={row.group.name} onClick={() => startAdding(`add-${row.group.id}`)} />}
                     </span>
                     <span className={COL.pic} />
-                    <span className={COL.status} />
-                    <span className={`${COL.date} text-xs font-normal text-zinc-500`}>{row.span ? formatDayMonth(row.span[0]) : ""}</span>
-                    <span className={`${COL.date} text-xs font-normal text-zinc-500`}>{row.span ? formatDayMonth(row.span[1]) : ""}</span>
-                    <span className={`${COL.days} text-right text-xs font-normal text-zinc-500`}>{row.span ? diffDays(row.span[0], row.span[1]) + 1 : ""}</span>
+                    {showExecutionParty && <span className={partyCol} />}
+                    {showStatus && <span className={COL.status} />}
+                    {showDates && <>
+                      <span className={`${COL.date} text-xs font-normal text-zinc-500`}>{row.span ? formatDayMonth(row.span[0]) : ""}</span>
+                      <span className={`${COL.date} text-xs font-normal text-zinc-500`}>{row.span ? formatDayMonth(row.span[1]) : ""}</span>
+                      <span className={`${COL.days} text-right text-xs font-normal text-zinc-500`}>{row.span ? diffDays(row.span[0], row.span[1]) + 1 : ""}</span>
+                    </>}
                   </div>
                   <div className="shrink-0" style={{ width: trackWidth }} />
                 </div>
@@ -912,7 +1069,8 @@ export default function ProjectTimeline({
                       dropTarget?.kind === "detach" && dropTarget.rowKey === row.key ? "bg-brand-50 ring-1 ring-inset ring-brand-400" : "bg-white"
                     }`}>
                     <span className={COL.stt} />
-                    <span className="flex min-w-0 flex-1 items-center gap-2" style={{ paddingLeft: indent(0) }}>
+                    <span className="flex min-w-0 flex-1 items-center gap-1" style={{ paddingLeft: indent(0) - 8 }}>
+                      <GroupToggle name={row.label} collapsed={row.collapsed} onClick={() => toggleGroup(row.key)} />
                       <span className="truncate">{row.label}</span>
                       <span className="text-xs font-normal text-zinc-400">{row.count}</span>
                       {row.key === "s-unplanned" && <AddHere label={row.label} onClick={() => startAdding("add-none")} />}
@@ -930,13 +1088,15 @@ export default function ProjectTimeline({
             const isPending = pending?.taskId === task.id || drag?.taskId === task.id;
             const done = isClosedTaskStatus(task.status);
             const pastDue = Boolean(range && due && range.end > due);
-            const late = row.hasChildren ? Boolean(row.stepLate) : !done && Boolean(range && (pastDue || range.end < today));
+            const late = row.hasChildren ? Boolean(row.stepLate) : taskEndLate(task, range?.end, today);
             const outside = plan.parentDatesMode === "MANUAL" && range && plan.rollupStartOn && plan.rollupEndOn &&
               (plan.rollupStartOn < range.start || plan.rollupEndOn > range.end);
             const lateTitle = pastDue && due ? `Vượt hạn cam kết ${formatDayMonth(due)}` : row.hasChildren
               ? outside ? "Có bước nằm ngoài khoảng ngày" : "Có bước trễ hạn"
               : "Đã qua ngày kết thúc";
             const status = taskStatusLabel(task.status);
+            const locked = task.status === TASK_CANCELLED;
+            const quickSaving = quick.isSaving(task);
             const party = plan.executionParty ?? task.executionParty ?? "COMPANY";
             const partyLabel = taskExecutionPartyLabel(party);
             const external = party !== "COMPANY";
@@ -1004,16 +1164,32 @@ export default function ProjectTimeline({
                       )}
                     </span>
                   </span>
-                  <span className="flex w-6 shrink-0 items-center gap-1.5 sm:w-[96px]" title={assignee?.user.name}>
-                    {assignee && (
+                  <GanttCellMenu label={`Đổi người phụ trách cho ${task.title}`} title={assignee?.user.name ?? "Chưa giao"}
+                    value={task.assigneeId ?? ""} options={picOptions} minWidth={216} disabled={locked || quickSaving}
+                    onSelect={(value) => quickUpdate(task, { assigneeId: value || null })}
+                    className="flex h-7 w-6 shrink-0 items-center gap-1.5 sm:w-[96px]">
+                    {assignee ? (
                       <>
                         <Avatar id={assignee.userId} name={assignee.user.name} avatarUrl={assignee.user.avatarUrl} className="h-5 w-5 shrink-0 text-[9px]" />
                         <span className="hidden truncate text-zinc-700 sm:block">{shortName(assignee.user.name)}</span>
                       </>
+                    ) : (
+                      <>{NO_PIC}<span className="hidden truncate text-zinc-500 sm:block">Chưa giao</span></>
                     )}
-                  </span>
-                  {showExecutionParty && <span className={COL.party} title={partyLabel}>{partyLabel}</span>}
-                  <span className={`${COL.status} ${STATUS_TEXT[task.status] ?? "text-zinc-500"}`}>{status}</span>
+                  </GanttCellMenu>
+                  {showExecutionParty && <span className={partyCol} title={partyLabel}>{partyLabel}</span>}
+                  {showStatus && (
+                    <GanttCellMenu label={`Đổi trạng thái cho ${task.title}`} title={status} value={task.status} minWidth={164}
+                      options={taskStatusChoices(task, currentUserId ?? "", reviewEnabled).map(({ key, label }) => ({
+                        value: key, label,
+                        leading: <span className={`h-2 w-2 shrink-0 rounded-full ${STATUS_DOT[key] ?? "bg-zinc-300"}`} aria-hidden="true" />,
+                      }))}
+                      disabled={locked || quickSaving} onSelect={(value) => quickUpdate(task, { status: value })}
+                      className={`${COL.status} h-7 ${STATUS_TEXT[task.status] ?? "text-zinc-500"}`}>
+                      {status}
+                    </GanttCellMenu>
+                  )}
+                  {showDates && <>
                   <span className={`${COL.date} tabular-nums text-zinc-600`}>{range ? formatDayMonth(range.start) : ""}</span>
                   <span className={`${COL.date} tabular-nums text-zinc-600`}>
                     {range && (
@@ -1023,6 +1199,7 @@ export default function ProjectTimeline({
                     )}
                   </span>
                   <span className={`${COL.days} text-right tabular-nums text-zinc-500`}>{range ? diffDays(range.start, range.end) + 1 : ""}</span>
+                  </>}
                 </div>
                 <div
                   className={`relative shrink-0 ${!range && plan.canEditPlan ? "cursor-cell" : ""}`}
@@ -1154,6 +1331,15 @@ export default function ProjectTimeline({
   );
 }
 
+function GroupToggle({ name, collapsed, onClick }: { name: string; collapsed: boolean; onClick: () => void }) {
+  return (
+    <button type="button" onClick={onClick} aria-expanded={!collapsed} aria-label={`${collapsed ? "Mở rộng" : "Thu gọn"} ${name}`}
+      className="flex h-5 w-5 shrink-0 items-center justify-center rounded-[5px] text-zinc-500 hover:bg-zinc-200/70 hover:text-zinc-800">
+      {collapsed ? <ChevronRight size={13} aria-hidden="true" /> : <ChevronDown size={13} aria-hidden="true" />}
+    </button>
+  );
+}
+
 function AddHere({ label, onClick }: { label: string; onClick: () => void }) {
   return (
     <button
@@ -1168,7 +1354,8 @@ function AddHere({ label, onClick }: { label: string; onClick: () => void }) {
   );
 }
 
-function rowHeight(row: Row): number {
+function rowHeight(row: Row, milestonesHeight: number): number {
+  if (row.kind === "milestones") return milestonesHeight;
   if (row.kind === "add" || row.kind === "addStep") return ADD_H;
   if (row.kind === "group" && row.depth > 0) return SUB_H;
   return ROW_H;

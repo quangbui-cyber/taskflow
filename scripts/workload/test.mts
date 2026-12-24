@@ -91,6 +91,7 @@ export const workloadTestSuites = {
     "tests/workloadUnit54.integration.test.ts",
     "tests/workloadStepShift.integration.test.ts",
     "tests/workloadStepCloseGuard.test.ts",
+    "tests/workloadStepQuickEdit.test.ts",
     "tests/workloadStepNotifications.test.ts",
     "tests/workloadUnit56.integration.test.ts",
     "tests/workloadUnit57.integration.test.ts",
