@@ -2,6 +2,7 @@ import { Bell } from "lucide-react";
 import { redirect } from "next/navigation";
 import { prisma } from "@/lib/prisma";
 import { requireUser } from "@/lib/auth";
+import { countUnread, INBOX_DAYS, loadMeetingInbox, MEETING_PREFIX, meetingInboxBlock } from "@/lib/notificationInbox";
 import Sidebar from "@/components/Sidebar";
 import NotificationList from "@/components/NotificationList";
 import PushNotificationSettings from "@/components/PushNotificationSettings";
@@ -11,8 +12,8 @@ const PAGE_SIZE = 20;
 
 type NotificationView = "all" | "unread" | "archive";
 
-function daysAgo(days: number) {
-  return new Date(Date.now() - days * 24 * 60 * 60 * 1000);
+function daysBefore(now: Date, days: number) {
+  return new Date(now.getTime() - days * 24 * 60 * 60 * 1000);
 }
 
 export default async function NotificationsPage({
@@ -25,13 +26,16 @@ export default async function NotificationsPage({
   const view: NotificationView =
     params.view === "unread" || params.view === "archive" ? params.view : "all";
   const requestedPage = Math.max(1, Number.parseInt(params.page ?? "1", 10) || 1);
-  const archiveCutoff = daysAgo(7);
-  const deletionCutoff = daysAgo(30);
+  const now = new Date();
+  const archiveCutoff = daysBefore(now, INBOX_DAYS);
+  const deletionCutoff = daysBefore(now, 30);
   await prisma.notification.deleteMany({
     where: { createdAt: { lt: deletionCutoff } },
   });
+  // Họp nằm trong khối Lịch họp; danh sách và phân trang chỉ tính phần còn lại.
   const notificationWhere = {
     userId: user.id,
+    NOT: { type: { startsWith: MEETING_PREFIX } },
     createdAt:
       view === "archive"
         ? { gte: deletionCutoff, lt: archiveCutoff }
@@ -39,14 +43,13 @@ export default async function NotificationsPage({
     ...(view === "unread" ? { read: false } : {}),
   };
 
-  const [totalNotifications, totalUnread, totalUnreadAll, sidebarProjects] = await Promise.all([
+  const [totalNotifications, totalUnread, totalUnreadAll, meetingItems, sidebarProjects] = await Promise.all([
     prisma.notification.count({ where: notificationWhere }),
-    prisma.notification.count({
-      where: { userId: user.id, read: false, createdAt: { gte: archiveCutoff } },
-    }),
+    countUnread(prisma, user.id, now),
     prisma.notification.count({
       where: { userId: user.id, read: false },
     }),
+    loadMeetingInbox(prisma, user.id, view, now),
     prisma.project.findMany({
       where: { members: { some: { userId: user.id } } },
       select: {
@@ -97,11 +100,6 @@ export default async function NotificationsPage({
           <PushNotificationSettings publicKey={pushConfiguration()?.publicKey ?? null} />
 
           <NotificationList
-            // Danh sách giữ trạng thái "đã đọc" tạm ở client; đổi key khi dữ liệu
-            // server thay đổi để thông báo mới hiện ra sau mỗi lần tải lại.
-            key={`${view}-${requestedPage}-${totalUnread}-${totalUnreadAll}-${notifications
-              .map((notification) => `${notification.id}${notification.read ? "r" : "u"}`)
-              .join("")}`}
             activeView={view}
             currentPage={requestedPage}
             initialNotifications={notifications.map((notification) => ({
@@ -115,6 +113,7 @@ export default async function NotificationsPage({
               read: notification.read,
               createdAt: notification.createdAt.toISOString(),
             }))}
+            meetingInbox={meetingInboxBlock(meetingItems, now)}
             totalPages={totalPages}
             totalUnread={totalUnread}
             totalUnreadAll={totalUnreadAll}

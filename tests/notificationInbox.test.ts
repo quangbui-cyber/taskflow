@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { awaitingReply, dailyMeetingReminder, dailyMeetingReminderRows, meetingInboxSummary, type MeetingInboxItem } from "../lib/notificationInbox";
+import { awaitingReply, dailyMeetingReminder, dailyMeetingReminderRows, meetingInboxBlock, meetingInboxSummary, type MeetingInboxItem } from "../lib/notificationInbox";
 
 const now = new Date("2026-12-24T03:00:00Z");
 
@@ -96,4 +96,39 @@ test("each person gets one reminder row for the day", () => {
     row("chi", "Hôm nay bạn có họp “Kickoff” lúc 09:00."),
   ]);
   assert.deepEqual(dailyMeetingReminderRows([], "2026-12-24"), []);
+});
+
+test("the block header falls back to the unread count", () => {
+  const header = (items: MeetingInboxItem[]) => meetingInboxBlock(items, now).summary;
+  assert.equal(header([pending(), item("MEETING_INVITED")]), "1 lời mời chờ trả lời");
+  assert.equal(header([item("MEETING_INVITED"), item("MEETING_RESPONSE"), item("MEETING_INVITED", { read: true })]), "2 chưa đọc");
+  assert.equal(header([item("MEETING_INVITED", { read: true })]), "");
+  assert.equal(header([]), "");
+});
+
+test("the block shows time and room only when the meeting is visible", () => {
+  const entry = (over: Partial<MeetingInboxItem>) => meetingInboxBlock([item("MEETING_INVITED", over)], now).entries[0];
+  assert.deepEqual(entry({ live: live({ roomName: "Phòng Lớn", myResponse: "PENDING" }) }), {
+    id: "n",
+    meetingId: "m",
+    type: "MEETING_INVITED",
+    message: "Câu",
+    read: false,
+    awaitingReply: true,
+    details: "10:00 – 11:00, Thứ Sáu, 25/12/2026 · Phòng Lớn",
+    replies: null,
+  });
+  assert.equal(entry({}).details, "10:00 – 11:00, Thứ Sáu, 25/12/2026");
+  const hidden = entry({ live: null });
+  assert.deepEqual([hidden.awaitingReply, hidden.details, hidden.replies], [false, null, null]);
+});
+
+test("only the organizer of an active meeting sees reply counts, without zero parts", () => {
+  const replies = (over: Partial<Live>) =>
+    meetingInboxBlock([item("MEETING_RESPONSE", { live: live({ isOrganizer: true, ...over }) })], now).entries[0].replies;
+  assert.equal(replies({ accepted: 5, declined: 1, pending: 1 }), "5 tham dự, 1 từ chối, 1 chưa trả lời");
+  assert.equal(replies({ accepted: 0, declined: 0, pending: 3 }), "3 chưa trả lời");
+  assert.equal(replies({ accepted: 0 }), null);
+  assert.equal(replies({ cancelled: true }), null);
+  assert.equal(replies({ isOrganizer: false }), null);
 });

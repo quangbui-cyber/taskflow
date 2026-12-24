@@ -1,11 +1,11 @@
 // Đếm chưa đọc và dữ liệu khối Lịch họp: mỗi cuộc họp là một mục, dù còn nhiều dòng cũ.
 import type { Prisma, PrismaClient } from "@prisma/client";
 import { formatHour } from "@/lib/dates";
-import { vnDayRange } from "@/lib/meetings";
+import { formatMeetingWhen, vnDayRange } from "@/lib/meetings";
 
 export const INBOX_DAYS = 7;
 const ARCHIVE_DAYS = 30;
-const MEETING_PREFIX = "MEETING_";
+export const MEETING_PREFIX = "MEETING_";
 
 export type MeetingInboxItem = {
   notificationId: string;
@@ -183,6 +183,47 @@ export function meetingInboxSummary(items: MeetingInboxItem[], now: Date): strin
     .filter(([count]) => count > 0)
     .map(([count, label]) => `${count} ${label}`)
     .join(", ");
+}
+
+/** Một mục của khối Lịch họp, đã thành chữ sẵn để gửi xuống client. */
+export type MeetingInboxEntry = {
+  id: string;
+  meetingId: string | null;
+  type: string;
+  message: string;
+  read: boolean;
+  awaitingReply: boolean;
+  details: string | null;
+  replies: string | null;
+};
+
+function replyCounts({ live }: MeetingInboxItem): string | null {
+  if (!live?.isOrganizer || live.cancelled) return null;
+  const parts: [number, string][] = [
+    [live.accepted, "tham dự"],
+    [live.declined, "từ chối"],
+    [live.pending, "chưa trả lời"],
+  ];
+  return parts.filter(([count]) => count > 0).map(([count, label]) => `${count} ${label}`).join(", ") || null;
+}
+
+export function meetingInboxBlock(items: MeetingInboxItem[], now: Date): { summary: string; entries: MeetingInboxEntry[] } {
+  const unread = items.filter((item) => !item.read).length;
+  return {
+    summary: meetingInboxSummary(items, now) || (unread > 0 ? `${unread} chưa đọc` : ""),
+    entries: items.map((item) => ({
+      id: item.notificationId,
+      meetingId: item.meetingId,
+      type: item.type,
+      message: item.message,
+      read: item.read,
+      awaitingReply: awaitingReply(item, now),
+      details:
+        item.live &&
+        [formatMeetingWhen(item.live.startAt, item.live.endAt), item.live.roomName].filter(Boolean).join(" · "),
+      replies: replyCounts(item),
+    })),
+  };
 }
 
 export async function markMeetingRead(db: PrismaClient, userId: string, meetingId: string): Promise<void> {
