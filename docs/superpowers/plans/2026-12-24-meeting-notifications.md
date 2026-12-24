@@ -367,3 +367,13 @@ export function cancelEmailRecipients(meeting: {
 - [ ] **Step 5: Commit** `docs: describe grouped meeting notifications`
 
 Push, mở PR và phát hành production chỉ làm khi có yêu cầu riêng.
+
+## Cần thử thật trước khi phát hành
+
+Môi trường local không có SMTP và VAPID nên các việc sau chưa kiểm tra được:
+
+- Gmail gom thư mời, đổi giờ và hủy của một cuộc họp vào một chủ đề.
+- Google Calendar cập nhật đúng sự kiện khi đổi giờ và xóa sự kiện khi hủy.
+- Push đến điện thoại thật khi mời, đổi giờ, từ chối và nhắc họp buổi sáng. Bấm vào mở đúng trang.
+
+Phát hành vào lúc không có cuộc họp nào sắp bắt đầu, vì họp bắt đầu đúng lúc chuyển phiên bản có thể được nhắc ghi biên bản hai lần. Không gọi tay cron `daily-digest` trong ngày phát hành.
