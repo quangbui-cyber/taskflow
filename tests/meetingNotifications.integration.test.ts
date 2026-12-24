@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
+import { readFile } from "node:fs/promises";
 import { after, before, describe, test } from "node:test";
 import { PrismaClient } from "@prisma/client";
-import type { MeetingNotice } from "../lib/meetingNotices";
+import { invitationNotices, updateNotices, type MeetingNotice } from "../lib/meetingNotices";
 import { ensureQuietMeetingItem, groupPushes, meetingThreadKey, notifyMeeting, saveMeetingNotices } from "../lib/meetingNotify";
+import { nextMeetingStartPromptAt, sendMeetingStartPrompts } from "../lib/meetingStartPrompts";
 import { countUnread, loadMeetingInbox, markInboxItemRead, markMeetingRead } from "../lib/notificationInbox";
 
 const databaseUrl = process.env.TASKFLOW_TEST_DATABASE_URL;
@@ -19,6 +21,8 @@ describe("meeting notifications on PostgreSQL", { skip: !databaseUrl }, () => {
     assert.match(url.pathname, /^\/taskflow_meeting_notice_test(?:_|$)/);
     db = new PrismaClient({ datasources: { db: { url: databaseUrl } }, log: [{ emit: "event", level: "query" }] });
     db.$on("query", (event) => queries.push(event.query));
+    // Nhắc ghi biên bản chỉ chạy khi đã cấu hình biên bản AI; giá trị giả, test không gọi dịch vụ nào.
+    for (const name of ["GROQ_API_KEY", "GEMINI_API_KEY", "BLOB_READ_WRITE_TOKEN"]) process.env[name] = "test";
   });
 
   // Xoá người dùng kéo theo họp họ tổ chức và thông báo của họ (cascade).
@@ -292,6 +296,141 @@ describe("meeting notifications on PostgreSQL", { skip: !databaseUrl }, () => {
     }
     await addRow(userId, { type: "TASK_ASSIGNED", read: true });
     assert.equal(await countUnread(db, userId, inboxNow), 5);
+  });
+
+  const hour = 60 * 60 * 1000;
+
+  /** Họp vừa bắt đầu một phút. Mỗi test một mốc giờ riêng vì lượt nhắc quét mọi cuộc họp trong database. */
+  async function createStartedMeeting(now: Date, attendeeIds: string[] = []) {
+    const organizerId = await createUser();
+    const { id } = await db.meeting.create({
+      data: {
+        title: "Kickoff", organizerId, startAt: new Date(now.getTime() - 60_000), endAt: new Date(now.getTime() + hour),
+        attendees: { create: attendeeIds.map((userId) => ({ userId })) },
+      },
+    });
+    return { id, organizerId };
+  }
+
+  const promptedAt = async (id: string) => (await db.meeting.findUniqueOrThrow({ where: { id } })).startPromptedAt;
+
+  test("the start prompt goes out once and reuses the meeting item", async () => {
+    const runs = {
+      "one after the other": async (now: Date) => [await sendMeetingStartPrompts(now, db), await sendMeetingStartPrompts(now, db)],
+      "at the same time": (now: Date) => Promise.all([sendMeetingStartPrompts(now, db), sendMeetingStartPrompts(now, db)]),
+    };
+    for (const [index, [name, run]] of Object.entries(runs).entries()) {
+      const now = new Date(Date.UTC(2031, 0, 1 + index));
+      const recorderId = await createUser();
+      const meeting = await createStartedMeeting(now, [recorderId]);
+      await db.meeting.update({ where: { id: meeting.id }, data: { recorderId } });
+      await saveMeetingNotices(db, meeting.id, [invited(recorderId)]);
+      const results = await run(now);
+      assert.equal(results.reduce((total, result) => total + result.prompted, 0), 1, name);
+      const [item, ...rest] = await itemsFor(recorderId);
+      assert.equal(rest.length, 0, name);
+      assert.equal(item.type, "MEETING_RECAP_PROMPT");
+      assert.equal(item.dedupeKey, meetingThreadKey(meeting.id, recorderId));
+      assert.equal(item.read, false);
+      assert.equal((await itemsFor(meeting.organizerId)).length, 0);
+      assert.deepEqual(await promptedAt(meeting.id), now);
+    }
+  });
+
+  test("a prompt that could not be saved is retried without holding back the others", async () => {
+    const now = new Date(Date.UTC(2031, 1, 1));
+    const broken = await createStartedMeeting(now);
+    const healthy = await createStartedMeeting(now);
+    const failing = new Proxy(db, {
+      get(target, property) {
+        if (property !== "notification") return Reflect.get(target, property);
+        return {
+          upsert: (args: Parameters<typeof db.notification.upsert>[0]) =>
+            args.create.meetingId === broken.id ? Promise.reject(new Error("save failed")) : db.notification.upsert(args),
+        };
+      },
+    });
+    assert.deepEqual(await sendMeetingStartPrompts(now, failing), { prompted: 1 });
+    assert.equal(await promptedAt(broken.id), null);
+    assert.deepEqual(await promptedAt(healthy.id), now);
+    // Cron phải thức ở phút kế tiếp, không ngủ đến cuộc họp sau.
+    assert.ok((await nextMeetingStartPromptAt(now, db))! < now);
+
+    const nextMinute = new Date(now.getTime() + 60_000);
+    assert.deepEqual(await sendMeetingStartPrompts(nextMinute, db), { prompted: 1 });
+    assert.equal((await itemsFor(broken.organizerId)).length, 1);
+    assert.equal((await itemsFor(healthy.organizerId)).length, 1);
+    assert.equal(await nextMeetingStartPromptAt(nextMinute, db), null);
+  });
+
+  test("an eight-person meeting leaves one item each", async () => {
+    const now = new Date(Date.UTC(2031, 2, 1));
+    const attendeeIds: string[] = [];
+    for (let i = 0; i < 7; i++) attendeeIds.push(await createUser());
+    const { id, organizerId } = await createStartedMeeting(now, attendeeIds);
+    const actor = { actorId: organizerId, actorName: "Lan", title: "Kickoff" };
+    const everyoneAccepts = async () => {
+      for (const userId of attendeeIds) {
+        await ensureQuietMeetingItem(db, id, { userId: organizerId, type: "MEETING_RESPONSE", message: "sẽ tham dự" });
+        await markMeetingRead(db, userId, id);
+      }
+      assert.equal(await db.notification.count({ where: { meetingId: id, read: false } }), 0);
+    };
+    await saveMeetingNotices(db, id, invitationNotices({ ...actor, detail: "lúc 09:00", attendeeIds, recorderId: null }));
+    await everyoneAccepts();
+    await saveMeetingNotices(db, id, updateNotices({
+      ...actor, when: "10:00", organizerId, changes: { any: true, time: true, place: false }, added: [], removed: [],
+      kept: attendeeIds.map((userId) => ({ userId, response: "ACCEPTED" })), newRecorderId: null,
+    }));
+    assert.equal(await db.notification.count({ where: { meetingId: id, read: false } }), 7);
+    await everyoneAccepts();
+    assert.deepEqual(await sendMeetingStartPrompts(now, db), { prompted: 1 });
+    await saveMeetingNotices(db, id, [{ userId: organizerId, type: "MEETING_RECAP_READY", message: "Biên bản đã xong" }]);
+    await saveMeetingNotices(db, id, attendeeIds.map((userId) => ({ userId, type: "MEETING_RECAP_SHARED", message: "Đã có biên bản" })));
+    for (const userId of [organizerId, ...attendeeIds]) {
+      const items = await itemsFor(userId);
+      assert.deepEqual(items.map((item) => item.type), [userId === organizerId ? "MEETING_RECAP_READY" : "MEETING_RECAP_SHARED"]);
+    }
+    assert.equal(await db.notification.count({ where: { meetingId: id } }), 8);
+  });
+
+  test("the migration marks only meetings that were emailed", async () => {
+    const sql = await readFile(new URL("../prisma/migrations/20261224090000_meeting_notice_state/migration.sql", import.meta.url), "utf8");
+    const updates = sql.replace(/^--.*$/gm, "").split(";").map((statement) => statement.trim()).filter((statement) => statement.startsWith("UPDATE"));
+    assert.equal(updates.length, 3);
+    const organizerId = await createUser();
+    const userId = await createUser();
+    const rollback = new Error("rollback");
+    // UPDATE chạy trên cả bảng nên mọi thứ nằm trong một transaction luôn được huỷ.
+    await assert.rejects(db.$transaction(async (tx) => {
+      const createdAt = new Date("2026-11-01T02:00:00Z");
+      const create = async (startsIn: number, over: { seriesId?: string; sequence?: number } = {}) => {
+        const startAt = new Date(Date.now() + startsIn * hour);
+        const data = { title: "Backfill", organizerId, startAt, endAt: new Date(startAt.getTime() + hour), createdAt, ...over };
+        return (await tx.meeting.create({ data: { ...data, attendees: { create: { userId } } } })).id;
+      };
+      const seriesId = randomUUID();
+      const started = await create(-1);
+      const single = await create(1);
+      const third = await create(72, { seriesId, sequence: 1 });
+      const second = await create(48, { seriesId });
+      const first = await create(24, { seriesId });
+      // Giờ lưu theo UTC: kết quả không được phụ thuộc múi giờ của phiên chạy migration.
+      await tx.$executeRaw`SET LOCAL TIME ZONE 'Asia/Ho_Chi_Minh'`;
+      for (const statement of updates) await tx.$executeRawUnsafe(statement);
+
+      const emailed = { [started]: createdAt, [single]: createdAt, [first]: createdAt, [second]: null, [third]: createdAt };
+      const meetings = await tx.meeting.findMany({ where: { organizerId }, include: { attendees: true } });
+      assert.equal(meetings.length, 5);
+      for (const meeting of meetings) {
+        assert.deepEqual(meeting.calendarEmailedAt, emailed[meeting.id]);
+        assert.deepEqual(meeting.attendees.map((attendee) => attendee.calendarEmailedAt), [emailed[meeting.id]]);
+        if (meeting.id !== started) assert.equal(meeting.startPromptedAt, null);
+        else assert.ok(Math.abs(meeting.startPromptedAt!.getTime() - Date.now()) < 60_000);
+      }
+      throw rollback;
+    }), rollback);
+    assert.equal(await db.meeting.count({ where: { organizerId } }), 0);
   });
 });
 
