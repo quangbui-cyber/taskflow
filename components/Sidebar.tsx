@@ -27,6 +27,7 @@ import {
 } from "@/lib/navigation";
 import { canViewDossiers } from "@/lib/dossiers";
 import { canManageHr } from "@/lib/employeeRecords";
+import { countUnread } from "@/lib/notificationInbox";
 import { prisma } from "@/lib/prisma";
 import type { ProjectCategory } from "@/lib/types";
 
@@ -136,9 +137,7 @@ export default async function Sidebar({
   activeProjectId?: string;
   activeSection?: ActiveSection;
 }) {
-  const unreadCount = await prisma.notification.count({
-    where: { userId: user.id, read: false },
-  });
+  const unreadCount = await countUnread(prisma, user.id);
   const flags = {
     showMeetings: meetingsEnabled(),
     showRevenue: canViewRevenue(user.role ?? ""),

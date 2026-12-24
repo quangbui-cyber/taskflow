@@ -1,0 +1,150 @@
+// Đếm chưa đọc và dữ liệu khối Lịch họp: mỗi cuộc họp là một mục, dù còn nhiều dòng cũ.
+import type { PrismaClient } from "@prisma/client";
+
+export const INBOX_DAYS = 7;
+const ARCHIVE_DAYS = 30;
+const MEETING_PREFIX = "MEETING_";
+
+export type MeetingInboxItem = {
+  notificationId: string;
+  meetingId: string | null;
+  type: string;
+  message: string;
+  read: boolean;
+  createdAt: Date;
+  live: null | {
+    title: string;
+    startAt: Date;
+    endAt: Date;
+    roomName: string | null;
+    cancelled: boolean;
+    isOrganizer: boolean;
+    myResponse: string | null; // null khi không phải người dự
+    accepted: number;
+    declined: number;
+    pending: number;
+  };
+};
+
+const daysBefore = (now: Date, days: number) => new Date(now.getTime() - days * 24 * 60 * 60 * 1000);
+
+/** Mục công việc đếm theo dòng, họp đếm theo cuộc. Chạy ở mọi trang nên chỉ đếm, không tải dòng. */
+export async function countUnread(db: PrismaClient, userId: string, now = new Date()): Promise<number> {
+  const unread = { userId, read: false, createdAt: { gte: daysBefore(now, INBOX_DAYS) } };
+  const meetingType = { startsWith: MEETING_PREFIX };
+  const [others, meetings] = await Promise.all([
+    db.notification.count({ where: { ...unread, NOT: { type: meetingType } } }),
+    db.notification.groupBy({ by: ["meetingId"], where: { ...unread, type: meetingType }, _count: { _all: true } }),
+  ]);
+  // Dòng không có meetingId dồn chung một nhóm, nhưng mỗi dòng là một mục riêng.
+  return meetings.reduce((total, group) => total + (group.meetingId ? 1 : group._count._all), others);
+}
+
+export async function loadMeetingInbox(
+  db: PrismaClient,
+  userId: string,
+  view: "all" | "unread" | "archive",
+  now = new Date()
+): Promise<MeetingInboxItem[]> {
+  const recent = daysBefore(now, INBOX_DAYS);
+  const rows = await db.notification.findMany({
+    where: {
+      userId,
+      type: { startsWith: MEETING_PREFIX },
+      createdAt: { gte: view === "archive" ? daysBefore(now, ARCHIVE_DAYS) : recent },
+    },
+    select: { id: true, meetingId: true, type: true, message: true, read: true, createdAt: true },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+  });
+
+  // Dòng đã xếp mới nhất trước: dòng đầu của mỗi nhóm là mục hiển thị.
+  const groups = new Map<string, MeetingInboxItem>();
+  for (const { id, ...row } of rows) {
+    const key = row.meetingId ?? id;
+    const group = groups.get(key);
+    if (group) group.read &&= row.read;
+    else groups.set(key, { notificationId: id, ...row, live: null });
+  }
+  const items = [...groups.values()].filter((item) => {
+    if (view === "unread") return !item.read;
+    return view === "all" || item.createdAt < recent;
+  });
+
+  const meetingIds = items.flatMap((item) => item.meetingId ?? []);
+  if (meetingIds.length === 0) return items;
+  // Lọc ngay trong truy vấn: người ngoài cuộc không đọc được gì của cuộc họp.
+  const meetings = await db.meeting.findMany({
+    where: { id: { in: meetingIds }, OR: [{ organizerId: userId }, { attendees: { some: { userId } } }] },
+    select: {
+      id: true,
+      title: true,
+      startAt: true,
+      endAt: true,
+      status: true,
+      organizerId: true,
+      room: { select: { name: true } },
+      attendees: { select: { userId: true, response: true } },
+    },
+  });
+  const liveById = new Map<string, MeetingInboxItem["live"]>(
+    meetings.map(({ id, title, startAt, endAt, status, organizerId, room, attendees }) => {
+      const answered = (response: string) => attendees.filter((attendee) => attendee.response === response).length;
+      return [
+        id,
+        {
+          title,
+          startAt,
+          endAt,
+          roomName: room?.name ?? null,
+          cancelled: status === "CANCELLED",
+          isOrganizer: organizerId === userId,
+          myResponse: attendees.find((attendee) => attendee.userId === userId)?.response ?? null,
+          accepted: answered("ACCEPTED"),
+          declined: answered("DECLINED"),
+          pending: answered("PENDING"),
+        },
+      ];
+    })
+  );
+  return items.map((item) => ({ ...item, live: (item.meetingId && liveById.get(item.meetingId)) || null }));
+}
+
+export function awaitingReply({ live }: MeetingInboxItem, now: Date): boolean {
+  return !!live && !live.cancelled && live.endAt > now && live.myResponse === "PENDING";
+}
+
+const SUMMARY_PARTS: [label: string, matches: (item: MeetingInboxItem) => boolean][] = [
+  ["đổi lịch", (item) => item.type === "MEETING_UPDATED"],
+  ["đã hủy", (item) => item.type === "MEETING_CANCELLED"],
+  // Dòng cũ loại này có thể là đồng ý, nên chỉ tính khi thật sự có người từ chối.
+  ["từ chối", (item) => item.type === "MEETING_RESPONSE" && (item.live?.declined ?? 0) > 0],
+  ["biên bản", (item) => item.type.startsWith("MEETING_RECAP_")],
+  ["nhắc họp", (item) => item.type === "MEETING_REMINDER"],
+];
+
+export function meetingInboxSummary(items: MeetingInboxItem[], now: Date): string {
+  const waiting = items.filter((item) => awaitingReply(item, now));
+  const unread = items.filter((item) => !item.read && !waiting.includes(item));
+  return [
+    [waiting.length, "lời mời chờ trả lời"] as const,
+    ...SUMMARY_PARTS.map(([label, matches]) => [unread.filter(matches).length, label] as const),
+  ]
+    .filter(([count]) => count > 0)
+    .map(([count, label]) => `${count} ${label}`)
+    .join(", ");
+}
+
+export async function markMeetingRead(db: PrismaClient, userId: string, meetingId: string): Promise<void> {
+  await db.notification.updateMany({ where: { userId, meetingId, read: false }, data: { read: true } });
+}
+
+/** Mục họp: đọc hết cuộc họp đó. Mục khác: chỉ đọc đúng dòng. */
+export async function markInboxItemRead(db: PrismaClient, userId: string, notificationId: string): Promise<void> {
+  const row = await db.notification.findFirst({
+    where: { id: notificationId, userId },
+    select: { type: true, meetingId: true },
+  });
+  if (!row) return;
+  if (row.meetingId && row.type.startsWith(MEETING_PREFIX)) return markMeetingRead(db, userId, row.meetingId);
+  await db.notification.updateMany({ where: { id: notificationId, userId, read: false }, data: { read: true } });
+}

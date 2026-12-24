@@ -1,0 +1,73 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { awaitingReply, meetingInboxSummary, type MeetingInboxItem } from "../lib/notificationInbox";
+
+const now = new Date("2026-12-24T03:00:00Z");
+
+type Live = NonNullable<MeetingInboxItem["live"]>;
+
+const live = (over: Partial<Live> = {}): Live => ({
+  title: "Họp",
+  startAt: new Date("2026-12-25T03:00:00Z"),
+  endAt: new Date("2026-12-25T04:00:00Z"),
+  roomName: null,
+  cancelled: false,
+  isOrganizer: false,
+  myResponse: "ACCEPTED",
+  accepted: 1,
+  declined: 0,
+  pending: 0,
+  ...over,
+});
+
+const item = (type: string, over: Partial<MeetingInboxItem> = {}): MeetingInboxItem => ({
+  notificationId: "n",
+  meetingId: "m",
+  type,
+  message: "Câu",
+  read: false,
+  createdAt: now,
+  live: live(),
+  ...over,
+});
+
+const pending = (over: Partial<MeetingInboxItem> = {}) =>
+  item("MEETING_INVITED", { live: live({ myResponse: "PENDING" }), ...over });
+
+test("the summary lists only what is new", () => {
+  const items = [pending(), pending({ read: true }), item("MEETING_UPDATED"), item("MEETING_CANCELLED", { read: true })];
+  assert.equal(meetingInboxSummary(items, now), "2 lời mời chờ trả lời, 1 đổi lịch");
+  assert.equal(meetingInboxSummary([item("MEETING_UPDATED", { read: true })], now), "");
+  assert.equal(meetingInboxSummary([], now), "");
+});
+
+test("the summary keeps a fixed order and never counts a waiting invitation twice", () => {
+  const items = [
+    item("MEETING_REMINDER", { meetingId: null, live: null }),
+    item("MEETING_RECAP_READY"),
+    item("MEETING_RECAP_SHARED", { live: null }),
+    item("MEETING_RESPONSE", { live: live({ declined: 1 }) }),
+    item("MEETING_CANCELLED", { live: live({ cancelled: true, myResponse: "PENDING" }) }),
+    item("MEETING_UPDATED", { live: live({ myResponse: "PENDING" }) }),
+  ];
+  assert.equal(
+    meetingInboxSummary(items, now),
+    "1 lời mời chờ trả lời, 1 đã hủy, 1 từ chối, 2 biên bản, 1 nhắc họp"
+  );
+});
+
+test("a response counts as a refusal only when someone has declined", () => {
+  const items = [item("MEETING_RESPONSE"), item("MEETING_RESPONSE", { live: null })];
+  assert.equal(meetingInboxSummary(items, now), "");
+});
+
+test("an answered, cancelled or finished meeting is not awaiting a reply", () => {
+  assert.equal(awaitingReply(pending(), now), true);
+  assert.equal(awaitingReply(pending({ read: true }), now), true);
+  assert.equal(awaitingReply(item("MEETING_INVITED"), now), false);
+  assert.equal(awaitingReply(item("MEETING_INVITED", { live: live({ myResponse: "DECLINED" }) }), now), false);
+  assert.equal(awaitingReply(item("MEETING_INVITED", { live: live({ myResponse: "PENDING", cancelled: true }) }), now), false);
+  assert.equal(awaitingReply(item("MEETING_INVITED", { live: live({ myResponse: "PENDING", endAt: now }) }), now), false);
+  assert.equal(awaitingReply(item("MEETING_INVITED", { live: live({ myResponse: null }) }), now), false);
+  assert.equal(awaitingReply(item("MEETING_INVITED", { live: null }), now), false);
+});

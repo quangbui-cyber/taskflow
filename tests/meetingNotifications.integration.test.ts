@@ -4,6 +4,7 @@ import { after, before, describe, test } from "node:test";
 import { PrismaClient } from "@prisma/client";
 import type { MeetingNotice } from "../lib/meetingNotices";
 import { ensureQuietMeetingItem, groupPushes, meetingThreadKey, notifyMeeting, saveMeetingNotices } from "../lib/meetingNotify";
+import { countUnread, loadMeetingInbox, markInboxItemRead, markMeetingRead } from "../lib/notificationInbox";
 
 const databaseUrl = process.env.TASKFLOW_TEST_DATABASE_URL;
 
@@ -134,6 +135,163 @@ describe("meeting notifications on PostgreSQL", { skip: !databaseUrl }, () => {
     await saveMeetingNotices(db, meetingId, []);
     await notifyMeeting(meetingId, []); // ngoài request, gọi after() sẽ ném lỗi
     assert.equal(await db.notification.count({ where: { meetingId } }), 0);
+  });
+
+  const inboxNow = new Date("2026-12-24T03:00:00Z");
+  const daysBefore = (days: number) => new Date(inboxNow.getTime() - days * 24 * 60 * 60 * 1000);
+
+  /** Một dòng như code cũ ghi: không dedupeKey */
+  function addRow(userId: string, over: { type?: string; meetingId?: string; message?: string; read?: boolean; createdAt?: Date } = {}) {
+    return db.notification.create({
+      data: { userId, type: "MEETING_INVITED", message: "Mời họp", createdAt: daysBefore(1), ...over },
+    });
+  }
+
+  const unreadCount = (userId: string) => db.notification.count({ where: { userId, read: false } });
+
+  test("old and new items of one meeting count once", async () => {
+    const meetingId = await createMeeting();
+    const userId = await createUser();
+    await addRow(userId, { meetingId, createdAt: daysBefore(3) });
+    await addRow(userId, { meetingId, createdAt: daysBefore(2) });
+    await saveMeetingNotices(db, meetingId, [{ userId, type: "MEETING_UPDATED", message: "Câu mới nhất" }], daysBefore(1));
+    assert.equal(await countUnread(db, userId, inboxNow), 1);
+    const items = await loadMeetingInbox(db, userId, "unread", inboxNow);
+    assert.equal(items.length, 1);
+    const newest = await db.notification.findUniqueOrThrow({ where: { dedupeKey: meetingThreadKey(meetingId, userId) } });
+    assert.equal(items[0].notificationId, newest.id);
+    assert.equal(items[0].meetingId, meetingId);
+    assert.equal(items[0].type, "MEETING_UPDATED");
+    assert.equal(items[0].message, "Câu mới nhất");
+    assert.equal(items[0].read, false);
+    assert.deepEqual(items[0].createdAt, daysBefore(1));
+  });
+
+  test("a quiet newest row keeps the meeting unread while an older row is", async () => {
+    const meetingId = await createMeeting();
+    const userId = await createUser();
+    await addRow(userId, { meetingId, createdAt: daysBefore(2) });
+    await ensureQuietMeetingItem(db, meetingId, invited(userId, "Lặng lẽ"), daysBefore(1));
+    assert.equal(await countUnread(db, userId, inboxNow), 1);
+    const [item] = await loadMeetingInbox(db, userId, "unread", inboxNow);
+    assert.equal(item.message, "Lặng lẽ");
+    assert.equal(item.read, false);
+  });
+
+  test("reading one item reads the whole meeting", async () => {
+    const meetingId = await createMeeting();
+    const otherMeetingId = await createMeeting();
+    const userId = await createUser();
+    const otherId = await createUser();
+    await addRow(userId, { meetingId, createdAt: daysBefore(10) });
+    const row = await addRow(userId, { meetingId });
+    await addRow(userId, { meetingId });
+    await addRow(userId, { meetingId: otherMeetingId });
+    await addRow(otherId, { meetingId });
+    await markInboxItemRead(db, otherId, row.id); // dòng của người khác: không làm gì
+    assert.equal(await unreadCount(userId), 4);
+    assert.equal(await unreadCount(otherId), 1);
+    await markInboxItemRead(db, userId, row.id);
+    assert.equal(await unreadCount(userId), 1);
+    assert.equal(await unreadCount(otherId), 1);
+    await markMeetingRead(db, userId, otherMeetingId);
+    assert.equal(await unreadCount(userId), 0);
+    assert.equal(await unreadCount(otherId), 1);
+  });
+
+  test("reading a work item or a meeting row without a meeting reads only that row", async () => {
+    const userId = await createUser();
+    const task = await addRow(userId, { type: "TASK_ASSIGNED" });
+    await addRow(userId, { type: "TASK_ASSIGNED" });
+    const reminder = await addRow(userId, { type: "MEETING_REMINDER" });
+    await addRow(userId, { type: "MEETING_REMINDER" });
+    assert.equal(await countUnread(db, userId, inboxNow), 4);
+    assert.equal((await loadMeetingInbox(db, userId, "unread", inboxNow)).length, 2);
+    await markInboxItemRead(db, userId, task.id);
+    await markInboxItemRead(db, userId, reminder.id);
+    await markInboxItemRead(db, userId, "missing");
+    assert.equal(await unreadCount(userId), 2);
+  });
+
+  test("unread older than seven days is not counted", async () => {
+    const meetingId = await createMeeting();
+    const userId = await createUser();
+    await addRow(userId, { meetingId, createdAt: daysBefore(8) });
+    await addRow(userId, { type: "TASK_ASSIGNED", createdAt: daysBefore(8) });
+    assert.equal(await countUnread(db, userId, inboxNow), 0);
+    assert.deepEqual(await loadMeetingInbox(db, userId, "unread", inboxNow), []);
+    assert.deepEqual(await loadMeetingInbox(db, userId, "all", inboxNow), []);
+    const [item, ...rest] = await loadMeetingInbox(db, userId, "archive", inboxNow);
+    assert.equal(rest.length, 0);
+    assert.equal(item.read, false);
+  });
+
+  test("each view judges a meeting by its newest row and its own window", async () => {
+    const [recent, old, gone] = [await createMeeting(), await createMeeting(), await createMeeting()];
+    const userId = await createUser();
+    await addRow(userId, { meetingId: recent, createdAt: daysBefore(9) });
+    await addRow(userId, { meetingId: recent, createdAt: daysBefore(2), read: true });
+    await addRow(userId, { meetingId: old, createdAt: daysBefore(12) });
+    await addRow(userId, { meetingId: old, createdAt: daysBefore(10), read: true });
+    await addRow(userId, { meetingId: gone, createdAt: daysBefore(31) });
+    const all = await loadMeetingInbox(db, userId, "all", inboxNow);
+    assert.deepEqual(all.map((item) => [item.meetingId, item.read]), [[recent, true]]);
+    const archive = await loadMeetingInbox(db, userId, "archive", inboxNow);
+    assert.deepEqual(archive.map((item) => [item.meetingId, item.read]), [[old, false]]);
+    assert.equal(await countUnread(db, userId, inboxNow), 0);
+  });
+
+  test("live data is current and newest comes first", async () => {
+    const organizerId = await createUser();
+    const userId = await createUser();
+    const declinedId = await createUser();
+    const acceptedId = await createUser();
+    const startAt = new Date("2026-12-25T03:00:00Z");
+    const endAt = new Date("2026-12-25T04:00:00Z");
+    const room = await db.meetingRoom.create({ data: { name: `Room ${randomUUID()}` } });
+    try {
+      const meeting = await db.meeting.create({
+        data: {
+          title: "Kế hoạch tuần", startAt, endAt, organizerId, roomId: room.id, status: "CANCELLED",
+          attendees: { create: [{ userId }, { userId: declinedId, response: "DECLINED" }, { userId: acceptedId, response: "ACCEPTED" }] },
+        },
+      });
+      const other = await createMeeting();
+      await addRow(userId, { meetingId: meeting.id, createdAt: daysBefore(1) });
+      await addRow(userId, { meetingId: other, createdAt: daysBefore(2) });
+      await addRow(organizerId, { meetingId: meeting.id });
+      const items = await loadMeetingInbox(db, userId, "all", inboxNow);
+      assert.deepEqual(items.map((item) => item.meetingId), [meeting.id, other]);
+      const counts = { title: "Kế hoạch tuần", startAt, endAt, roomName: room.name, cancelled: true, accepted: 1, declined: 1, pending: 1 };
+      assert.deepEqual(items[0].live, { ...counts, isOrganizer: false, myResponse: "PENDING" });
+      const [organized] = await loadMeetingInbox(db, organizerId, "all", inboxNow);
+      assert.deepEqual(organized.live, { ...counts, isOrganizer: true, myResponse: null });
+    } finally {
+      await db.meetingRoom.delete({ where: { id: room.id } });
+    }
+  });
+
+  test("a removed attendee sees only the message", async () => {
+    const meetingId = await createMeeting();
+    const userId = await createUser();
+    await db.meetingAttendee.create({ data: { meetingId, userId } });
+    await addRow(userId, { meetingId, message: "Bạn được mời" });
+    assert.notEqual((await loadMeetingInbox(db, userId, "all", inboxNow))[0].live, null);
+    await db.meetingAttendee.deleteMany({ where: { meetingId, userId } });
+    const [item] = await loadMeetingInbox(db, userId, "all", inboxNow);
+    assert.equal(item.live, null);
+    assert.equal(item.message, "Bạn được mời");
+  });
+
+  test("work and meetings add up", async () => {
+    const userId = await createUser();
+    for (const type of ["TASK_ASSIGNED", "COMMENT", "COMMENT"]) await addRow(userId, { type });
+    for (const meetingId of [await createMeeting(), await createMeeting()]) {
+      await addRow(userId, { meetingId });
+      await addRow(userId, { meetingId, type: "MEETING_UPDATED" });
+    }
+    await addRow(userId, { type: "TASK_ASSIGNED", read: true });
+    assert.equal(await countUnread(db, userId, inboxNow), 5);
   });
 });
 
