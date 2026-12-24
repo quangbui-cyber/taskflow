@@ -6,7 +6,7 @@ import { PrismaClient } from "@prisma/client";
 import { invitationNotices, updateNotices, type MeetingNotice } from "../lib/meetingNotices";
 import { ensureQuietMeetingItem, groupPushes, meetingThreadKey, notifyMeeting, saveMeetingNotices, saveMeetingResponse } from "../lib/meetingNotify";
 import { nextMeetingStartPromptAt, sendMeetingStartPrompts } from "../lib/meetingStartPrompts";
-import { countUnread, loadMeetingInbox, markInboxItemRead, markMeetingRead } from "../lib/notificationInbox";
+import { autoReadPastMeetings, countUnread, loadMeetingInbox, markInboxItemRead, markMeetingRead } from "../lib/notificationInbox";
 
 const databaseUrl = process.env.TASKFLOW_TEST_DATABASE_URL;
 
@@ -299,6 +299,64 @@ describe("meeting notifications on PostgreSQL", { skip: !databaseUrl }, () => {
   });
 
   const hour = 60 * 60 * 1000;
+
+  // Mốc năm 2001: tự đọc quét cả bảng, mốc xa quá khứ thì chỉ dòng của các test này đủ điều kiện.
+  const readNow = new Date("2001-03-10T03:00:00Z"); // 10:00 giờ VN
+  const ago = (hours: number) => new Date(readNow.getTime() - hours * hour);
+
+  async function meetingEnding(endAt: Date, over: { status?: string; cancelledAt?: Date } = {}) {
+    const organizerId = await createUser();
+    const startAt = new Date(endAt.getTime() - hour);
+    return (await db.meeting.create({ data: { title: "Auto read", organizerId, startAt, endAt, ...over } })).id;
+  }
+
+  const readFlags = async (ids: string[]) => {
+    const rows = await db.notification.findMany({ where: { id: { in: ids } }, select: { id: true, read: true } });
+    return ids.map((id) => rows.find((row) => row.id === id)!.read);
+  };
+
+  test("past meetings read themselves after a day", async () => {
+    const userId = await createUser();
+    const ended = await meetingEnding(ago(25));
+    const cancelled = await meetingEnding(ago(-48), { status: "CANCELLED", cancelledAt: ago(25) });
+    const justEnded = await meetingEnding(ago(23));
+    const justCancelled = await meetingEnding(ago(-48), { status: "CANCELLED", cancelledAt: ago(23) });
+    const rows = [];
+    for (const [meetingId, type] of [
+      [ended, "MEETING_INVITED"],
+      [cancelled, "MEETING_CANCELLED"],
+      [ended, "MEETING_RECAP_PROMPT"],
+      [justEnded, "MEETING_INVITED"],
+      [justCancelled, "MEETING_CANCELLED"],
+      [ended, "TASK_ASSIGNED"],
+    ]) rows.push((await addRow(userId, { meetingId, type, createdAt: ago(72) })).id);
+    assert.equal(await autoReadPastMeetings(db, readNow), 3);
+    assert.deepEqual(await readFlags(rows), [true, true, true, false, false, false]);
+    assert.equal(await autoReadPastMeetings(db, readNow), 0);
+  });
+
+  test("recap items and recent items stay unread", async () => {
+    const userId = await createUser();
+    const meetingId = await meetingEnding(ago(5 * 24));
+    const rows = [];
+    for (const type of ["MEETING_RECAP_READY", "MEETING_RECAP_FAILED", "MEETING_RECAP_SHARED"]) {
+      rows.push((await addRow(userId, { meetingId, type, createdAt: ago(72) })).id);
+    }
+    rows.push((await addRow(userId, { meetingId, createdAt: ago(23) })).id);
+    await autoReadPastMeetings(db, readNow);
+    assert.deepEqual(await readFlags(rows), [false, false, false, false]);
+  });
+
+  test("yesterday's reminder reads itself", async () => {
+    const userId = await createUser();
+    const rows = [];
+    // 23:59 hôm trước và 00:00 hôm nay theo giờ VN.
+    for (const createdAt of ["2001-03-09T16:59:00Z", "2001-03-09T17:00:00Z"]) {
+      rows.push((await addRow(userId, { type: "MEETING_REMINDER", createdAt: new Date(createdAt) })).id);
+    }
+    assert.equal(await autoReadPastMeetings(db, readNow), 1);
+    assert.deepEqual(await readFlags(rows), [true, false]);
+  });
 
   /** Họp vừa bắt đầu một phút. Mỗi test một mốc giờ riêng vì lượt nhắc quét mọi cuộc họp trong database. */
   async function createStartedMeeting(now: Date, attendeeIds: string[] = []) {

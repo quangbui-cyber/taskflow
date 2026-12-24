@@ -8,7 +8,8 @@ import { emailAppUrl } from "@/lib/email";
 import { daysUntil, formatDue, isOverdue } from "@/lib/dates";
 import { meetingsEnabled } from "@/lib/features";
 import { cleanupMeetingRecaps } from "@/lib/meetingRecapJob";
-import { formatMeetingTime, vnDayRange } from "@/lib/meetings";
+import { vnDayRange } from "@/lib/meetings";
+import { autoReadPastMeetings, dailyMeetingReminder } from "@/lib/notificationInbox";
 import { ARCHIVED_PROJECT_STATUS_KEYS } from "@/lib/types";
 
 // Đọc/ghi database nên phải chạy trên Node runtime, không dùng edge.
@@ -219,12 +220,9 @@ export async function GET(request: Request) {
           endAt: { gt: new Date() },
         },
         select: {
-          id: true,
           title: true,
           startAt: true,
-          endAt: true,
           organizerId: true,
-          room: { select: { name: true } },
           attendees: {
             where: { response: { not: "DECLINED" } },
             select: { userId: true },
@@ -232,20 +230,23 @@ export async function GET(request: Request) {
         },
       })
     );
-    const meetingRows: Prisma.NotificationCreateManyInput[] = meetingsToday.flatMap(
-      (meeting) =>
-        [meeting.organizerId, ...meeting.attendees.map((attendee) => attendee.userId)].map(
-          (userId) => ({
-            dedupeKey: `meeting:${dateKey}:${meeting.id}:${userId}`,
-            userId,
-            type: "MEETING_REMINDER",
-            message: `Hôm nay bạn có họp “${meeting.title}” lúc ${formatMeetingTime(
-              meeting.startAt,
-              meeting.endAt
-            )}${meeting.room ? ` tại ${meeting.room.name}` : ""}.`,
-            meetingId: meeting.id,
-          })
-        )
+    // Mỗi người một thông báo cho cả ngày, không phải mỗi cuộc họp một thông báo.
+    const meetingsByUser = new Map<string, typeof meetingsToday>();
+    for (const meeting of meetingsToday) {
+      const userIds = new Set([meeting.organizerId, ...meeting.attendees.map((attendee) => attendee.userId)]);
+      for (const userId of userIds) {
+        const own = meetingsByUser.get(userId);
+        if (own) own.push(meeting);
+        else meetingsByUser.set(userId, [meeting]);
+      }
+    }
+    const meetingRows: Prisma.NotificationCreateManyInput[] = [...meetingsByUser].map(
+      ([userId, meetings]) => ({
+        dedupeKey: `meetings:${dateKey}:${userId}`,
+        userId,
+        type: "MEETING_REMINDER",
+        message: dailyMeetingReminder(meetings),
+      })
     );
     const createdMeetingReminders =
       meetingRows.length > 0
@@ -263,11 +264,16 @@ export async function GET(request: Request) {
           deliverPush([notification.userId], {
             type: notification.type,
             message: notification.message,
-            meetingId: notification.meetingId ?? undefined,
           })
         ));
         if (results.some((result) => result.status === "rejected")) console.warn("Some meeting push notifications could not be sent.");
       });
+    }
+
+    try {
+      await withDatabaseRetry(() => autoReadPastMeetings(prisma));
+    } catch (error) {
+      console.warn("Auto-reading past meeting notifications failed", error);
     }
 
     await withDatabaseRetry(() =>

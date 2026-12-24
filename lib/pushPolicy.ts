@@ -46,6 +46,8 @@ export function notificationDestination(data: { type?: string; projectId?: strin
   if (data.meetingId && data.type === "MEETING_RECAP_PROMPT") return `/meetings/${encodeURIComponent(data.meetingId)}/recap?record=1`;
   if (data.meetingId && data.type?.startsWith("MEETING_RECAP_")) return `/meetings/${encodeURIComponent(data.meetingId)}/recap`;
   if (data.meetingId) return `/meetings?focus=${encodeURIComponent(data.meetingId)}#meeting-${encodeURIComponent(data.meetingId)}`;
+  // Nhắc họp gộp cả ngày không gắn cuộc họp nào.
+  if (data.type === "MEETING_REMINDER") return "/meetings";
   if (data.projectId) return `/projects/${encodeURIComponent(data.projectId)}${data.taskId ? `?task=${encodeURIComponent(data.taskId)}` : ""}`;
   return "/notifications";
 }

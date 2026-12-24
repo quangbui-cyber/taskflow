@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { awaitingReply, meetingInboxSummary, type MeetingInboxItem } from "../lib/notificationInbox";
+import { awaitingReply, dailyMeetingReminder, meetingInboxSummary, type MeetingInboxItem } from "../lib/notificationInbox";
 
 const now = new Date("2026-12-24T03:00:00Z");
 
@@ -70,4 +70,12 @@ test("an answered, cancelled or finished meeting is not awaiting a reply", () =>
   assert.equal(awaitingReply(item("MEETING_INVITED", { live: live({ myResponse: "PENDING", endAt: now }) }), now), false);
   assert.equal(awaitingReply(item("MEETING_INVITED", { live: live({ myResponse: null }) }), now), false);
   assert.equal(awaitingReply(item("MEETING_INVITED", { live: null }), now), false);
+});
+
+test("one reminder covers the whole day", () => {
+  const at = (title: string, time: string) => ({ title, startAt: new Date(`2026-12-24T${time}:00+07:00`) });
+  assert.equal(dailyMeetingReminder([at("Kickoff", "09:00")]), "Hôm nay bạn có họp “Kickoff” lúc 09:00.");
+  const meetings = [at("Tổng kết", "16:30"), at("Kickoff", "09:00"), at("Duyệt KV", "14:00")];
+  assert.equal(dailyMeetingReminder(meetings), "Hôm nay bạn có 3 cuộc họp: 09:00 Kickoff, 14:00 Duyệt KV, 16:30 Tổng kết.");
+  assert.equal(meetings[0].title, "Tổng kết");
 });

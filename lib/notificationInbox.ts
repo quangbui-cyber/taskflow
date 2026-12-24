@@ -1,5 +1,7 @@
 // Đếm chưa đọc và dữ liệu khối Lịch họp: mỗi cuộc họp là một mục, dù còn nhiều dòng cũ.
 import type { PrismaClient } from "@prisma/client";
+import { formatHour } from "@/lib/dates";
+import { vnDayRange } from "@/lib/meetings";
 
 export const INBOX_DAYS = 7;
 const ARCHIVE_DAYS = 30;
@@ -27,6 +29,34 @@ export type MeetingInboxItem = {
 };
 
 const daysBefore = (now: Date, days: number) => new Date(now.getTime() - days * 24 * 60 * 60 * 1000);
+
+/** Câu nhắc họp gộp cả ngày, giờ Việt Nam. */
+export function dailyMeetingReminder(meetings: { title: string; startAt: Date }[]): string {
+  const sorted = [...meetings].sort((a, b) => a.startAt.getTime() - b.startAt.getTime());
+  if (sorted.length === 1) return `Hôm nay bạn có họp “${sorted[0].title}” lúc ${formatHour(sorted[0].startAt)}.`;
+  const list = sorted.map((meeting) => `${formatHour(meeting.startAt)} ${meeting.title}`).join(", ");
+  return `Hôm nay bạn có ${sorted.length} cuộc họp: ${list}.`;
+}
+
+/** Mục của họp đã kết thúc hoặc đã hủy quá một ngày tự đọc, trừ biên bản. Nhắc họp gộp thì sang ngày mới là đọc. */
+export async function autoReadPastMeetings(db: PrismaClient, now = new Date()): Promise<number> {
+  const dayAgo = daysBefore(now, 1);
+  const { count } = await db.notification.updateMany({
+    where: {
+      read: false,
+      OR: [
+        {
+          type: { startsWith: MEETING_PREFIX, notIn: ["MEETING_RECAP_READY", "MEETING_RECAP_FAILED", "MEETING_RECAP_SHARED"] },
+          createdAt: { lt: dayAgo },
+          meeting: { OR: [{ endAt: { lt: dayAgo } }, { cancelledAt: { lt: dayAgo } }] },
+        },
+        { type: "MEETING_REMINDER", meetingId: null, createdAt: { lt: vnDayRange(now).start } },
+      ],
+    },
+    data: { read: true },
+  });
+  return count;
+}
 
 /** Mục công việc đếm theo dòng, họp đếm theo cuộc. Chạy ở mọi trang nên chỉ đếm, không tải dòng. */
 export async function countUnread(db: PrismaClient, userId: string, now = new Date()): Promise<number> {
