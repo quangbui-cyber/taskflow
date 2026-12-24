@@ -4,7 +4,7 @@ import { readFile } from "node:fs/promises";
 import { after, before, describe, test } from "node:test";
 import { PrismaClient } from "@prisma/client";
 import { invitationNotices, updateNotices, type MeetingNotice } from "../lib/meetingNotices";
-import { ensureQuietMeetingItem, groupPushes, meetingThreadKey, notifyMeeting, saveMeetingNotices } from "../lib/meetingNotify";
+import { ensureQuietMeetingItem, groupPushes, meetingThreadKey, notifyMeeting, saveMeetingNotices, saveMeetingResponse } from "../lib/meetingNotify";
 import { nextMeetingStartPromptAt, sendMeetingStartPrompts } from "../lib/meetingStartPrompts";
 import { countUnread, loadMeetingInbox, markInboxItemRead, markMeetingRead } from "../lib/notificationInbox";
 
@@ -371,7 +371,7 @@ describe("meeting notifications on PostgreSQL", { skip: !databaseUrl }, () => {
     const actor = { actorId: organizerId, actorName: "Lan", title: "Kickoff" };
     const everyoneAccepts = async () => {
       for (const userId of attendeeIds) {
-        await ensureQuietMeetingItem(db, id, { userId: organizerId, type: "MEETING_RESPONSE", message: "sẽ tham dự" });
+        assert.deepEqual(await saveMeetingResponse(db, { id, title: "Kickoff", organizerId }, { id: userId, name: "An" }, "ACCEPTED"), []);
         await markMeetingRead(db, userId, id);
       }
       assert.equal(await db.notification.count({ where: { meetingId: id, read: false } }), 0);
@@ -392,6 +392,51 @@ describe("meeting notifications on PostgreSQL", { skip: !databaseUrl }, () => {
       assert.deepEqual(items.map((item) => item.type), [userId === organizerId ? "MEETING_RECAP_READY" : "MEETING_RECAP_SHARED"]);
     }
     assert.equal(await db.notification.count({ where: { meetingId: id } }), 8);
+  });
+
+  /** Người tổ chức, cuộc họp và cách một người dự trả lời */
+  async function responseSetup() {
+    const organizerId = await createUser();
+    const { id } = await db.meeting.create({ data: { title: "Kickoff", startAt: new Date(), endAt: new Date(), organizerId } });
+    const respond = (person: { id: string; name: string }, response: "ACCEPTED" | "DECLINED") =>
+      saveMeetingResponse(db, { id, title: "Kickoff", organizerId }, person, response);
+    return { id, organizerId, respond, an: { id: "an", name: "An" }, binh: { id: "binh", name: "Bình" } };
+  }
+
+  test("accepting after declining corrects the organizer's item silently", async () => {
+    const { organizerId, respond, an } = await responseSetup();
+    const declined = { userId: organizerId, type: "MEETING_RESPONSE", message: "An từ chối tham dự cuộc họp “Kickoff”" };
+    assert.deepEqual(await respond(an, "DECLINED"), [declined]);
+    const [before] = await itemsFor(organizerId);
+    assert.equal(before.message, declined.message);
+    assert.equal(before.read, false);
+    assert.deepEqual(await respond(an, "ACCEPTED"), []);
+    assert.deepEqual(await itemsFor(organizerId), [{ ...before, message: "An sẽ tham dự cuộc họp “Kickoff”", read: true }]);
+  });
+
+  test("accepting leaves an item overwritten since the decline unchanged", async () => {
+    const overwrites = {
+      "another decline": ({ respond, binh }: Awaited<ReturnType<typeof responseSetup>>) => respond(binh, "DECLINED"),
+      "a schedule change": ({ id, organizerId }: Awaited<ReturnType<typeof responseSetup>>) =>
+        saveMeetingNotices(db, id, [{ userId: organizerId, type: "MEETING_UPDATED", message: "Đổi giờ" }]),
+    };
+    for (const [name, overwrite] of Object.entries(overwrites)) {
+      const setup = await responseSetup();
+      await setup.respond(setup.an, "DECLINED");
+      await overwrite(setup);
+      const before = await itemsFor(setup.organizerId);
+      assert.equal(before.length, 1);
+      await setup.respond(setup.an, "ACCEPTED");
+      assert.deepEqual(await itemsFor(setup.organizerId), before, name);
+    }
+  });
+
+  test("an organizer answering their own meeting notifies nobody", async () => {
+    const { id, organizerId, respond } = await responseSetup();
+    for (const response of ["ACCEPTED", "DECLINED"] as const) {
+      assert.deepEqual(await respond({ id: organizerId, name: "Lan" }, response), []);
+    }
+    assert.equal(await db.notification.count({ where: { meetingId: id } }), 0);
   });
 
   test("the migration marks only meetings that were emailed", async () => {

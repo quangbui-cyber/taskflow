@@ -16,13 +16,8 @@ import {
   vnDateTimeToUtc,
 } from "@/lib/meetings";
 import { expandRecurrence, parseRecurrenceForm, recurrenceLabel } from "@/lib/meetingRecurrence";
-import {
-  invitationNotices,
-  meetingChanges,
-  updateNotices,
-  type MeetingNotice,
-} from "@/lib/meetingNotices";
-import { ensureQuietMeetingItem, notifyMeeting } from "@/lib/meetingNotify";
+import { invitationNotices, meetingChanges, updateNotices } from "@/lib/meetingNotices";
+import { notifyMeeting, pushMeetingNotices, saveMeetingResponse } from "@/lib/meetingNotify";
 import { markMeetingRead } from "@/lib/notificationInbox";
 import { wakeAt } from "@/lib/cronWake";
 import { prisma } from "@/lib/prisma";
@@ -694,18 +689,8 @@ export async function respondToMeeting(
       where: { id: invite.id },
       data: { response },
     });
-    const { organizerId, title } = invite.meeting;
-    const accepted = response === "ACCEPTED";
-    const notice: MeetingNotice = {
-      userId: organizerId,
-      type: "MEETING_RESPONSE",
-      message: `${user.name} ${accepted ? "sẽ" : "từ chối"} tham dự cuộc họp “${title}”`,
-    };
-    if (organizerId !== user.id) {
-      // Nhận lời chỉ hiện trong số đếm; từ chối mới cần người tổ chức chú ý.
-      if (accepted) await ensureQuietMeetingItem(prisma, meetingId, notice);
-      else await notifyMeeting(meetingId, [notice]);
-    }
+    const toPush = await saveMeetingResponse(prisma, { id: meetingId, ...invite.meeting }, user, response);
+    pushMeetingNotices(meetingId, toPush);
   }
   await markMeetingRead(prisma, user.id, meetingId);
 
