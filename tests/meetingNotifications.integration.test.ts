@@ -607,6 +607,7 @@ describe("meeting notifications on PostgreSQL", { skip: !databaseUrl }, () => {
 
     test("mails of one action go out in order and a failure does not stop the next", async () => {
       const { id, organizer, people: [a, b], mailed, root } = await mailSetup(2);
+      await db.meeting.update({ where: { id }, data: { sequence: 1 } });
       const recipients = [{ userId: organizer.id, name: organizer.name, email: organizer.email }];
       let sending = false;
       const { sent, deliver } = mailbox((message) => message.to[0] === a.email);
@@ -622,22 +623,45 @@ describe("meeting notifications on PostgreSQL", { skip: !databaseUrl }, () => {
         return deliver(message);
       }, db);
       assert.deepEqual(sent.map((message) => message.to), [[organizer.email], [a.email], [b.email]]);
-      assert.deepEqual(sent.map((message) => message.messageId), [root, undefined, undefined]);
-      assert.deepEqual(sent.map((message) => message.inReplyTo), [undefined, root, root]);
+      assert.deepEqual(sent.map((message) => message.messageId), [undefined, undefined, undefined]);
+      assert.deepEqual(sent.map((message) => message.inReplyTo), [root, root, root]);
       assert.deepEqual(await mailed(), [organizer.id, b.userId].sort());
     });
 
-    test("removing the only mailed person still replies in the thread", async () => {
+    test("only the creation invitation carries the root Message-ID", async () => {
       const { id, people: [c], mailed, root } = await mailSetup(1);
       const { sent, deliver } = mailbox();
+      const bump = () => db.meeting.update({ where: { id }, data: { sequence: { increment: 1 } } });
+      // Buổi sau của chuỗi chưa ai có thư: thêm c, bỏ c rồi thêm lại. Trùng Message-ID thì Gmail giấu thư sau.
+      await bump();
       await sendMeetingEmail({ meetingId: id, kind: "INVITED", recipients: [c] }, deliver, db);
       await db.meetingAttendee.deleteMany({ where: { meetingId: id } });
+      await bump();
       await sendMeetingEmail({ meetingId: id, kind: "REMOVED", recipients: [c] }, deliver, db);
-      // Trùng Message-ID với thư mời thì Gmail coi là thư lặp và giấu thư báo bị bỏ.
-      assert.equal(sent[1].messageId, undefined);
-      assert.equal(sent[1].inReplyTo, root);
-      assert.equal(sent[1].calendar?.method, "CANCEL");
       assert.deepEqual(await mailed(), []);
+      await db.meetingAttendee.create({ data: { meetingId: id, userId: c.userId } });
+      await bump();
+      await sendMeetingEmail({ meetingId: id, kind: "INVITED", recipients: [c] }, deliver, db);
+      assert.deepEqual(sent.map((message) => message.calendar?.method), ["REQUEST", "CANCEL", "REQUEST"]);
+      assert.deepEqual(sent.map((message) => message.messageId), [undefined, undefined, undefined]);
+      assert.deepEqual(sent.map((message) => message.inReplyTo), [root, root, root]);
+
+      const created = await mailSetup(1);
+      sent.length = 0;
+      await sendMeetingEmail({ meetingId: created.id, kind: "INVITED" }, deliver, db);
+      assert.equal(sent[0].messageId, created.root);
+      assert.equal(sent[0].inReplyTo, undefined);
+    });
+
+    test("a partial rejection marks everyone except the refused addresses", async (t) => {
+      const { id, organizer, people: [a, b], mailed } = await mailSetup(2);
+      const warnings = t.mock.method(console, "warn", () => {});
+      const refused: EmailResult = { ok: false, error: "Lỗi giả", rejected: [a.email.toUpperCase()] };
+      const invite: MeetingMail = { meetingId: id, kind: "INVITED" };
+      assert.deepEqual(await sendMeetingEmail(invite, async () => refused, db), refused);
+      assert.deepEqual(await mailed(), [organizer.id, b.userId].sort());
+      await sendMeetingEmails([invite], async () => refused, db);
+      assert.equal(warnings.mock.callCount(), 1);
     });
 
     test("cancelling several meetings mails each one that was mailed before", async () => {

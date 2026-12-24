@@ -108,7 +108,7 @@ function escapeHtml(value: string): string {
  * Gửi email lời mời / cập nhật / huỷ họp kèm file .ics.
  * Mặc định gửi cho người tổ chức và mọi người được mời; truyền `recipients`
  * để gửi riêng (ví dụ người vừa bị bỏ khỏi danh sách). Gửi được thư mời hay
- * cập nhật thì đánh dấu người nhận, để thư huỷ sau này chỉ đến đúng những người đó.
+ * cập nhật thì đánh dấu người nhận (trừ địa chỉ bị từ chối), để thư huỷ sau này chỉ đến đúng những người đó.
  */
 export async function sendMeetingEmail(
   { meetingId, kind, recipients }: MeetingMail,
@@ -127,7 +127,6 @@ export async function sendMeetingEmail(
       attendees: {
         select: {
           response: true,
-          calendarEmailedAt: true,
           user: { select: { id: true, name: true, email: true, isActive: true } },
         },
       },
@@ -147,11 +146,8 @@ export async function sendMeetingEmail(
   if (to.length === 0) return { ok: true };
 
   const method = kind === "CANCELLED" || kind === "REMOVED" ? "CANCEL" : "REQUEST";
-  // Thư huỷ luôn đến người đã có thư trước, kể cả khi dòng đánh dấu của họ vừa bị xoá.
-  const firstMail =
-    method === "REQUEST" &&
-    !meeting.calendarEmailedAt &&
-    meeting.attendees.every((attendee) => !attendee.calendarEmailedAt);
+  // Chỉ thư mời lúc tạo họp mang mã gốc: dùng lại mã này thì Gmail coi thư sau là thư lặp và giấu đi.
+  const firstMail = kind === "INVITED" && meeting.sequence === 0;
   const when = formatMeetingWhen(meeting.startAt, meeting.endAt);
   const location = meeting.room?.name ?? (meeting.meetingUrl ? "Họp online" : null);
   const baseUrl = emailAppUrl();
@@ -223,9 +219,10 @@ ${
     html,
     calendar: { method, content: calendar },
   });
-  if (result.ok && method === "REQUEST") {
+  if (method === "REQUEST" && (result.ok || result.rejected)) {
+    const rejected = new Set(result.ok ? [] : result.rejected?.map((email) => email.toLowerCase()));
     const calendarEmailedAt = new Date();
-    const userIds = mailTo.map((person) => person.userId);
+    const userIds = mailTo.filter((person) => !rejected.has(person.email.toLowerCase())).map((person) => person.userId);
     await db.meetingAttendee.updateMany({ where: { meetingId, userId: { in: userIds } }, data: { calendarEmailedAt } });
     await db.meeting.updateMany({ where: { id: meetingId, organizerId: { in: userIds } }, data: { calendarEmailedAt } });
   }
