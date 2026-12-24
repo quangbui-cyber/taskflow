@@ -25,8 +25,6 @@ import {
   createDocumentSet,
   deleteDocumentLink,
   deleteDocumentSet,
-  renameDocumentFile,
-  renameDocumentLink,
   renameDocumentSet,
   updateDocumentFile,
   updateDocumentLink,

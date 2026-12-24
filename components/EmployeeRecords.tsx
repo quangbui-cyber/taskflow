@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useCallback, useEffect, useMemo, useState, useSyncExternalStore, useTransition } from "react";
+import { useActionState, useCallback, useEffect, useMemo, useState, useTransition } from "react";
 import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import { Cake, Dices, FileUp, Pencil, Plus, Search, TriangleAlert, UserPlus, X } from "lucide-react";
@@ -45,7 +45,6 @@ function displayDate(value: string) {
   return `${day}/${month}/${year}`;
 }
 
-const subscribeMounted = () => () => {};
 
 function Dialog({
   title,
@@ -62,8 +61,6 @@ function Dialog({
   wide?: boolean;
   children: React.ReactNode;
 }) {
-  const mounted = useSyncExternalStore(subscribeMounted, () => true, () => false);
-
   useEffect(() => {
     const previous = document.body.style.overflow;
     document.body.style.overflow = "hidden";
@@ -77,7 +74,7 @@ function Dialog({
     };
   }, [busy, onClose]);
 
-  if (!mounted || typeof document === "undefined") return null;
+  if (typeof document === "undefined") return null;
 
   return createPortal(
     <div

@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, useTransition } from "react";
 import Link from "next/link";
+import Image from "next/image";
 import {
   ArrowLeft,
   ArrowRight,
@@ -288,7 +289,7 @@ export default function ZenReader({
               className="inline-flex items-center gap-1.5 font-semibold text-zinc-800 transition-colors hover:text-brand-800"
             >
               {authorProfile && (
-                <img
+                <Image width={20} height={20}
                   src={authorProfile.image}
                   alt={author.name}
                   className="h-5 w-5 rounded-full border border-zinc-300 object-cover"
@@ -406,7 +407,7 @@ export default function ZenReader({
               className="mt-8 rounded-[16px] border border-zinc-200 bg-white p-5 shadow-xs sm:p-6"
             >
               <div className="flex flex-col gap-5 sm:flex-row sm:items-start">
-                <img
+                <Image width={96} height={96}
                   src={authorProfile.image}
                   alt={authorProfile.name}
                   style={{ objectPosition: "center 20%" }}

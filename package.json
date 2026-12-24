@@ -11,7 +11,8 @@
     "lint": "eslint",
     "test": "TZ=Asia/Ho_Chi_Minh node --import tsx --test tests/*.test.ts",
     "postinstall": "prisma generate",
-    "seed": "prisma db seed"
+    "seed": "prisma db seed",
+    "seed:creative": "tsx scripts/seed-creative.ts"
   },
   "prisma": {
     "seed": "tsx prisma/seed.ts"
@@ -27,7 +28,7 @@
     "jose": "^6.2.3",
     "jszip": "^3.10.2",
     "lucide-react": "^1.24.0",
-    "next": "16.4.2",
+    "next": "16.5.3",
     "nodemailer": "^10.2.1",
     "pdf-parse": "^2.4.5",
     "prisma": "^6.19.3",
@@ -43,7 +44,7 @@
     "@types/react-dom": "^19",
     "@types/web-push": "^3.6.4",
     "eslint": "^9",
-    "eslint-config-next": "16.4.2",
+    "eslint-config-next": "16.5.3",
     "tailwindcss": "^4",
     "tsx": "^4.23.0",
     "typescript": "^5"

@@ -24,7 +24,8 @@ export async function POST(request: Request) {
     return Response.json({ error: "Phiên tải lên đã hết hạn. Hãy tải lại tệp." }, { status: 400 });
   }
   const access = await uploadAccess(ticket.target, user);
-  if (!access || access.owner.kind !== ticket.ownerKind || access.owner.id !== ticket.ownerId) {
+  // Hồ sơ thanh toán không có chủ dự án/cơ hội/khách: cả hai vế đều trống.
+  if (!access || access.owner?.kind !== ticket.ownerKind || access.owner?.id !== ticket.ownerId) {
     return Response.json({ error: "Bạn không có quyền tải tệp lên đây." }, { status: 403 });
   }
 
@@ -37,14 +38,34 @@ export async function POST(request: Request) {
   const already = await Promise.all([
     prisma.projectFile.findFirst({ where: { driveFileId }, select: { id: true } }),
     prisma.taskFile.findFirst({ where: { driveFileId }, select: { id: true } }),
+    prisma.dossierFile.findFirst({ where: { driveFileId }, select: { id: true } }),
   ]);
   if (already.some(Boolean)) return Response.json({ error: "Tệp này đã được lưu." }, { status: 409 });
 
   try {
+    if (ticket.target.type === "dossier") {
+      const { dossierId, step } = ticket.target;
+      const file = await prisma.dossierFile.create({
+        data: {
+          dossierId,
+          step,
+          uploaderId: user.id,
+          name: ticket.name,
+          mimeType: ticket.mimeType,
+          size: ticket.size,
+          driveFileId,
+        },
+        select: { id: true, name: true },
+      });
+      revalidatePath(`/dossiers/${dossierId}`);
+      return Response.json({ file });
+    }
+
+    const owner = access.owner!;
     if (ticket.target.type !== "task") {
       const file = await prisma.projectFile.create({
         data: {
-          ...ownerData(access.owner),
+          ...ownerData(owner),
           uploaderId: user.id,
           name: ticket.name,
           mimeType: ticket.mimeType,
@@ -56,8 +77,8 @@ export async function POST(request: Request) {
           uploader: { select: { id: true, name: true, avatarUrl: true } },
         },
       });
-      after(() => syncOwnerSharingSafe(access.owner));
-      for (const path of ownerRevalidatePaths(access.owner)) revalidatePath(path);
+      after(() => syncOwnerSharingSafe(owner));
+      for (const path of ownerRevalidatePaths(owner)) revalidatePath(path);
       return Response.json({ file: { ...file, driveUrl: driveViewUrl(driveFileId, file.mimeType) } });
     }
 
@@ -77,8 +98,8 @@ export async function POST(request: Request) {
       },
     });
     if (access.task) await notifyTaskFileAdded(access.task, user, ticket.target.kind, ticket.name);
-    after(() => syncOwnerSharingSafe(access.owner));
-    for (const path of ownerRevalidatePaths(access.owner)) revalidatePath(path);
+    after(() => syncOwnerSharingSafe(owner));
+    for (const path of ownerRevalidatePaths(owner)) revalidatePath(path);
     return Response.json({ file: { ...file, driveUrl: driveViewUrl(driveFileId, file.mimeType) } });
   } catch (error) {
     console.error("Saving Drive upload failed", error);

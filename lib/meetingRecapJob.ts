@@ -16,7 +16,8 @@ import {
   transcriptionHintWords,
   type TranscriptSegment,
   limitTranscriptForSummary,
-  RECAP_AUDIO_KEEP_MS,
+  hasUsableTranscript,
+  shouldRemoveRecapAudio,
   RECAP_STALE_MS,
   recapActionItemRows,
   renderRecapContent,
@@ -191,6 +192,7 @@ export async function runMeetingRecap(recapId: string, startedAt: Date): Promise
 
   const currentRun = { meetingId: meeting.id, kind: "TRANSCRIBE", createdAt: { gte: startedAt } };
   let transcriber: ReturnType<typeof createTranscriber> | null = null;
+  let summaryRunId: string | null = null;
 
   try {
     let transcript = recap.transcript ?? "";
@@ -226,7 +228,7 @@ export async function runMeetingRecap(recapId: string, startedAt: Date): Promise
         // Lưu lần đầu trước khi chép lại: lượt chạy có bị cắt giữa chừng thì vẫn còn bản chép lời để viết lại.
         const firstSaved = await prisma.meetingRecap.updateMany({
           where: current,
-          data: { transcript, audioSeconds: Math.round(result.duration) },
+          data: { transcript: hasUsableTranscript(transcript) ? transcript : null, audioSeconds: Math.round(result.duration) },
         });
         if (firstSaved.count === 0) return;
         // Lần hai chỉ dùng thời gian còn lại sau khi chừa phần viết biên bản, và cần ít nhất bằng lần đầu.
@@ -243,7 +245,7 @@ export async function runMeetingRecap(recapId: string, startedAt: Date): Promise
         if (recovered.length) transcript = formatTranscript(mergeRecoveredSegments(primary, hintWords, recovered));
       }
       // Không có lời nói nào thì giữ lại file để người ghi biên bản nghe lại.
-      if (transcript.trim()) {
+      if (hasUsableTranscript(transcript)) {
         const saved = await prisma.meetingRecap.updateMany({
           where: current,
           data: { transcript, audioSeconds: Math.round(result.duration), stage: "SUMMARIZING" },
@@ -257,11 +259,11 @@ export async function runMeetingRecap(recapId: string, startedAt: Date): Promise
       const cleaned = cleanStoredTranscript(transcript, hintWords);
       if (cleaned !== transcript) {
         transcript = cleaned;
-        await prisma.meetingRecap.updateMany({ where: current, data: { transcript } });
+        await prisma.meetingRecap.updateMany({ where: current, data: { transcript: hasUsableTranscript(transcript) ? transcript : null } });
       }
     }
 
-    if (!transcript.trim()) {
+    if (!hasUsableTranscript(transcript)) {
       throw new RecapServiceError("Không nghe được lời nói nào trong file ghi âm.");
     }
 
@@ -273,9 +275,11 @@ export async function runMeetingRecap(recapId: string, startedAt: Date): Promise
     // Hạn mức cả công ty: kiểm tra và ghi nhận ngay trước khi gọi Gemini.
     const limited = summaryLimitReason(recapLimits(), await loadRecapUsage(meeting.id), { perMeeting: false });
     if (limited) throw new RecapServiceError(limited);
-    await prisma.meetingRecapRun.create({
+    const summaryRun = await prisma.meetingRecapRun.create({
       data: { meetingId: meeting.id, userId: recap.createdById, kind: "SUMMARIZE" },
+      select: { id: true },
     });
+    summaryRunId = summaryRun.id;
 
     await prisma.meetingRecap.updateMany({ where: current, data: { stage: "SUMMARIZING" } });
     const prompt = buildRecapPrompt(
@@ -316,9 +320,10 @@ export async function runMeetingRecap(recapId: string, startedAt: Date): Promise
       data: { status: "FAILED", stage: null, error: message },
     });
     if (failed.count > 0) {
-      // Groq từ chối trước khi chép thì không tính vào hạn mức, để còn lượt thử lại.
+      // Dịch vụ từ chối (không tốn tiền) thì không tính lượt đó vào hạn mức, để còn lượt thử lại.
+      // Đã sang bước viết thì chỉ bỏ lượt viết: phần chép lời trước đó vẫn tốn tiền.
       if (error instanceof RecapServiceError && !error.billed) {
-        await prisma.meetingRecapRun.deleteMany({ where: currentRun });
+        await prisma.meetingRecapRun.deleteMany({ where: summaryRunId ? { id: summaryRunId } : currentRun });
       }
       await notify(managerIds, {
         type: "MEETING_RECAP_FAILED",
@@ -349,17 +354,12 @@ export async function cleanupMeetingRecaps(now = new Date()) {
     where: {
       status: { not: "PROCESSING" },
       audioPathname: { not: null },
-      OR: [
-        { transcript: { not: null } },
-        { processingStartedAt: null },
-        { processingStartedAt: { lt: new Date(now.getTime() - RECAP_AUDIO_KEEP_MS) } },
-      ],
     },
-    select: { id: true, audioPathname: true },
+    select: { id: true, audioPathname: true, transcript: true, processingStartedAt: true, createdAt: true },
   });
   let cleaned = 0;
   for (const recap of leftovers) {
-    if (recap.audioPathname && (await dropRecapAudio(recap.id, recap.audioPathname))) cleaned += 1;
+    if (recap.audioPathname && shouldRemoveRecapAudio(recap, now) && (await dropRecapAudio(recap.id, recap.audioPathname))) cleaned += 1;
   }
   // Nhật ký lượt dùng chỉ cần cho hạn mức ngày và đối chiếu chi phí gần đây.
   await prisma.meetingRecapRun.deleteMany({

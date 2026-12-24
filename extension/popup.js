@@ -2,7 +2,6 @@ import {
   checkAuth,
   lookupMeeting,
   createQuickMeeting,
-  getTodayMeetings,
   getConfig,
 } from "./api.js";
 
@@ -305,7 +304,7 @@ async function init() {
       btnStart.innerHTML = `<span>●</span> Bắt đầu ghi biên bản tức thì`;
       quickMeetingSection.classList.add("hidden");
     }
-  } catch (err) {
+  } catch {
     // Ngay cả khi lookup có lỗi mạng, vẫn cho phép ghi tức thì
     currentMeeting = null;
     meetingTitle.innerText = `Họp Google Meet (${currentMeetCode})`;

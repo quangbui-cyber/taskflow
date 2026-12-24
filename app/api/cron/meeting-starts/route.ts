@@ -15,7 +15,7 @@ export async function GET(request: Request) {
   try {
     const now = new Date();
     const result = await sendMeetingStartPrompts(now);
-    await sleepUntil("meeting-starts", await nextMeetingStartPromptAt(now), wake.seen, now);
+    await sleepUntil("meeting-starts", await nextMeetingStartPromptAt(now), now);
     return Response.json({ ok: true, ...result });
   } catch (error) {
     console.error("Meeting start prompts failed", error);

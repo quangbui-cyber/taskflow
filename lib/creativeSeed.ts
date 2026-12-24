@@ -1,3 +1,4 @@
+import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import seedArticles from "./creativeSeedData.json";
 
@@ -16,57 +17,25 @@ interface SeedArticle {
   publishedDate?: string | null;
 }
 
-/**
- * Đảm bảo database luôn có sẵn các bài viết ở trạng thái PUBLISHED
- * Tự động chạy trên mọi môi trường (local dev, staging, Vercel production).
- */
-export async function ensureInitialCreativeArticles() {
-  const typedSeed = seedArticles as SeedArticle[];
-
-  // Kiểm tra số lượng bài viết đã có bản dịch tiếng Việt
-  const existing = await prisma.creativeArticle.findMany({
-    where: { status: "PUBLISHED" },
-    select: { linesVi: true },
-  });
-  const withViCount = existing.filter(
-    (a) => Array.isArray(a.linesVi) && a.linesVi.length > 0
-  ).length;
-
-  // Nếu đã đủ bài PUBLISHED từ seed và có đầy đủ linesVi thì không cần chạy lại
-  if (withViCount >= typedSeed.length) return;
-
-  for (let i = 0; i < typedSeed.length; i++) {
-    const item = typedSeed[i];
-    const pubDate = item.publishedDate
+/** Chỉ chạy khi khởi tạo kho bài. Không ghi đè bản dịch, lịch hoặc trạng thái đã biên tập. */
+export async function ensureInitialCreativeArticles(db: Pick<Prisma.TransactionClient, "creativeArticle"> = prisma) {
+  const articles: SeedArticle[] = seedArticles;
+  const data: Prisma.CreativeArticleCreateManyInput[] = articles.map((item, i) => ({
+    slug: item.slug,
+    guid: item.guid,
+    originalUrl: item.originalUrl,
+    originalTitle: item.originalTitle,
+    originalPublishedAt: item.originalPublishedAt ? new Date(item.originalPublishedAt) : null,
+    originalLines: item.originalLines as Prisma.InputJsonArray,
+    wordCount: item.wordCount,
+    titleVi: item.titleVi,
+    linesVi: item.linesVi ? (item.linesVi as Prisma.InputJsonArray) : undefined,
+    tags: item.tags,
+    status: item.status,
+    publishedDate: item.publishedDate
       ? new Date(item.publishedDate)
-      : new Date(Date.now() - (typedSeed.length - i) * 86400000);
-
-    await prisma.creativeArticle.upsert({
-      where: { slug: item.slug },
-      update: {
-        status: "PUBLISHED",
-        titleVi: item.titleVi,
-        linesVi: item.linesVi ? (item.linesVi as unknown as object[]) : undefined,
-        tags: item.tags,
-        publishedDate: pubDate,
-      },
-      create: {
-        slug: item.slug,
-        guid: item.guid,
-        originalUrl: item.originalUrl,
-        originalTitle: item.originalTitle,
-        originalPublishedAt: item.originalPublishedAt
-          ? new Date(item.originalPublishedAt)
-          : null,
-        originalLines: item.originalLines as unknown as object[],
-        wordCount: item.wordCount,
-        titleVi: item.titleVi,
-        linesVi: item.linesVi ? (item.linesVi as unknown as object[]) : undefined,
-        tags: item.tags,
-        status: "PUBLISHED",
-        publishedDate: pubDate,
-      },
-    });
-  }
+      : new Date(Date.now() - (articles.length - i) * 86_400_000),
+  }));
+  // Hai tiến trình khởi tạo đồng thời vẫn giữ nguyên bản ghi đã có cùng slug hoặc guid.
+  return db.creativeArticle.createMany({ data, skipDuplicates: true });
 }
-

@@ -301,6 +301,7 @@ export async function extractWithGemini({
       if (res.status === 400 || res.status === 403) {
         throw new MailImportError("Gemini từ chối file này. Kiểm tra định dạng file, GEMINI_API_KEY và tên model.");
       }
+      if (res.status === 402) throw new MailImportError("Tài khoản Gemini đã hết tiền (402). Nhờ quản trị viên nạp thêm.");
       if (res.status === 429) throw new MailImportError("Gemini đang quá tải hoặc đã hết hạn mức. Thử lại sau ít phút.");
       throw new MailImportError(`Gemini gặp lỗi (${res.status}). Thử lại sau ít phút.`);
     }

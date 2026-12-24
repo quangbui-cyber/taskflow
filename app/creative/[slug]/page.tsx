@@ -11,9 +11,10 @@ interface PageProps {
 }
 
 export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
+  if (!creativeEnabled()) return { title: "Không tìm thấy bài viết · myCreative" };
   const { slug } = await params;
   const article = await prisma.creativeArticle.findUnique({
-    where: { slug },
+    where: { slug, status: "PUBLISHED" },
     select: { originalTitle: true, titleVi: true, tags: true },
   });
 
@@ -36,7 +37,7 @@ export default async function CreativeArticlePage({ params }: PageProps) {
   const { slug } = await params;
 
   const article = await prisma.creativeArticle.findUnique({
-    where: { slug },
+    where: { slug, status: "PUBLISHED" },
   });
 
   if (!article) {

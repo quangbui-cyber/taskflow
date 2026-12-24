@@ -282,6 +282,23 @@ export function mergeRecoveredSegments(
 
 const LINE = /^\[(\d+(?::\d{2}){1,2})(?:–(\d+(?::\d{2}){1,2}))?\] (.*)$/;
 
+/** Mốc thời gian, tên người nói và dấu mất tiếng không phải lời họp. */
+export function hasUsableTranscript(transcript: string | null | undefined): boolean {
+  return Boolean(transcript?.split("\n").some((line) => {
+    const text = line.trim().replace(/^\[\d+(?::\d{2}){1,2}(?:–\d+(?::\d{2}){1,2})?\]\s*/, "")
+      .replace(/^Người \d+:\s*/, "").replaceAll(RECAP_UNCLEAR_TEXT, "").trim();
+    return /[\p{L}\p{N}]/u.test(text);
+  }));
+}
+
+export function shouldRemoveRecapAudio(
+  recap: { transcript: string | null; processingStartedAt: Date | null; createdAt: Date },
+  now: Date
+) {
+  const started = recap.processingStartedAt ?? recap.createdAt;
+  return hasUsableTranscript(recap.transcript) || now.getTime() - started.getTime() >= RECAP_AUDIO_KEEP_MS;
+}
+
 export function parseClock(value: string): number {
   return value.split(":").reduce((total, part) => total * 60 + Number(part), 0);
 }

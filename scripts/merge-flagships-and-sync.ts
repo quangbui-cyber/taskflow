@@ -1,9 +1,6 @@
 import fs from "fs";
 import path from "path";
 import { prisma } from "../lib/prisma";
-import type { Prisma } from "@prisma/client";
-
-type Translation = { titleVi: string; linesVi: Prisma.InputJsonArray };
 
 const revisedDir = path.join(__dirname, "translations", "revised");
 const all150Path = path.join(revisedDir, "all-150.json");
@@ -13,7 +10,7 @@ const seedDataPath = path.join(__dirname, "..", "lib", "creativeSeedData.json");
 async function main() {
   console.log("Reading all-150.json and flagships-10.json...");
   const all150 = JSON.parse(fs.readFileSync(all150Path, "utf-8"));
-  const flagships: Record<string, Translation> = JSON.parse(fs.readFileSync(flagshipsPath, "utf-8"));
+  const flagships: Record<string, { titleVi: string; linesVi: import("@prisma/client").Prisma.InputJsonArray }> = JSON.parse(fs.readFileSync(flagshipsPath, "utf-8"));
 
   // 1. Merge flagships into all150
   for (const [slug, data] of Object.entries(flagships)) {

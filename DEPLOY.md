@@ -95,6 +95,12 @@ Thấy dòng `Tài khoản Admin đã sẵn sàng` là xong. (Chỉ cần làm *
 
 ---
 
+### Khởi tạo Góc đọc
+
+Trên cơ sở dữ liệu mới, chạy `npm run seed:creative` sau khi áp dụng migration để thêm các bài mẫu. Lệnh này bỏ qua các bài trùng slug hoặc GUID. Trang chủ và Góc đọc chỉ đọc dữ liệu. Lịch phát hành cần `CRON_SECRET` và chỉ đăng bài đã hẹn đến hạn.
+
+Nếu dùng Redis để lên lịch họp và gửi thư, hệ thống thử ghi lại một lần khi có lỗi. Mốc ngủ của cron có thời hạn tối đa 7 phút. Khi Redis mất kết nối, cron kiểm tra trực tiếp PostgreSQL. Mức này giúp tránh bỏ lỡ cửa sổ nhắc họp 10 phút, đồng thời tăng số lần đánh thức PostgreSQL khi không có việc.
+
 ## Bước 5 — Bàn giao cho công ty
 
 1. Mở địa chỉ Vercel, đăng nhập bằng tài khoản admin vừa tạo.

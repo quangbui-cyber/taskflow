@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState, useTransition, type ReactNode } from "react";
 import Link from "next/link";
+import Image from "next/image";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import {
   ArrowRight,
@@ -455,7 +456,7 @@ function AuthorSelectorStrip({
                   : "border-zinc-200/80 bg-zinc-100/80 font-medium text-zinc-600 hover:bg-white hover:text-zinc-900"
               }`}
             >
-              <img
+              <Image width={24} height={24}
                 src={profile.image}
                 alt={profile.name}
                 className="h-6 w-6 rounded-full border border-zinc-300 object-cover"
@@ -494,7 +495,7 @@ function AuthorSpotlightCard({
         {/* Cột Trái: Ảnh Chân Dung HD + Danh ngôn + Hồ sơ vắn tắt */}
         <div className="space-y-4 lg:col-span-4">
           <div className="group relative aspect-[4/4.2] w-full overflow-hidden rounded-[16px] border border-zinc-200 bg-zinc-900 shadow-xs">
-            <img
+            <Image fill sizes="(min-width: 1024px) 360px, 92vw"
               src={profile.image}
               alt={profile.name}
               style={{ objectPosition: "center 20%" }}

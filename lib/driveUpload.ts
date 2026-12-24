@@ -1,6 +1,7 @@
 import { jwtVerify, SignJWT } from "jose";
 import { prisma } from "@/lib/prisma";
 import { MAX_DRIVE_FILE_SIZE, validateUploadMeta, type UploadMeta } from "@/lib/projectFiles";
+import { canViewDossiers, isDossierProcess, isDossierStep, type DossierStepKey } from "@/lib/dossiers";
 import { isTaskFileKind } from "@/lib/taskFiles";
 import { assertTaskAccess, assertOwnerAccess } from "./taskAccess";
 import { parseOwnerInput, type WorkOwnerKind } from "./workOwner";
@@ -19,11 +20,13 @@ const TICKET_MAX_AGE = 2 * 60 * 60;
 export type UploadTarget =
   | { type: "project"; projectId: string }
   | { type: "opportunity" | "client"; id: string }
-  | { type: "task"; taskId: string; kind: "BRIEF" | "RESULT" };
+  | { type: "task"; taskId: string; kind: "BRIEF" | "RESULT" }
+  | { type: "dossier"; dossierId: string; step: DossierStepKey };
 
 export type UploadTicket = UploadMeta & {
   target: UploadTarget;
   projectId?: string;
+  /** Trống với hồ sơ thanh toán: tệp không thuộc dự án, cơ hội hay khách. */
   ownerKind?: WorkOwnerKind;
   ownerId?: string;
   folderId: string;
@@ -52,6 +55,7 @@ export async function verifyUploadTicket(token: string): Promise<UploadTicket> {
   if (!ticket || typeof ticket.folderId !== "string" || typeof ticket.userId !== "string") {
     throw new Error("Invalid upload ticket.");
   }
+  if (ticket.target?.type === "dossier") return ticket;
   const owner = parseOwnerInput(ticket.ownerKind ?? "PROJECT", ticket.ownerId ?? ticket.projectId);
   if (!owner) throw new Error("Invalid upload owner.");
   ticket.ownerKind = owner.kind;
@@ -64,7 +68,8 @@ export function parseUploadRequest(body: unknown): { target: UploadTarget; meta:
   const input = (body ?? {}) as Record<string, unknown>;
   const meta = validateUploadMeta(
     { name: String(input.name ?? ""), type: String(input.mimeType ?? ""), size: Number(input.size) },
-    MAX_DRIVE_FILE_SIZE
+    MAX_DRIVE_FILE_SIZE,
+    { allowXml: input.target === "dossier" }
   );
   if (input.target === "project" && typeof input.projectId === "string") {
     return { target: { type: "project", projectId: input.projectId }, meta };
@@ -77,11 +82,22 @@ export function parseUploadRequest(body: unknown): { target: UploadTarget; meta:
   if (input.target === "task" && typeof input.taskId === "string" && isTaskFileKind(input.kind)) {
     return { target: { type: "task", taskId: input.taskId, kind: input.kind }, meta };
   }
+  if (input.target === "dossier" && typeof input.dossierId === "string" && typeof input.step === "string") {
+    // Bước có đúng với quy trình của hồ sơ hay không được kiểm trong uploadAccess.
+    return { target: { type: "dossier", dossierId: input.dossierId, step: input.step as DossierStepKey }, meta };
+  }
   throw new Error("Nơi lưu tệp không hợp lệ.");
 }
 
 /** Người dùng có được tải file vào dự án / task này không; trả về dự án và task (nếu có). */
 export async function uploadAccess(target: UploadTarget, user: { id: string; role: string }) {
+  if (target.type === "dossier") {
+    if (!canViewDossiers(user.role)) return null;
+    const dossier = await prisma.dossier.findUnique({ where: { id: target.dossierId }, select: { process: true } });
+    return dossier && isDossierProcess(dossier.process) && isDossierStep(dossier.process, target.step)
+      ? { owner: null, projectId: null, task: null }
+      : null;
+  }
   if (target.type === "task") {
     const access = await assertTaskAccess(prisma, user, target.taskId, "EDIT");
     if (!("task" in access) || (access.task.owner.kind !== "PROJECT" && !(await crmAllowed(user)))) return null;
