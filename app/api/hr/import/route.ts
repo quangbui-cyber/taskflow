@@ -67,7 +67,7 @@ export async function POST(request: Request) {
         deletedAt: null,
         email: { in: emails, mode: "insensitive" },
       },
-      select: { id: true, name: true, email: true, birthday: true },
+      select: { id: true, name: true, email: true },
     });
     const accountByEmail = new Map(accounts.map((account) => [account.email.toLowerCase(), account]));
 
@@ -118,7 +118,7 @@ export async function POST(request: Request) {
             create: { userId: account.id, ...values },
             update: values,
           }),
-          ...(row.dateOfBirth && !account.birthday
+          ...(row.dateOfBirth
             ? [
                 prisma.user.update({
                   where: { id: account.id },

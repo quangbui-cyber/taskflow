@@ -139,13 +139,12 @@ Trang `/admin` chỉ dành cho `ADMIN`.
 
 Các tab được sắp theo luồng sử dụng:
 
-- **Tạo tài khoản**: tạo user với vai trò `ADMIN`, `ACCOUNT` hoặc `USER`.
-- **Quản lý tài khoản**: đổi quản lý, đổi mật khẩu hoặc xoá tài khoản.
-- **Tạo nhóm**: tạo, sửa và xoá nhóm nhân sự cố định dùng lại trong nhiều project.
 - **Client**: quản lý danh sách khách hàng.
 - **Team & Account**: quản lý Team kinh doanh và Account trong cùng một tab. Tạo Team ở phần trên, sau đó chọn user vai trò `ACCOUNT` hoặc `ADMIN` và gán vào Team ở phần dưới.
 
 Các thay đổi chỉ được xác nhận sau khi bấm **Lưu thay đổi**. Đường dẫn cũ `/admin/catalog` tự chuyển về tab Client trong Cài đặt; `/admin?tab=team` vẫn mở tab **Team & Account**.
+
+Tài khoản, hồ sơ và phòng ban nằm ở trang **Nhân sự** (`/hr`), mỗi người có trang riêng `/hr/[id]`. Các đường dẫn cũ `/admin?tab=users`, `create-user` và `groups` tự chuyển hướng sang đó.
 
 Lưu ý: trang "Toàn cảnh công việc" (`/admin/overview`) đã được gộp vào **Hiệu suất** (`/team`); đường dẫn cũ tự chuyển hướng sang trang mới.
 
@@ -268,7 +267,7 @@ Xem hướng dẫn triển khai từng bước trong [DEPLOY.md](DEPLOY.md). Tà
 │   ├── Sidebar.tsx
 │   ├── TaskListItem.tsx
 │   ├── TaskModal.tsx         # Cửa sổ chi tiết task
-│   └── UserRow.tsx           # Một dòng user trong trang admin
+│   ├── people/               # Danh sách nhân sự và các mục trong trang của một người
 ├── lib/
 │   ├── auth.ts               # Kiểm tra đăng nhập, phân quyền
 │   ├── avatar.ts             # Màu avatar theo user

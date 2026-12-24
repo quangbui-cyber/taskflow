@@ -6,6 +6,7 @@ import { prisma } from "@/lib/prisma";
 import { requireUser } from "@/lib/auth";
 import { parseAvatarDataUrl } from "@/lib/avatarImage";
 import { parseBirthdayInput } from "@/lib/birthdays";
+import { resolveBirthday } from "@/lib/employeeRecords";
 import {
   clearLoginRateLimit,
   loginRateLimitStatus,
@@ -33,10 +34,16 @@ export async function updateOwnProfile(
   );
   if ("error" in birthdayInput) return { error: birthdayInput.error };
 
+  const record = await prisma.employeeRecord.findUnique({
+    where: { userId: user.id },
+    select: { dateOfBirth: true },
+  });
+  const birthday = resolveBirthday(record?.dateOfBirth, birthdayInput.birthday);
+
   await prisma.$transaction([
     prisma.user.update({
       where: { id: user.id },
-      data: { name, avatarUrl: avatar.avatarUrl, birthday: birthdayInput.birthday },
+      data: { name, avatarUrl: avatar.avatarUrl, birthday },
     }),
     // Hồ sơ Account (nếu có) hiển thị cùng tên với người dùng.
     prisma.account.updateMany({ where: { userId: user.id }, data: { name } }),

@@ -1,13 +1,10 @@
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { BarChart3 } from "lucide-react";
 import { meetingsEnabled } from "@/lib/features";
-import { OPEN_PROJECT_STATUSES } from "@/lib/types";
 import { prisma } from "@/lib/prisma";
 import { requireAdmin } from "@/lib/auth";
 import Sidebar from "@/components/Sidebar";
-import CreateUserForm from "@/components/CreateUserForm";
-import UserAccountManager from "@/components/UserAccountManager";
-import MemberGroupManager from "@/components/MemberGroupManager";
 import SalesTeamManager from "@/components/SalesTeamManager";
 import AccountCatalogManager from "@/components/AccountCatalogManager";
 import ClientCatalogManager from "@/components/ClientCatalogManager";
@@ -18,15 +15,19 @@ import { googleAuthConfigured } from "@/lib/googleAuth";
 import { pendingDriveFileCounts } from "@/lib/driveStorage";
 
 const SETTINGS_TABS = [
-  { key: "create-user", label: "Tạo tài khoản" },
-  { key: "users", label: "Quản lý tài khoản" },
-  { key: "groups", label: "Phòng ban / Nhóm" },
   { key: "client", label: "Client" },
   { key: "account", label: "Team & Account" },
   { key: "rooms", label: "Phòng họp" },
   { key: "glossary", label: "Từ điển họp" },
   { key: "storage", label: "Lưu trữ" },
 ] as const;
+
+// Tài khoản và phòng ban đã chuyển sang trang Nhân sự; giữ đường dẫn cũ.
+const MOVED_TABS: Record<string, string> = {
+  "create-user": "/hr",
+  users: "/hr",
+  groups: "/hr?view=groups",
+};
 
 type SettingsTab = (typeof SETTINGS_TABS)[number]["key"];
 
@@ -40,15 +41,11 @@ function isSettingsTab(value: string | undefined): value is SettingsTab {
 
 async function SettingsContent({
   activeTab,
-  adminId,
   driveResult,
 }: {
   activeTab: SettingsTab;
-  adminId: string;
   driveResult?: string;
 }) {
-  if (activeTab === "create-user") return <CreateUserForm />;
-
   if (activeTab === "storage") {
     const [connection, counts] = await Promise.all([
       prisma.googleDriveConnection.findUnique({
@@ -72,88 +69,6 @@ async function SettingsContent({
         }
         counts={counts}
         result={driveResult}
-      />
-    );
-  }
-
-  if (activeTab === "users") {
-    const users = await prisma.user.findMany({
-      where: { deletedAt: null },
-      select: {
-        id: true,
-        name: true,
-        email: true,
-        role: true,
-        isActive: true,
-        deactivatedAt: true,
-        avatarUrl: true,
-        managerId: true,
-        createdAt: true,
-        accountProfile: { select: { id: true } },
-        _count: {
-          select: {
-            ownedProjects: { where: { status: { in: OPEN_PROJECT_STATUSES } } },
-            assignedTasks: {
-              where: {
-                status: { not: "DONE" },
-                project: { status: { in: OPEN_PROJECT_STATUSES } },
-              },
-            },
-          },
-        },
-      },
-      orderBy: { createdAt: "asc" },
-    });
-    const managers = users.filter((manager) => manager.isActive).map((manager) => ({
-      id: manager.id,
-      name: manager.name,
-      email: manager.email,
-      avatarUrl: manager.avatarUrl,
-    }));
-
-    return (
-      <UserAccountManager
-        adminId={adminId}
-        managers={managers}
-        users={users.map((user) => ({
-          id: user.id,
-          name: user.name,
-          email: user.email,
-          role: user.role,
-          isActive: user.isActive,
-          deactivatedAt: user.deactivatedAt?.toISOString() ?? null,
-          avatarUrl: user.avatarUrl,
-          managerId: user.managerId,
-          createdAt: user.createdAt.toISOString(),
-          openOwnedProjectCount: user._count.ownedProjects,
-          openAssignedTaskCount: user._count.assignedTasks,
-          isAccount: Boolean(user.accountProfile),
-        }))}
-      />
-    );
-  }
-
-  if (activeTab === "groups") {
-    const [users, memberGroups] = await Promise.all([
-      prisma.user.findMany({
-        where: { isActive: true },
-        select: { id: true, name: true, email: true, avatarUrl: true },
-        orderBy: { name: "asc" },
-      }),
-      prisma.memberGroup.findMany({
-        include: { members: { select: { userId: true } } },
-        orderBy: { name: "asc" },
-      }),
-    ]);
-
-    return (
-      <MemberGroupManager
-        users={users}
-        groups={memberGroups.map((group) => ({
-          id: group.id,
-          name: group.name,
-          memberIds: group.members.map((member) => member.userId),
-        }))}
       />
     );
   }
@@ -291,12 +206,13 @@ export default async function AdminPage({
   searchParams: Promise<{ tab?: string; drive?: string }>;
 }) {
   const [admin, params] = await Promise.all([requireAdmin(), searchParams]);
+  if (params.tab && Object.hasOwn(MOVED_TABS, params.tab)) redirect(MOVED_TABS[params.tab]);
   const requestedTab = params.tab === "team" ? "account" : params.tab;
   const activeTab: SettingsTab =
     isSettingsTab(requestedTab) &&
     ((requestedTab !== "rooms" && requestedTab !== "glossary") || meetingsEnabled())
     ? requestedTab
-    : "create-user";
+    : "client";
   const sidebarProjects = await prisma.project.findMany({
     where: { members: { some: { userId: admin.id } } },
     select: {
@@ -353,7 +269,7 @@ export default async function AdminPage({
             ))}
           </nav>
 
-          <SettingsContent activeTab={activeTab} adminId={admin.id} driveResult={params.drive} />
+          <SettingsContent activeTab={activeTab} driveResult={params.drive} />
         </div>
       </main>
     </div>
