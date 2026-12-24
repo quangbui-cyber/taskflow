@@ -5,7 +5,7 @@ import { revalidatePath } from "next/cache";
 import { after } from "next/server";
 import { requireAdmin, requireUser } from "@/lib/auth";
 import { MEETINGS_DISABLED_MESSAGE, meetingsEnabled } from "@/lib/features";
-import { sendMeetingEmail, type MeetingMailKind } from "@/lib/meetingMail";
+import { sendCancellationEmails, sendMeetingEmails, updateMeetingEmails } from "@/lib/meetingMail";
 import {
   MEETING_DESCRIPTION_MAX,
   MEETING_MAX_ATTENDEES,
@@ -39,8 +39,6 @@ type MeetingInput = {
   /** Người ghi biên bản; null = người tổ chức tự ghi. */
   recorderId: string | null;
 };
-
-type Recipient = { name: string; email: string };
 
 /** Lỗi nghiệp vụ ném ra trong transaction để rollback rồi trả về cho form */
 class MeetingConflictError extends Error {}
@@ -218,22 +216,6 @@ function busyWarning(names: string[]) {
   return ` Lưu ý: ${shown}${more} đang có lịch họp khác trùng giờ.`;
 }
 
-/** Gửi mail sau khi đã trả kết quả cho người dùng — SMTP chậm hay lỗi không ảnh hưởng thao tác đặt lịch */
-function queueMeetingEmail(
-  meetingId: string,
-  kind: MeetingMailKind,
-  recipients?: Recipient[]
-) {
-  after(async () => {
-    try {
-      const result = await sendMeetingEmail({ meetingId, kind, recipients });
-      if (!result.ok) console.warn("Meeting email delivery could not be completed.");
-    } catch {
-      console.warn("Meeting email delivery could not be completed.");
-    }
-  });
-}
-
 function revalidateMeetings() {
   revalidatePath("/meetings");
   revalidatePath("/notifications");
@@ -372,7 +354,8 @@ export async function createMeeting(
     })
   );
   // Chuỗi lặp lại chỉ gửi một email mời (buổi đầu) để không làm ngập hộp thư.
-  queueMeetingEmail(meetingId, "INVITED");
+  // Gửi mail sau khi đã trả kết quả cho người dùng: SMTP chậm hay lỗi không ảnh hưởng thao tác đặt lịch.
+  after(() => sendMeetingEmails([{ meetingId, kind: "INVITED" }]));
   await wakeAt("meeting-starts", firstStart.startAt);
 
   const busy = await busyPeopleNames(
@@ -417,8 +400,14 @@ export async function updateMeeting(
       endAt: true,
       roomId: true,
       meetingUrl: true,
+      organizer: { select: { id: true, name: true, email: true, isActive: true } },
       attendees: {
-        select: { userId: true, response: true, user: { select: { name: true, email: true, isActive: true } } },
+        select: {
+          userId: true,
+          response: true,
+          calendarEmailedAt: true,
+          user: { select: { id: true, name: true, email: true, isActive: true } },
+        },
       },
     },
   });
@@ -515,13 +504,8 @@ export async function updateMeeting(
     })
   );
 
-  queueMeetingEmail(meetingId, "UPDATED");
-  const removedRecipients = removed
-    .filter((attendee) => attendee.user.isActive)
-    .map((attendee) => ({ name: attendee.user.name, email: attendee.user.email }));
-  if (removedRecipients.length > 0) {
-    queueMeetingEmail(meetingId, "REMOVED", removedRecipients);
-  }
+  const mails = updateMeetingEmails({ meetingId, organizer: existing.organizer, changes, added, removed, kept });
+  if (mails.length > 0) after(() => sendMeetingEmails(mails));
 
   const busy = await busyPeopleNames(
     attendees.map((attendee) => attendee.id),
@@ -578,7 +562,7 @@ export async function cancelMeeting(meetingId: string): Promise<MeetingActionSta
       .filter((id) => id !== user.id)
       .map((userId) => ({ userId, type: "MEETING_CANCELLED", message }))
   );
-  queueMeetingEmail(meetingId, "CANCELLED");
+  after(() => sendCancellationEmails([meetingId]));
 
   revalidateMeetings();
   return {
@@ -639,15 +623,7 @@ export async function cancelMeetingSeries(
     [...recipientIds].map((userId) => ({ userId, type: "MEETING_CANCELLED", message }))
   );
 
-  // Email mời chỉ gửi cho buổi đầu của chuỗi, nên chỉ buổi đó cần email huỷ.
-  const firstOfSeries = await prisma.meeting.findFirst({
-    where: { seriesId: meeting.seriesId },
-    orderBy: { startAt: "asc" },
-    select: { id: true },
-  });
-  if (firstOfSeries && targets.some((target) => target.id === firstOfSeries.id)) {
-    queueMeetingEmail(firstOfSeries.id, "CANCELLED");
-  }
+  after(() => sendCancellationEmails(targets.map((target) => target.id)));
 
   revalidateMeetings();
   const roomName = targets.find((target) => target.room)?.room?.name;

@@ -3,6 +3,8 @@ import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { after, before, describe, test } from "node:test";
 import { PrismaClient } from "@prisma/client";
+import type { EmailMessage, EmailResult } from "../lib/email";
+import { sendCancellationEmails, sendMeetingEmail, sendMeetingEmails, type MeetingMail } from "../lib/meetingMail";
 import { invitationNotices, updateNotices, type MeetingNotice } from "../lib/meetingNotices";
 import { ensureQuietMeetingItem, groupPushes, meetingThreadKey, notifyMeeting, saveMeetingNotices, saveMeetingResponse } from "../lib/meetingNotify";
 import { nextMeetingStartPromptAt, sendMeetingStartPrompts } from "../lib/meetingStartPrompts";
@@ -534,6 +536,124 @@ describe("meeting notifications on PostgreSQL", { skip: !databaseUrl }, () => {
       throw rollback;
     }), rollback);
     assert.equal(await db.meeting.count({ where: { organizerId } }), 0);
+  });
+
+  describe("calendar mail", () => {
+    const smtp = { SMTP_USER: "lich@creativestation.test", SMTP_APP_PASSWORD: "made-up" };
+    const previous = Object.keys(smtp).map((name) => [name, process.env[name]] as const);
+    before(() => void Object.assign(process.env, smtp));
+    after(() => {
+      for (const [name, value] of previous) {
+        if (value === undefined) delete process.env[name];
+        else process.env[name] = value;
+      }
+    });
+
+    /** Thay cho SMTP: ghi lại thư, trả lỗi khi `fails` nói vậy */
+    function mailbox(fails: (message: EmailMessage) => boolean = () => false) {
+      const sent: EmailMessage[] = [];
+      const deliver = async (message: EmailMessage): Promise<EmailResult> => {
+        sent.push(message);
+        return fails(message) ? { ok: false, error: "Lỗi giả" } : { ok: true };
+      };
+      return { sent, deliver };
+    }
+
+    async function mailSetup(attendees: number) {
+      const id = await createMeeting();
+      const people = [];
+      for (let i = 0; i < attendees; i++) {
+        const userId = await createUser();
+        await db.meetingAttendee.create({ data: { meetingId: id, userId } });
+        const { name, email } = await db.user.findUniqueOrThrow({ where: { id: userId } });
+        people.push({ userId, name, email });
+      }
+      const { organizer } = await db.meeting.findUniqueOrThrow({ where: { id }, select: { organizer: true } });
+      const mailed = async () => {
+        const meeting = await db.meeting.findUniqueOrThrow({ where: { id }, include: { attendees: true } });
+        return [
+          ...(meeting.calendarEmailedAt ? [meeting.organizerId] : []),
+          ...meeting.attendees.filter((attendee) => attendee.calendarEmailedAt).map((attendee) => attendee.userId),
+        ].sort();
+      };
+      return { id, organizer, people, mailed, root: `<meeting-${id}@creativestation.test>` };
+    }
+
+    test("a sent invitation marks only its recipients", async () => {
+      const { id, people: [, c], mailed, root } = await mailSetup(2);
+      const invite: MeetingMail = { meetingId: id, kind: "INVITED", recipients: [c] };
+      const failing = mailbox(() => true);
+      assert.equal((await sendMeetingEmail(invite, failing.deliver, db)).ok, false);
+      assert.deepEqual(await mailed(), []);
+
+      const { sent, deliver } = mailbox();
+      assert.deepEqual(await sendMeetingEmail(invite, deliver, db), { ok: true });
+      assert.deepEqual(sent[0].to, [c.email]);
+      assert.equal(sent[0].subject, "Lịch họp: Meeting notice test");
+      assert.equal(sent[0].messageId, root);
+      assert.deepEqual(await mailed(), [c.userId]);
+    });
+
+    test("without recipients everyone active is mailed, an empty list mails nobody", async () => {
+      const { id, organizer, people: [a, b], mailed } = await mailSetup(2);
+      await db.user.update({ where: { id: b.userId }, data: { isActive: false } });
+      const { sent, deliver } = mailbox();
+      assert.deepEqual(await sendMeetingEmail({ meetingId: id, kind: "INVITED", recipients: [] }, deliver, db), { ok: true });
+      assert.equal(sent.length, 0);
+      await sendMeetingEmail({ meetingId: id, kind: "INVITED" }, deliver, db);
+      assert.deepEqual(sent[0].to, [organizer.email, a.email]);
+      assert.deepEqual(await mailed(), [organizer.id, a.userId].sort());
+    });
+
+    test("mails of one action go out in order and a failure does not stop the next", async () => {
+      const { id, organizer, people: [a, b], mailed, root } = await mailSetup(2);
+      const recipients = [{ userId: organizer.id, name: organizer.name, email: organizer.email }];
+      let sending = false;
+      const { sent, deliver } = mailbox((message) => message.to[0] === a.email);
+      await sendMeetingEmails([
+        { meetingId: id, kind: "UPDATED", recipients },
+        { meetingId: id, kind: "INVITED", recipients: [a] },
+        { meetingId: id, kind: "INVITED", recipients: [b] },
+      ], async (message) => {
+        assert.equal(sending, false);
+        sending = true;
+        await new Promise((resolve) => setTimeout(resolve, 10));
+        sending = false;
+        return deliver(message);
+      }, db);
+      assert.deepEqual(sent.map((message) => message.to), [[organizer.email], [a.email], [b.email]]);
+      assert.deepEqual(sent.map((message) => message.messageId), [root, undefined, undefined]);
+      assert.deepEqual(sent.map((message) => message.inReplyTo), [undefined, root, root]);
+      assert.deepEqual(await mailed(), [organizer.id, b.userId].sort());
+    });
+
+    test("removing the only mailed person still replies in the thread", async () => {
+      const { id, people: [c], mailed, root } = await mailSetup(1);
+      const { sent, deliver } = mailbox();
+      await sendMeetingEmail({ meetingId: id, kind: "INVITED", recipients: [c] }, deliver, db);
+      await db.meetingAttendee.deleteMany({ where: { meetingId: id } });
+      await sendMeetingEmail({ meetingId: id, kind: "REMOVED", recipients: [c] }, deliver, db);
+      // Trùng Message-ID với thư mời thì Gmail coi là thư lặp và giấu thư báo bị bỏ.
+      assert.equal(sent[1].messageId, undefined);
+      assert.equal(sent[1].inReplyTo, root);
+      assert.equal(sent[1].calendar?.method, "CANCEL");
+      assert.deepEqual(await mailed(), []);
+    });
+
+    test("cancelling several meetings mails each one that was mailed before", async () => {
+      const first = await mailSetup(1);
+      const never = await mailSetup(1);
+      const third = await mailSetup(2);
+      const { sent, deliver } = mailbox((message) => message.calendar?.method === "CANCEL" && message.to[0] === first.organizer.email);
+      await sendMeetingEmail({ meetingId: first.id, kind: "INVITED" }, deliver, db);
+      await sendMeetingEmail({ meetingId: third.id, kind: "INVITED", recipients: [third.people[1]] }, deliver, db);
+      const before = await third.mailed();
+      sent.length = 0;
+      await sendCancellationEmails([first.id, never.id, third.id], deliver, db);
+      assert.deepEqual(sent.map((message) => message.to), [[first.organizer.email, first.people[0].email], [third.people[1].email]]);
+      assert.deepEqual(sent.map((message) => message.inReplyTo), [first.root, third.root]);
+      assert.deepEqual(await third.mailed(), before);
+    });
   });
 });
 
