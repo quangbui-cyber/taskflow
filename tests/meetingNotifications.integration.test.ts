@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { after, before, describe, test } from "node:test";
 import { PrismaClient } from "@prisma/client";
 import type { MeetingNotice } from "../lib/meetingNotices";
-import { ensureQuietMeetingItem, meetingThreadKey, notifyMeeting, saveMeetingNotices } from "../lib/meetingNotify";
+import { ensureQuietMeetingItem, groupPushes, meetingThreadKey, notifyMeeting, saveMeetingNotices } from "../lib/meetingNotify";
 
 const databaseUrl = process.env.TASKFLOW_TEST_DATABASE_URL;
 
@@ -110,6 +110,18 @@ describe("meeting notifications on PostgreSQL", { skip: !databaseUrl }, () => {
     assert.ok(writes.every((query) => query.includes("ON CONFLICT")));
   });
 
+  test("a person listed twice gets only the first notice", async () => {
+    const meetingId = await createMeeting();
+    const userId = await createUser();
+    queries.length = 0;
+    await saveMeetingNotices(db, meetingId, [invited(userId, "Câu đầu"), { userId, type: "MEETING_UPDATED", message: "Câu sau" }]);
+    const [item, ...rest] = await itemsFor(userId);
+    assert.equal(rest.length, 0);
+    assert.equal(item.type, "MEETING_INVITED");
+    assert.equal(item.message, "Câu đầu");
+    assert.equal(queries.filter((query) => query.startsWith('INSERT INTO "public"."Notification"')).length, 1);
+  });
+
   test("different meetings and different people stay separate", async () => {
     const meetings = [await createMeeting(), await createMeeting()];
     const people = [await createUser(), await createUser()];
@@ -123,4 +135,21 @@ describe("meeting notifications on PostgreSQL", { skip: !databaseUrl }, () => {
     await notifyMeeting(meetingId, []); // ngoài request, gọi after() sẽ ném lỗi
     assert.equal(await db.notification.count({ where: { meetingId } }), 0);
   });
+});
+
+test("pushes are grouped by type and message, one per person", () => {
+  assert.deepEqual(
+    groupPushes([
+      { userId: "a", type: "MEETING_INVITED", message: "Mời" },
+      { userId: "b", type: "MEETING_INVITED", message: "Mời" },
+      { userId: "a", type: "MEETING_UPDATED", message: "Đổi" },
+      { userId: "c", type: "MEETING_INVITED", message: "Mời ghi biên bản" },
+      { userId: "d", type: "MEETING_UPDATED", message: "Mời" },
+    ]),
+    [
+      { userIds: ["a", "b"], type: "MEETING_INVITED", message: "Mời" },
+      { userIds: ["c"], type: "MEETING_INVITED", message: "Mời ghi biên bản" },
+      { userIds: ["d"], type: "MEETING_UPDATED", message: "Mời" },
+    ]
+  );
 });

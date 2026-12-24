@@ -8,6 +8,27 @@ export function meetingThreadKey(meetingId: string, userId: string): string {
   return `meeting-thread:${meetingId}:${userId}`;
 }
 
+/** Mỗi người một thông báo, mục khai báo trước được giữ như onePerPerson trong meetingNotices */
+function onePerUser(notices: MeetingNotice[]): MeetingNotice[] {
+  const byUser = new Map<string, MeetingNotice>();
+  for (const notice of notices) {
+    if (!byUser.has(notice.userId)) byUser.set(notice.userId, notice);
+  }
+  return [...byUser.values()];
+}
+
+/** Người cùng nhận một câu đi chung một lượt push */
+export function groupPushes(notices: MeetingNotice[]) {
+  const groups = new Map<string, { userIds: string[]; type: MeetingNotice["type"]; message: string }>();
+  for (const { userId, type, message } of onePerUser(notices)) {
+    const key = JSON.stringify([type, message]);
+    const group = groups.get(key);
+    if (group) group.userIds.push(userId);
+    else groups.set(key, { userIds: [userId], type, message });
+  }
+  return [...groups.values()];
+}
+
 /** Sự kiện cần người nhận chú ý: mục trở lại chưa đọc và lên đầu hộp thư */
 export async function saveMeetingNotices(
   db: PrismaClient,
@@ -18,7 +39,7 @@ export async function saveMeetingNotices(
   // Mỗi upsert là một lệnh riêng, không transaction, nên hai lượt gọi không thể khoá chéo nhau.
   // Giữ where một khoá unique, trùng với create, không include: Prisma mới dùng ON CONFLICT.
   await Promise.all(
-    notices.map(({ userId, type, message }) => {
+    onePerUser(notices).map(({ userId, type, message }) => {
       const dedupeKey = meetingThreadKey(meetingId, userId);
       const latest = { type, message, read: false, createdAt: now };
       return db.notification.upsert({
@@ -48,14 +69,16 @@ export async function notifyMeeting(meetingId: string, notices: MeetingNotice[])
   if (notices.length === 0) return;
   await saveMeetingNotices(prisma, meetingId, notices);
   after(async () => {
-    for (const { userId, type, message } of notices) {
-      try {
-        // Import muộn: webPush là "server-only", test chạy bằng node không nạp được.
-        const { deliverPush } = await import("@/lib/webPush");
-        await deliverPush([userId], { type, message, meetingId });
-      } catch {
-        console.warn("Web push delivery could not be completed.");
-      }
-    }
+    await Promise.allSettled(
+      groupPushes(notices).map(async ({ userIds, type, message }) => {
+        try {
+          // Import muộn: webPush là "server-only", test chạy bằng node không nạp được.
+          const { deliverPush } = await import("@/lib/webPush");
+          await deliverPush(userIds, { type, message, meetingId });
+        } catch {
+          console.warn("Web push delivery could not be completed.");
+        }
+      })
+    );
   });
 }
