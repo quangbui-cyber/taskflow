@@ -270,9 +270,9 @@ Bạn có thể nhận thông báo khi:
 
 Thông báo về họp nằm trong khối **Lịch họp** ở đầu danh sách. Bấm vào khối để mở ra.
 
-- Mỗi cuộc họp chỉ có một mục. Khi họp đổi giờ, đổi phòng hoặc bị hủy, mục đó được cập nhật và trở lại chưa đọc.
+- Mỗi cuộc họp chỉ có một mục. Khi họp đổi giờ, đổi phòng hoặc bị hủy, mục đó được cập nhật và trở lại chưa đọc. Người đã từ chối không được báo khi chỉ đổi phòng hoặc link họp.
 - Lời mời có nút **Tham dự** và **Từ chối** ngay trong khối.
-- Người tổ chức thấy số người tham dự, từ chối và chưa trả lời. Chỉ khi có người từ chối thì người tổ chức mới nhận thông báo mới.
+- Người tổ chức thấy số người tham dự, từ chối và chưa trả lời. Khi có người trả lời, chỉ câu từ chối mới tạo thông báo mới cho người tổ chức.
 - Sáng ngày làm việc, mỗi người nhận một lời nhắc chung cho các cuộc họp trong ngày.
 - Thông báo của họp đã kết thúc hoặc đã hủy quá một ngày tự chuyển thành đã đọc, trừ thông báo về biên bản.
 - Lưu lịch họp mà không đổi gì thì không ai nhận thông báo hay email.

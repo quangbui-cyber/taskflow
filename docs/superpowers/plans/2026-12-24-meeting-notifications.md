@@ -377,3 +377,55 @@ Môi trường local không có SMTP và VAPID nên các việc sau chưa kiểm
 - Push đến điện thoại thật khi mời, đổi giờ, từ chối và nhắc họp buổi sáng. Bấm vào mở đúng trang.
 
 Phát hành vào lúc không có cuộc họp nào sắp bắt đầu, vì họp bắt đầu đúng lúc chuyển phiên bản có thể được nhắc ghi biên bản hai lần. Không gọi tay cron `daily-digest` trong ngày phát hành.
+
+### Chạy một lần ngay sau khi lên production
+
+Migration chạy trước khi build xong, nên trong khoảng giữa đó code cũ vẫn gửi email lịch mà không đánh dấu người nhận. Không chạy bước này thì họ sẽ không nhận được thư hủy. Chạy ngay khi bản mới đã nhận truy cập, trước khi có nhiều người sửa lịch.
+
+Thay hai mốc giờ UTC, dạng `2026-12-24 02:00:00`:
+
+- `<MIGRATION_UTC>`: lúc migration bắt đầu, xem bằng `SELECT "started_at" AT TIME ZONE 'UTC' FROM "_prisma_migrations" WHERE "migration_name" = '20261224090000_meeting_notice_state'`.
+- `<GO_LIVE_UTC>`: lúc bản mới bắt đầu nhận truy cập, xem ở trang deployment. Giờ Việt Nam trừ 7 tiếng.
+
+```sql
+BEGIN;
+
+-- Người dự: xét riêng, vì code cũ có thể thêm người vào cuộc họp migration đã đánh dấu.
+UPDATE "MeetingAttendee" AS a
+SET "calendarEmailedAt" = m."createdAt"
+FROM "Meeting" AS m
+WHERE m."id" = a."meetingId"
+  AND a."calendarEmailedAt" IS NULL
+  AND a."createdAt" < TIMESTAMP '<GO_LIVE_UTC>'
+  AND (
+    (m."createdAt" >= TIMESTAMP '<MIGRATION_UTC>' AND m."createdAt" < TIMESTAMP '<GO_LIVE_UTC>')
+    OR (m."updatedAt" >= TIMESTAMP '<MIGRATION_UTC>' AND m."updatedAt" < TIMESTAMP '<GO_LIVE_UTC>')
+  )
+  AND (
+    m."seriesId" IS NULL
+    OR m."sequence" > 0
+    OR NOT EXISTS (
+      SELECT 1 FROM "Meeting" AS earlier
+      WHERE earlier."seriesId" = m."seriesId" AND earlier."startAt" < m."startAt"
+    )
+  );
+
+-- Người tổ chức.
+UPDATE "Meeting" AS m
+SET "calendarEmailedAt" = m."createdAt"
+WHERE m."calendarEmailedAt" IS NULL
+  AND (
+    (m."createdAt" >= TIMESTAMP '<MIGRATION_UTC>' AND m."createdAt" < TIMESTAMP '<GO_LIVE_UTC>')
+    OR (m."updatedAt" >= TIMESTAMP '<MIGRATION_UTC>' AND m."updatedAt" < TIMESTAMP '<GO_LIVE_UTC>')
+  )
+  AND (
+    m."seriesId" IS NULL
+    OR m."sequence" > 0
+    OR NOT EXISTS (
+      SELECT 1 FROM "Meeting" AS earlier
+      WHERE earlier."seriesId" = m."seriesId" AND earlier."startAt" < m."startAt"
+    )
+  );
+
+COMMIT;
+```
