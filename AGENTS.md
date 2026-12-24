@@ -32,3 +32,11 @@ All UI design and front-end code in this repo MUST adhere to `docs/DESIGN_GUIDEL
    - Do not add small explanatory notes, usage instructions, implementation details, or redundant helper text beneath forms and actions (e.g. “Lời chúc hiện trên trang chủ và được gửi vào nhóm Google Chat…”).
    - If a flow needs such a note to be understood, improve the flow and labels. Show concise contextual feedback only when an action succeeds, fails, or requires a decision.
 
+
+<!-- BEGIN:nextjs-agent-upgrade -->
+
+## Next.js upgrade reminders
+
+Upgrade reminders emitted by this project's installed Next.js CLI during `next dev` or `next build` are part of the `experimental.agentUpgrade` workflow. Follow these reminders' instructions while respecting user instructions declining upgrades.
+
+<!-- END:nextjs-agent-upgrade -->

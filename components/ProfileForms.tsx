@@ -43,12 +43,15 @@ export function ProfileInfoForm({
   avatarUrl,
   birthdayDay,
   birthdayMonth,
+  birthdayLocked,
 }: {
   userId: string;
   name: string;
   avatarUrl: string | null;
   birthdayDay: number | null;
   birthdayMonth: number | null;
+  /** Ngày sinh đã có trong hồ sơ nhân sự nên không tự sửa ở đây. */
+  birthdayLocked: boolean;
 }) {
   const [state, formAction, pending] = useActionState<ProfileState, FormData>(
     updateOwnProfile,
@@ -64,7 +67,7 @@ export function ProfileInfoForm({
       <form action={formAction} className="space-y-4 p-5">
         <AvatarUploader id={userId} displayName={name} defaultValue={avatarUrl} />
         <label className="block">
-          <span className="text-xs font-medium text-zinc-500">Tên</span>
+          <span className="text-xs font-medium text-zinc-500">Tên hiển thị</span>
           <input
             name="name"
             required
@@ -74,7 +77,7 @@ export function ProfileInfoForm({
             className="tf-field mt-1.5"
           />
         </label>
-        <fieldset>
+        {!birthdayLocked && <fieldset>
           <legend className="text-xs font-medium text-zinc-500">
             Sinh nhật
           </legend>
@@ -113,7 +116,7 @@ export function ProfileInfoForm({
           <p className="mt-1.5 text-xs text-zinc-500">
             Chỉ lưu ngày và tháng để cả nhà cùng chúc mừng bạn trên trang chủ.
           </p>
-        </fieldset>
+        </fieldset>}
         {state.error && <p className="text-xs text-red-600">{state.error}</p>}
         <div className="flex justify-end">
           <SubmitButton pending={pending} label="Lưu thông tin" icon={Save} />

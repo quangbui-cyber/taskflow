@@ -124,7 +124,7 @@ export const HUBS: Hub[] = [
       { key: "profile", label: "Hồ sơ của tôi", href: "/profile" },
       {
         key: "hr",
-        label: "Hồ sơ nhân sự",
+        label: "Nhân sự",
         href: "/hr",
         visible: (flags) => flags.showHr,
       },
