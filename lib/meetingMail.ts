@@ -107,7 +107,8 @@ function escapeHtml(value: string): string {
 /**
  * Gửi email lời mời / cập nhật / huỷ họp kèm file .ics.
  * Mặc định gửi cho người tổ chức và mọi người được mời; truyền `recipients`
- * để gửi riêng (ví dụ người vừa bị bỏ khỏi danh sách). Gửi được thư mời hay
+ * để gửi riêng (ví dụ người vừa bị bỏ khỏi danh sách). Thư mời và cập nhật không gửi khi họp đã huỷ
+ * hay cho người không còn trong cuộc họp. Gửi được thư mời hay
  * cập nhật thì đánh dấu người nhận (trừ địa chỉ bị từ chối), để thư huỷ sau này chỉ đến đúng những người đó.
  */
 export async function sendMeetingEmail(
@@ -133,6 +134,8 @@ export async function sendMeetingEmail(
     },
   });
   if (!meeting) return { ok: false, error: "Không tìm thấy cuộc họp." };
+  const method = kind === "CANCELLED" || kind === "REMOVED" ? "CANCEL" : "REQUEST";
+  if (method === "REQUEST" && meeting.status !== "SCHEDULED") return { ok: true };
 
   const invited = meeting.attendees
     .filter((attendee) => attendee.user.isActive)
@@ -141,11 +144,11 @@ export async function sendMeetingEmail(
     ...toRecipients([meeting.organizer]).map((organizer) => ({ ...organizer, accepted: true })),
     ...invited,
   ];
-  const mailTo = recipients ?? everyone;
+  const memberIds = new Set([meeting.organizer.id, ...meeting.attendees.map((attendee) => attendee.user.id)]);
+  const mailTo = (recipients ?? everyone).filter((person) => method === "CANCEL" || memberIds.has(person.userId));
   const to = [...new Set(mailTo.map((person) => person.email))];
   if (to.length === 0) return { ok: true };
 
-  const method = kind === "CANCELLED" || kind === "REMOVED" ? "CANCEL" : "REQUEST";
   // Chỉ thư mời lúc tạo họp mang mã gốc: dùng lại mã này thì Gmail coi thư sau là thư lặp và giấu đi.
   const firstMail = kind === "INVITED" && meeting.sequence === 0;
   const when = formatMeetingWhen(meeting.startAt, meeting.endAt);
@@ -225,6 +228,10 @@ ${
     const userIds = mailTo.filter((person) => !rejected.has(person.email.toLowerCase())).map((person) => person.userId);
     await db.meetingAttendee.updateMany({ where: { meetingId, userId: { in: userIds } }, data: { calendarEmailedAt } });
     await db.meeting.updateMany({ where: { id: meetingId, organizerId: { in: userIds } }, data: { calendarEmailedAt } });
+    // Họp bị huỷ trong lúc thư đang gửi: lượt gửi thư huỷ kia chưa thấy ai được đánh dấu, nên gửi ở đây.
+    // Hai lượt trùng giờ có thể gửi hai thư huỷ; thư huỷ không vào lại nhánh này nên không lặp.
+    const current = await db.meeting.findUnique({ where: { id: meetingId }, select: { status: true } });
+    if (current?.status === "CANCELLED") await sendCancellationEmails([meetingId], deliver, db);
   }
   return result;
 }

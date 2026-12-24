@@ -220,7 +220,9 @@ export function meetingInboxBlock(items: MeetingInboxItem[], now: Date): { summa
       awaitingReply: awaitingReply(item, now),
       details:
         item.live &&
-        [formatMeetingWhen(item.live.startAt, item.live.endAt), item.live.roomName].filter(Boolean).join(" · "),
+        [item.live.cancelled && "Đã hủy", formatMeetingWhen(item.live.startAt, item.live.endAt), item.live.roomName]
+          .filter(Boolean)
+          .join(" · "),
       replies: replyCounts(item),
     })),
   };

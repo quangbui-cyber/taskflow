@@ -6,9 +6,9 @@ import { PrismaClient } from "@prisma/client";
 import type { EmailMessage, EmailResult } from "../lib/email";
 import { sendCancellationEmails, sendMeetingEmail, sendMeetingEmails, type MeetingMail } from "../lib/meetingMail";
 import { invitationNotices, updateNotices, type MeetingNotice } from "../lib/meetingNotices";
-import { ensureQuietMeetingItem, groupPushes, meetingThreadKey, notifyMeeting, saveMeetingNotices, saveMeetingResponse } from "../lib/meetingNotify";
+import { ensureQuietMeetingItem, groupPushes, meetingThreadKey, notifyMeeting, readCancelledSessions, saveMeetingNotices, saveMeetingResponse } from "../lib/meetingNotify";
 import { nextMeetingStartPromptAt, sendMeetingStartPrompts } from "../lib/meetingStartPrompts";
-import { autoReadPastMeetings, countUnread, loadMeetingInbox, markInboxItemRead, markMeetingRead } from "../lib/notificationInbox";
+import { autoReadPastMeetings, countUnread, loadMeetingInbox, markInboxItemRead, markMeetingRead, meetingInboxSummary } from "../lib/notificationInbox";
 
 const databaseUrl = process.env.TASKFLOW_TEST_DATABASE_URL;
 
@@ -491,6 +491,82 @@ describe("meeting notifications on PostgreSQL", { skip: !databaseUrl }, () => {
     }
   });
 
+  test("correcting a decline keeps the item unread while someone else is declined", async () => {
+    const { id, organizerId, respond, an } = await responseSetup();
+    const binh = { id: await createUser(), name: "Bình" };
+    await db.meetingAttendee.create({ data: { meetingId: id, userId: binh.id, response: "DECLINED" } });
+    await respond(binh, "DECLINED");
+    await respond(an, "DECLINED");
+    await respond(an, "ACCEPTED");
+    const [item, ...rest] = await itemsFor(organizerId);
+    assert.equal(rest.length, 0);
+    assert.deepEqual([item.message, item.read], ["An sẽ tham dự cuộc họp “Kickoff”", false]);
+
+    await db.meetingAttendee.updateMany({ where: { meetingId: id }, data: { response: "ACCEPTED" } });
+    await respond(an, "DECLINED");
+    await respond(an, "ACCEPTED");
+    assert.equal((await itemsFor(organizerId))[0].read, true);
+  });
+
+  /** Database không ghi được thông báo nào */
+  const unsaved = () => {
+    const fail = () => Promise.reject(new Error("save failed for Lan"));
+    return new Proxy(db, {
+      get: (target, property) =>
+        property === "notification" ? { upsert: fail, createMany: fail, updateMany: fail } : Reflect.get(target, property),
+    });
+  };
+
+  test("a notification that could not be saved is still pushed", async (t) => {
+    const { id, organizerId, an } = await responseSetup();
+    const warnings = t.mock.method(console, "warn", () => {});
+    const pushed: unknown[] = [];
+    const notices = [invited(organizerId)];
+    await notifyMeeting(id, notices, unsaved(), (...args) => void pushed.push(args));
+    assert.deepEqual(pushed, [[id, notices]]);
+
+    const meeting = { id, title: "Kickoff", organizerId };
+    const [declined, ...rest] = await saveMeetingResponse(unsaved(), meeting, an, "DECLINED");
+    assert.equal(rest.length, 0);
+    assert.equal(declined.message, "An từ chối tham dự cuộc họp “Kickoff”");
+    assert.deepEqual(await saveMeetingResponse(unsaved(), meeting, an, "ACCEPTED"), []);
+
+    assert.deepEqual(warnings.mock.calls.map((call) => call.arguments), Array(3).fill(["A meeting notification could not be saved."]));
+    await assert.rejects(saveMeetingNotices(unsaved(), id, notices), /save failed/);
+  });
+
+  test("a cancelled series leaves one unread item per person", async () => {
+    const now = new Date();
+    const [organizerId, userId, outsiderId] = [await createUser(), await createUser(), await createUser()];
+    const ids: string[] = [];
+    for (let day = 1; day <= 4; day++) {
+      const startAt = new Date(now.getTime() + day * 24 * hour);
+      const { id } = await db.meeting.create({
+        data: { title: "Họp tuần", organizerId, startAt, endAt: new Date(startAt.getTime() + hour), attendees: { create: { userId } } },
+      });
+      await saveMeetingNotices(db, id, [
+        { userId, type: "MEETING_UPDATED", message: "Đổi giờ" },
+        { userId: organizerId, type: "MEETING_RESPONSE", message: "An từ chối" },
+        { userId: outsiderId, type: "MEETING_CANCELLED", message: "Bạn không còn trong danh sách tham dự" },
+      ]);
+      ids.push(id);
+    }
+    const [first, second, third, kept] = ids;
+    await db.meeting.updateMany({ where: { id: { in: [first, second, third] } }, data: { status: "CANCELLED", cancelledAt: now } });
+    await saveMeetingNotices(db, first, [organizerId, userId].map((person) => ({ userId: person, type: "MEETING_CANCELLED", message: "Hủy 3 buổi" })));
+    await readCancelledSessions(db, [second, third], [organizerId, userId]);
+
+    for (const person of [organizerId, userId]) {
+      const unread = await db.notification.findMany({ where: { userId: person, read: false }, select: { meetingId: true } });
+      assert.deepEqual(unread.map((row) => row.meetingId).sort(), [first, kept].sort());
+      const items = (await loadMeetingInbox(db, person, "all")).filter((item) => item.meetingId !== kept);
+      assert.equal(items.length, 3);
+      assert.equal(meetingInboxSummary(items, now), "1 đã hủy");
+    }
+    // Người đã bị bỏ khỏi các buổi không nhận tin hủy, nên tin của họ giữ nguyên.
+    assert.equal(await unreadCount(outsiderId), 4);
+  });
+
   test("an organizer answering their own meeting notifies nobody", async () => {
     const { id, organizerId, respond } = await responseSetup();
     for (const response of ["ACCEPTED", "DECLINED"] as const) {
@@ -539,7 +615,8 @@ describe("meeting notifications on PostgreSQL", { skip: !databaseUrl }, () => {
   });
 
   describe("calendar mail", () => {
-    const smtp = { SMTP_USER: "lich@creativestation.test", SMTP_APP_PASSWORD: "made-up" };
+    // Máy chủ không kết nối được: test lỡ quên truyền deliver cũng không gửi thư thật.
+    const smtp = { SMTP_USER: "lich@creativestation.test", SMTP_APP_PASSWORD: "made-up", SMTP_HOST: "127.0.0.1", SMTP_PORT: "1" };
     const previous = Object.keys(smtp).map((name) => [name, process.env[name]] as const);
     before(() => void Object.assign(process.env, smtp));
     after(() => {
@@ -662,6 +739,47 @@ describe("meeting notifications on PostgreSQL", { skip: !databaseUrl }, () => {
       assert.deepEqual(await mailed(), [organizer.id, b.userId].sort());
       await sendMeetingEmails([invite], async () => refused, db);
       assert.equal(warnings.mock.callCount(), 1);
+    });
+
+    const cancel = (id: string) => db.meeting.update({ where: { id }, data: { status: "CANCELLED", sequence: { increment: 1 } } });
+
+    test("an invitation or update after the cancellation is not sent", async () => {
+      const { id, people, mailed } = await mailSetup(1);
+      const { sent, deliver } = mailbox();
+      await cancel(id);
+      await sendCancellationEmails([id], deliver, db);
+      assert.deepEqual(await sendMeetingEmail({ meetingId: id, kind: "INVITED" }, deliver, db), { ok: true });
+      assert.deepEqual(await sendMeetingEmail({ meetingId: id, kind: "UPDATED", recipients: people }, deliver, db), { ok: true });
+      assert.equal(sent.length, 0);
+      assert.deepEqual(await mailed(), []);
+    });
+
+    test("a cancellation while the invitation is being sent still reaches the invited", async () => {
+      const { id, organizer, people: [a, b] } = await mailSetup(2);
+      const { sent, deliver } = mailbox();
+      const recipients = [{ userId: organizer.id, name: organizer.name, email: organizer.email }, a];
+      const slow = async (message: EmailMessage) => {
+        const result = await deliver(message);
+        if (message.calendar?.method === "REQUEST") {
+          await cancel(id);
+          await sendCancellationEmails([id], deliver, db); // chưa ai được đánh dấu nên không gửi được cho ai
+        }
+        return result;
+      };
+      assert.deepEqual(await sendMeetingEmail({ meetingId: id, kind: "INVITED", recipients }, slow, db), { ok: true });
+      assert.deepEqual(sent.map((message) => message.calendar?.method), ["REQUEST", "CANCEL"]);
+      assert.deepEqual(sent.map((message) => message.to), [[organizer.email, a.email], [organizer.email, a.email]]);
+      assert.ok(!sent.some((message) => message.to.includes(b.email)));
+    });
+
+    test("a person removed before the mail goes out gets no late update", async () => {
+      const { id, people: [a, b], mailed } = await mailSetup(2);
+      const { sent, deliver } = mailbox();
+      await db.meetingAttendee.deleteMany({ where: { meetingId: id, userId: b.userId } });
+      await sendMeetingEmail({ meetingId: id, kind: "UPDATED", recipients: [a, b] }, deliver, db);
+      assert.deepEqual(await sendMeetingEmail({ meetingId: id, kind: "INVITED", recipients: [b] }, deliver, db), { ok: true });
+      assert.deepEqual(sent.map((message) => message.to), [[a.email]]);
+      assert.deepEqual(await mailed(), [a.userId]);
     });
 
     test("cancelling several meetings mails each one that was mailed before", async () => {

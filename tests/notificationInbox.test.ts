@@ -119,6 +119,10 @@ test("the block shows time and room only when the meeting is visible", () => {
     replies: null,
   });
   assert.equal(entry({}).details, "10:00 – 11:00, Thứ Sáu, 25/12/2026");
+  assert.equal(
+    entry({ live: live({ roomName: "Phòng Lớn", cancelled: true }) }).details,
+    "Đã hủy · 10:00 – 11:00, Thứ Sáu, 25/12/2026 · Phòng Lớn"
+  );
   const hidden = entry({ live: null });
   assert.deepEqual([hidden.awaitingReply, hidden.details, hidden.replies], [false, null, null]);
 });

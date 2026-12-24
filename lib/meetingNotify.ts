@@ -29,6 +29,15 @@ export function groupPushes(notices: MeetingNotice[]) {
   return [...groups.values()];
 }
 
+/** Thao tác chính đã lưu xong: lỗi ghi thông báo chỉ cảnh báo, không kèm nội dung hay tên người */
+export async function saveQuietly(save: () => Promise<void>): Promise<void> {
+  try {
+    await save();
+  } catch {
+    console.warn("A meeting notification could not be saved.");
+  }
+}
+
 /** Sự kiện cần người nhận chú ý: mục trở lại chưa đọc và lên đầu hộp thư */
 export async function saveMeetingNotices(
   db: PrismaClient,
@@ -64,7 +73,15 @@ export async function ensureQuietMeetingItem(
   });
 }
 
-/** Người dự trả lời: cập nhật mục của người tổ chức và trả về các thông báo cần push */
+/** Huỷ cả chuỗi chỉ báo ở một buổi: mục của các buổi huỷ còn lại thành đã đọc */
+export async function readCancelledSessions(db: PrismaClient, meetingIds: string[], userIds: string[]): Promise<void> {
+  await db.notification.updateMany({
+    where: { meetingId: { in: meetingIds }, userId: { in: userIds }, read: false },
+    data: { read: true },
+  });
+}
+
+/** Người dự trả lời: cập nhật mục của người tổ chức và trả về các thông báo cần push, kể cả khi không lưu được */
 export async function saveMeetingResponse(
   db: PrismaClient,
   meeting: { id: string; title: string; organizerId: string },
@@ -79,31 +96,42 @@ export async function saveMeetingResponse(
   });
   const declined = notice("từ chối");
   if (response === "DECLINED") {
-    await saveMeetingNotices(db, meeting.id, [declined]);
+    await saveQuietly(() => saveMeetingNotices(db, meeting.id, [declined]));
     return [declined];
   }
   // Nhận lời chỉ hiện trong số đếm; từ chối mới cần người tổ chức chú ý.
   const accepted = notice("sẽ");
-  await ensureQuietMeetingItem(db, meeting.id, accepted);
-  // Đổi ý: sửa câu từ chối của chính người này; mục đã bị sự kiện khác ghi đè thì giữ nguyên.
-  await db.notification.updateMany({
-    where: {
-      dedupeKey: meetingThreadKey(meeting.id, meeting.organizerId),
-      type: declined.type,
-      message: declined.message,
-    },
-    data: { message: accepted.message, read: true },
+  await saveQuietly(async () => {
+    await ensureQuietMeetingItem(db, meeting.id, accepted);
+    // Còn người khác từ chối thì mục giữ trạng thái chưa đọc, vì câu của họ có thể đã bị câu này ghi đè.
+    const othersDeclined = await db.meetingAttendee.count({
+      where: { meetingId: meeting.id, response: "DECLINED", userId: { not: responder.id } },
+    });
+    // Đổi ý: sửa câu từ chối của chính người này; mục đã bị sự kiện khác ghi đè thì giữ nguyên.
+    await db.notification.updateMany({
+      where: {
+        dedupeKey: meetingThreadKey(meeting.id, meeting.organizerId),
+        type: declined.type,
+        message: declined.message,
+      },
+      data: { message: accepted.message, ...(othersDeclined === 0 && { read: true }) },
+    });
   });
   return [];
 }
 
-/** Lưu mục họp rồi gửi push sau khi trả response */
-export async function notifyMeeting(meetingId: string, notices: MeetingNotice[]): Promise<void> {
-  await saveMeetingNotices(prisma, meetingId, notices);
-  pushMeetingNotices(meetingId, notices);
+/** Lưu mục họp rồi gửi push sau khi trả response; lưu lỗi vẫn gửi push */
+export async function notifyMeeting(
+  meetingId: string,
+  notices: MeetingNotice[],
+  db: PrismaClient = prisma,
+  push: typeof pushMeetingNotices = pushMeetingNotices
+): Promise<void> {
+  await saveQuietly(() => saveMeetingNotices(db, meetingId, notices));
+  push(meetingId, notices);
 }
 
-/** Gửi push cho các thông báo đã lưu, sau khi trả response */
+/** Gửi push cho các thông báo, sau khi trả response */
 export function pushMeetingNotices(meetingId: string, notices: MeetingNotice[]): void {
   if (notices.length === 0) return;
   after(async () => {
