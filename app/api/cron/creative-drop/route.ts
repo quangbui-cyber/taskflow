@@ -1,7 +1,6 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { creativeEnabled } from "@/lib/features";
-import { ensureInitialCreativeArticles } from "@/lib/creativeSeed";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -15,7 +14,7 @@ export async function GET(req: Request) {
   const cronSecret = process.env.CRON_SECRET;
   const authHeader = req.headers.get("authorization");
 
-  if (cronSecret && authHeader !== `Bearer ${cronSecret}`) {
+  if (!cronSecret || authHeader !== `Bearer ${cronSecret}`) {
     return new Response("Unauthorized", { status: 401 });
   }
 
@@ -25,8 +24,6 @@ export async function GET(req: Request) {
   }).format(new Date());
   const todayVn = new Date(`${vnDateStr}T00:00:00.000Z`);
 
-  await ensureInitialCreativeArticles();
-
   // Tìm các bài viết SCHEDULED đến hạn hoặc quá hạn chưa mở
   const dueArticles = await prisma.creativeArticle.findMany({
     where: {
@@ -34,6 +31,7 @@ export async function GET(req: Request) {
       publishedDate: { lte: todayVn },
       titleVi: { not: null },
     },
+    select: { id: true, slug: true, originalTitle: true, titleVi: true },
     orderBy: { publishedDate: "asc" },
   });
 
@@ -48,11 +46,12 @@ export async function GET(req: Request) {
   const publishedArticles = [];
 
   for (const article of dueArticles) {
-    await prisma.creativeArticle.update({
-      where: { id: article.id },
+    const updated = await prisma.creativeArticle.updateMany({
+      where: { id: article.id, status: "SCHEDULED", publishedDate: { lte: todayVn }, titleVi: { not: null } },
       data: { status: "PUBLISHED" },
     });
 
+    if (!updated.count) continue;
     publishedArticles.push({
       slug: article.slug,
       title: article.originalTitle,

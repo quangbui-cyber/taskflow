@@ -9,6 +9,7 @@ export type ActiveSection =
   | "meetings"
   | "documents"
   | "projects"
+  | "dossiers"
   | "suppliers"
   | "mail"
   | "team"
@@ -32,6 +33,8 @@ export type NavFlags = {
   showMeetings: boolean;
   showRevenue: boolean;
   showSuppliers: boolean;
+  /** Hồ sơ thanh toán: Admin, Account, Kế toán. */
+  showDossiers?: boolean;
   /** Admin hoặc người phụ trách nhân sự. */
   showHr: boolean;
   showCreative?: boolean;
@@ -87,6 +90,12 @@ export const HUBS: Hub[] = [
     href: "/projects",
     sections: [
       { key: "projects", label: "Danh sách dự án", href: "/projects" },
+      {
+        key: "dossiers",
+        label: "Hồ sơ",
+        href: "/dossiers",
+        visible: (flags) => flags.showDossiers ?? false,
+      },
       {
         key: "suppliers",
         label: "Nhà cung cấp",

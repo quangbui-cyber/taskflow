@@ -3,6 +3,9 @@ import { afterEach, test } from "node:test";
 import { meetingRecapsEnabled } from "../lib/features";
 import {
   RECAP_STALE_MS,
+  RECAP_AUDIO_KEEP_MS,
+  hasUsableTranscript,
+  shouldRemoveRecapAudio,
   buildRecapPrompt,
   RECAP_UNCLEAR_TEXT,
   badTranscriptWindows,
@@ -206,6 +209,23 @@ test("echoed hints and garbled lines are spotted, real lines that mention names 
   assert.equal(transcriptSegmentIssue("KPI của IC team là 6x3m, CEO duyệt", realHint), null);
   // Gọi tên vài người trong câu thật vẫn giữ.
   assert.equal(transcriptSegmentIssue("Duy Quang với Tuyết Lê chốt nhé", realHint), null);
+});
+
+test("a fully unclear first pass remains downloadable even if the worker stops before retry", () => {
+  const hint = transcriptionHintWords("Họp", []);
+  const failed = [{ start: 0, end: 60, text: "Biên bản cuộc họp Người tham dự" }];
+  const transcript = formatTranscript(mergeRecoveredSegments(failed, hint, failed));
+  assert.match(transcript, /không nghe rõ/);
+  const createdAt = new Date("2026-12-01");
+  for (const text of [null, "", transcript, transcript + "\n[01:00] Người 2: ...", "[00:00]"]) {
+    const recap = { createdAt, processingStartedAt: null, transcript: text };
+    assert.equal(hasUsableTranscript(text), false);
+    assert.equal(shouldRemoveRecapAudio(recap, new Date(+createdAt + RECAP_AUDIO_KEEP_MS - 1)), false);
+    assert.equal(shouldRemoveRecapAudio(recap, new Date(+createdAt + RECAP_AUDIO_KEEP_MS)), true);
+  }
+  const partial = transcript + "\n[01:00] Người 2: Gửi báo giá.";
+  assert.equal(shouldRemoveRecapAudio({ transcript: partial, createdAt, processingStartedAt: createdAt }, createdAt), true);
+  assert.equal(hasUsableTranscript("Nội dung cũ"), true);
 });
 
 test("stored transcripts get the bad lines replaced by an unclear range, for regenerate", () => {
@@ -563,6 +583,26 @@ test("an unusable Gemini answer is retried once, then reported", async () => {
   await assert.rejects(
     summarizeTranscript({ system: "S", user: "U", env: env({ GEMINI_API_KEY: "k" }) }),
     /Viết lại/
+  );
+});
+
+test("an empty Gemini balance (402) is named, not retried, and does not use up quota", async () => {
+  const calls = mockFetch([json({ error: { code: 402, message: "Your prepayment credits are depleted." } }, 402)]);
+  await assert.rejects(
+    summarizeTranscript({ system: "S", user: "U", env: env({ GEMINI_API_KEY: "k" }) }),
+    (error) => error instanceof RecapServiceError && /hết tiền/.test(error.message) && error.billed === false
+  );
+  assert.equal(calls.length, 1);
+});
+
+test("a rejection after a paid Gemini answer still counts as billed", async () => {
+  mockFetch([
+    json({ candidates: [{ content: { parts: [{ text: "không phải JSON" }] } }] }),
+    json({ error: { code: 402, message: "depleted" } }, 402),
+  ]);
+  await assert.rejects(
+    summarizeTranscript({ system: "S", user: "U", env: env({ GEMINI_API_KEY: "k" }) }),
+    (error) => error instanceof RecapServiceError && error.billed === true
   );
 });
 

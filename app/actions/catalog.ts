@@ -147,15 +147,17 @@ export async function deleteClient(id: string): Promise<CatalogState> {
   await requireAdmin();
   const refusal = "Khách đã có dữ liệu CRM. Dùng Gộp khách để gộp vào khách khác.";
   try {
-    const deleted = await prisma.$transaction(async (tx) => {
+    const blocked = await prisma.$transaction(async (tx) => {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${id}))`;
       await tx.$queryRaw`SELECT id FROM "Client" WHERE id = ${id} FOR UPDATE`;
       // Chặn xóa dữ liệu CRM; khách danh mục thuần vẫn xóa được.
-      if (await clientHasCrmData(tx, id)) return false;
+      if (await clientHasCrmData(tx, id)) return refusal;
+      const dossiers = await tx.dossier.count({ where: { clientId: id } });
+      if (dossiers > 0) return `Client đang có ${dossiers} hồ sơ thanh toán nên không xoá được.`;
       await tx.client.delete({ where: { id } });
-      return true;
+      return null;
     });
-    if (!deleted) return { error: refusal };
+    if (blocked) return { error: blocked };
   } catch (error) {
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2003") return { error: refusal };
     throw error;

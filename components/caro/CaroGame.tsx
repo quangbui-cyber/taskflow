@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useEffectEvent, useCallback, useSyncExternalStore } from "react";
+import React, { useState, useEffect, useSyncExternalStore, useCallback, useEffectEvent } from "react";
 import {
   createEmptyBoard,
   checkWin,
@@ -48,7 +48,7 @@ export default function CaroGame({ initialRoomCode = null }: CaroGameProps) {
   // Chỉ có 2 chế độ: "ai" (Chơi với máy) và "online" (Chơi online)
   const [mode, setMode] = useState<GameMode>(initialRoomCode ? "online" : "ai");
   const [difficulty, setDifficulty] = useState<AiDifficulty>("hard");
-  const soundOn = useSyncExternalStore(caroSound.subscribe, () => caroSound.isEnabled(), () => true);
+  const soundOn = useSyncExternalStore(caroSound.subscribe, caroSound.isEnabled, () => true);
 
   // Trạng thái đã bấm Bắt đầu hay chưa
   const [isAiStarted, setIsAiStarted] = useState(false);
@@ -75,17 +75,15 @@ export default function CaroGame({ initialRoomCode = null }: CaroGameProps) {
   const [scoreO, setScoreO] = useState(0);
 
   // Online state
-  const [onlineRoomCode, setOnlineRoomCode] = useState<string | null>(initialRoomCode);
+  const [onlineRoomCode, setOnlineRoomCode] = useState<string | null>(null);
   const [onlineGame, setOnlineGame] = useState<OnlineGameState | null>(null);
   const [myRole, setMyRole] = useState<Player | null>(null);
   const [roomInput, setRoomInput] = useState("");
-  const [isJoining, setIsJoining] = useState(!!initialRoomCode);
+  const [isJoining, setIsJoining] = useState(Boolean(initialRoomCode));
   const [copiedLink, setCopiedLink] = useState(false);
   const [onlineError, setOnlineError] = useState<string | null>(null);
 
-  const handleToggleSound = () => {
-    caroSound.toggle();
-  };
+  const handleToggleSound = () => caroSound.toggle();
 
   // Hàm Bắt đầu / Ván mới với AI
   const handleStartAi = useCallback(() => {
@@ -234,36 +232,41 @@ export default function CaroGame({ initialRoomCode = null }: CaroGameProps) {
     }
   };
 
-  const completeJoin = useCallback((res: Awaited<ReturnType<typeof joinOnlineGame>>) => {
+  const applyJoin = useCallback((res: Awaited<ReturnType<typeof joinOnlineGame>>) => {
     setIsJoining(false);
     if (res.success && res.game) {
       setOnlineRoomCode(res.game.code);
       setOnlineGame(res.game);
       setMyRole(res.role || "O");
       setTimeLeft(15);
+      setTimeoutMessage(null);
+      setOnlineError(null);
     } else {
       setOnlineError(res.error || "Không thể vào phòng.");
     }
   }, []);
 
-  const handleJoinRoom = async (codeToJoin?: string) => {
-    const code = (codeToJoin || roomInput).trim().toUpperCase();
-    if (!code) return;
+  const handleJoinRoom = async () => {
+    const code = roomInput.trim().toUpperCase();
+    if (!code || isJoining) return;
     setIsJoining(true);
     setOnlineError(null);
-    setTimeoutMessage(null);
-    completeJoin(await joinOnlineGame(code));
+    try {
+      applyJoin(await joinOnlineGame(code));
+    } catch {
+      applyJoin({ success: false });
+    }
   };
 
-  // Tự động vào phòng nếu có initialRoomCode trong URL
   useEffect(() => {
     if (!initialRoomCode) return;
-    let active = true;
-    joinOnlineGame(initialRoomCode.trim().toUpperCase()).then((result) => {
-      if (active) completeJoin(result);
-    });
-    return () => { active = false; };
-  }, [initialRoomCode, completeJoin]);
+    let cancelled = false;
+    joinOnlineGame(initialRoomCode.trim().toUpperCase()).then(
+      (res) => { if (!cancelled) applyJoin(res); },
+      () => { if (!cancelled) applyJoin({ success: false }); }
+    );
+    return () => { cancelled = true; };
+  }, [initialRoomCode, applyJoin]);
 
   // Polling đồng bộ phòng Online mỗi 1.2s
   useEffect(() => {
@@ -273,6 +276,11 @@ export default function CaroGame({ initialRoomCode = null }: CaroGameProps) {
     const interval = setInterval(async () => {
       const res = await getOnlineGame(onlineRoomCode);
       if (isMounted && res.success && res.game) {
+        if (res.game.updatedAt === onlineGame?.updatedAt) return;
+        if (res.game.status === "PLAYING" && onlineGame?.status !== "PLAYING") {
+          setTimeLeft(15);
+          setTimeoutMessage(null);
+        }
         // Kiểm tra xem có nước đi mới không
         if (
           onlineGame &&
@@ -346,26 +354,9 @@ export default function CaroGame({ initialRoomCode = null }: CaroGameProps) {
   // Biểu tượng khi hover: Ai nắm X thấy X, ai nắm O thấy O
   const effectiveHoverSymbol: Player = isOnlineActive ? (myRole || "X") : "X";
 
-  const turnKey = `${mode}:${onlineRoomCode}:${activeTurn}:${currentLastMove?.r}:${currentLastMove?.c}`;
-  const [previousTurnKey, setPreviousTurnKey] = useState(turnKey);
-  if (previousTurnKey !== turnKey) {
-    setPreviousTurnKey(turnKey);
-    setTimeLeft(15);
-  }
-
-  // Xử lý khi hết 15 giây (xử thua do hết giờ)
-  const onTimerTick = useEffectEvent(() => {
-    if (!timerEnabled || activeWinner || timeLeft === 0) return;
-    if (mode === "ai" && !isAiStarted) return;
-    if (mode === "online" && (!onlineGame || onlineGame.status !== "PLAYING")) return;
-
-    if (timeLeft > 1) {
-      if (timeLeft <= 6) caroSound.playTick();
-      setTimeLeft(timeLeft - 1);
-      return;
-    }
-    setTimeLeft(0);
-
+  // Không đặt lại bộ đếm khi nhận cùng nước cờ qua polling.
+  const onlineStatus = onlineGame?.status;
+  const expireTurn = useEffectEvent(() => {
     caroSound.playTimeout();
 
     if (mode === "ai") {
@@ -392,16 +383,21 @@ export default function CaroGame({ initialRoomCode = null }: CaroGameProps) {
     }
   });
 
-  const onlineStatus = onlineGame?.status;
-  // Bộ đếm ngược 15s
   useEffect(() => {
     if (!timerEnabled || activeWinner) return;
     if (mode === "online" && onlineStatus !== "PLAYING") return;
     if (mode === "ai" && (!isAiStarted || isAiThinking)) return;
-
-    const interval = setInterval(() => onTimerTick(), 1000);
-    return () => clearInterval(interval);
-  }, [timerEnabled, activeWinner, mode, onlineStatus, turnKey, isAiThinking, isAiStarted]);
+    const timeout = setTimeout(() => {
+      if (timeLeft <= 1) {
+        setTimeLeft(0);
+        expireTurn();
+      } else {
+        if (timeLeft <= 6) caroSound.playTick();
+        setTimeLeft(timeLeft - 1);
+      }
+    }, 1000);
+    return () => clearTimeout(timeout);
+  }, [timeLeft, timerEnabled, activeWinner, mode, onlineStatus, activeTurn, isAiThinking, isAiStarted]);
 
 
   // --- Dữ liệu hiển thị ---

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { googleDocName, projectYear, sharingChanges, ownerFolderKeys, rekeyPlan } from "../lib/driveStorage";
-import { parseUploadRequest } from "../lib/driveUpload";
+import { parseUploadRequest, signUploadTicket, verifyUploadTicket } from "../lib/driveUpload";
 import { GOOGLE_DOC_MIME_TYPE, driveFolderName, driveViewUrl, needsReaderShare } from "../lib/googleDrive";
 import { MAX_DRIVE_FILE_SIZE, MAX_PROJECT_FILE_SIZE, validateUploadMeta } from "../lib/projectFiles";
 import { downloadName, storedFileDriveUrl } from "../lib/storedFileResponse";
@@ -78,4 +78,21 @@ test("opening a Drive file shares it only with people who have no access yet", (
   assert.equal(needsReaderShare(permissions, "Lan@CreativeStation.vn"), false);
   assert.equal(needsReaderShare(permissions, "quang.bui@creativestation.vn"), true);
   assert.equal(needsReaderShare([], "quang.bui@creativestation.vn"), true);
+});
+
+test("upload tickets keep dossiers ownerless and still require an owner elsewhere", async () => {
+  const previous = process.env.SESSION_SECRET;
+  process.env.SESSION_SECRET = "synthetic-upload-ticket-secret-for-tests";
+  try {
+    const base = { name: "a.pdf", mimeType: "application/pdf", size: 1, folderId: "f1", userId: "u1" };
+    const dossier = await verifyUploadTicket(await signUploadTicket({ ...base, target: { type: "dossier", dossierId: "d1", step: "INVOICE" } }));
+    assert.equal(dossier.ownerKind, undefined);
+    assert.equal(dossier.ownerId, undefined);
+    const project = await verifyUploadTicket(await signUploadTicket({ ...base, target: { type: "project", projectId: "p1" }, projectId: "p1" }));
+    assert.deepEqual([project.ownerKind, project.ownerId], ["PROJECT", "p1"]);
+    await assert.rejects(signUploadTicket({ ...base, target: { type: "project", projectId: "p1" } }).then(verifyUploadTicket), /Invalid upload owner/);
+  } finally {
+    if (previous === undefined) delete process.env.SESSION_SECRET;
+    else process.env.SESSION_SECRET = previous;
+  }
 });

@@ -20,6 +20,7 @@ import {
   meetingRecorderId,
   canOpenMeetingRecap,
   canReadMeetingRecap,
+  hasUsableTranscript,
   isRecapStale,
   recapExportContent,
   recapStartBlockReason,
@@ -96,6 +97,7 @@ export default async function MeetingRecapPage({
   const ownerLabel = owner?.kind === "CLIENT" ? "Khách hàng" : owner?.kind === "OPPORTUNITY" ? "Cơ hội" : "Dự án";
   const crmOn = await crmAllowed(user);
   const recap = meeting.recap;
+  const usableTranscript = canManage && hasUsableTranscript(recap?.transcript);
   const readable = canReadMeetingRecap(meeting, recap, user);
   const canSeeDraft = Boolean(recap?.sentAt) && (canManage || readable) && (owner?.kind === "CLIENT" || owner?.kind === "OPPORTUNITY");
   const crmActor = crmOn && (canManage || canSeeDraft) ? await loadCrmActor(user) : null;
@@ -264,13 +266,13 @@ export default async function MeetingRecapPage({
                     stage: canManage ? recap.stage : null,
                     error: canManage ? recap.error : null,
                     content: visibleContent ?? null,
-                    transcript: canManage ? recap.transcript : null,
+                    transcript: usableTranscript ? recap.transcript : null,
                     audioName: canManage ? recap.audioName : null,
                     audioSeconds: canManage ? recap.audioSeconds : null,
                     sentAt: recap.sentAt?.toISOString() ?? null,
                     savedToProject: Boolean(meeting.projectId && recap.projectFileId),
                     updatedAt: (canManage ? recap.updatedAt : recap.sentAt ?? meeting.createdAt).toISOString(),
-                    hasAudio: canManage && Boolean(recap.audioPathname) && !recap.transcript,
+                    hasAudio: canManage && Boolean(recap.audioPathname) && !usableTranscript,
                     stale: canManage && isRecapStale(recap, now),
                   }
                 : null

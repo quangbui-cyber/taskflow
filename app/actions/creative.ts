@@ -3,12 +3,21 @@
 import { revalidatePath } from "next/cache";
 import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { creativeEnabled } from "@/lib/features";
+
+async function isPublished(id: string) {
+  return creativeEnabled() && Boolean(await prisma.creativeArticle.findUnique({
+    where: { id, status: "PUBLISHED" },
+    select: { id: true },
+  }));
+}
 
 export async function toggleLikeArticle(articleId: string) {
   const user = await getCurrentUser();
   if (!user) {
     return { liked: false, likeCount: 0, requireLogin: true };
   }
+  if (!(await isPublished(articleId))) return { liked: false, likeCount: 0, requireLogin: false };
 
   const existing = await prisma.articleReader.findUnique({
     where: {
@@ -55,6 +64,7 @@ export async function toggleSaveArticle(articleId: string) {
   if (!user) {
     return { saved: false, requireLogin: true };
   }
+  if (!(await isPublished(articleId))) return { saved: false, requireLogin: false };
 
   const existing = await prisma.articleReader.findUnique({
     where: {
@@ -94,6 +104,7 @@ export async function markArticleAsRead(articleId: string) {
   if (!user) {
     return { success: false, requireLogin: true };
   }
+  if (!(await isPublished(articleId))) return { success: false, requireLogin: false };
 
   await prisma.articleReader.upsert({
     where: {

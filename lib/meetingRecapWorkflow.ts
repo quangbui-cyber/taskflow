@@ -5,6 +5,7 @@ import { MEETING_RECAPS_DISABLED_MESSAGE, meetingRecapsEnabled } from "@/lib/fea
 import {
   RECAP_MAX_AUDIO_BYTES,
   canManageMeetingRecap,
+  hasUsableTranscript,
   isRecapAudioPathname,
   recapStartBlockReason,
 } from "@/lib/meetingRecap";
@@ -128,7 +129,7 @@ export async function retryMeetingRecapTranscription(
   const blocked = recapStartBlockReason(meeting, user);
   if (blocked || !meeting) return { success: false, error: blocked ?? "Không tìm thấy cuộc họp.", status: 409 };
   const recap = meeting.recap;
-  if (!recap?.audioPathname || recap.transcript) {
+  if (!recap?.audioPathname || hasUsableTranscript(recap.transcript)) {
     return { success: false, error: "File ghi âm không còn. Hãy tải file lên lại.", status: 409 };
   }
 
@@ -148,9 +149,10 @@ export async function retryMeetingRecapTranscription(
       status: recap.status,
       processingStartedAt: recap.processingStartedAt,
       audioPathname: recap.audioPathname,
-      transcript: null,
+      transcript: recap.transcript,
     },
     data: {
+      transcript: null,
       status: "PROCESSING",
       stage: "TRANSCRIBING",
       error: null,

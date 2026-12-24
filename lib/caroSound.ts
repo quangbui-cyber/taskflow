@@ -8,7 +8,6 @@
 class SoundController {
   private enabled: boolean = true;
   private ctx: AudioContext | null = null;
-  private listeners = new Set<() => void>();
 
   constructor() {
     if (typeof window !== "undefined") {
@@ -17,14 +16,14 @@ class SoundController {
     }
   }
 
-  public isEnabled(): boolean {
-    return this.enabled;
-  }
+  private readonly listeners = new Set<() => void>();
 
-  public subscribe = (listener: () => void): (() => void) => {
+  public readonly subscribe = (listener: () => void) => {
     this.listeners.add(listener);
     return () => { this.listeners.delete(listener); };
   };
+
+  public readonly isEnabled = () => this.enabled;
 
   public toggle(): boolean {
     this.enabled = !this.enabled;

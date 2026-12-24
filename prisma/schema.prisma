@@ -83,6 +83,9 @@ model User {
   articleReads             ArticleReader[]
   mailCampaigns            MailCampaign[]           @relation("MailCampaignCreator")
   mailCampaignEvents       MailCampaignEvent[]      @relation("MailCampaignEventUser")
+  ownedDossiers            Dossier[]                @relation("DossierOwner")
+  createdDossiers          Dossier[]                @relation("DossierCreator")
+  uploadedDossierFiles     DossierFile[]            @relation("DossierFileUploader")
 
   isCrmDataSteward       Boolean                 @default(false) // Phụ trách chất lượng dữ liệu CRM
   clientPotentialScorer  Client[]                @relation("ClientPotentialScorer")
@@ -167,6 +170,7 @@ model Project {
   tasks               Task[]
   files               ProjectFile[]
   meetings            Meeting[]
+  dossiers            Dossier[]
   financeSheets       FinanceSheet[]
   onProcessAt         DateTime? // thời điểm đầu tiên chuyển sang ON_PROCESS - dùng ghi nhận doanh thu
   completedAt         DateTime? // thời điểm chuyển sang DONE
@@ -364,6 +368,7 @@ model Client {
   name      String    @unique
   createdAt DateTime  @default(now())
   projects  Project[]
+  dossiers  Dossier[]
 
   industry              String?
   potentialLevel        String?
@@ -1867,4 +1872,100 @@ model MailCampaignEvent {
   createdAt  DateTime     @default(now())
 
   @@index([campaignId, createdAt])
+}
+
+// Hồ sơ thanh toán với khách: từ hợp đồng hoặc PO tới lúc tiền về.
+// Một dự án có thể có nhiều hồ sơ; trạng thái và việc tiếp theo được suy ra từ các mốc,
+// hoá đơn và khoản thu, không lưu riêng (xem lib/dossiers.ts).
+model Dossier {
+  id             String             @id @default(cuid())
+  name           String
+  process        String             @default("CONTRACT") // CONTRACT (theo hợp đồng) | PO (nộp qua Coupa)
+  clientId       String
+  client         Client             @relation(fields: [clientId], references: [id], onDelete: Restrict)
+  projectId      String?
+  project        Project?           @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  ownerId        String? // người phụ trách bên mình
+  owner          User?              @relation("DossierOwner", fields: [ownerId], references: [id], onDelete: SetNull)
+  clientContact  String? // đầu mối phía khách
+  eventName      String? // các hồ sơ cùng khách, cùng tên sự kiện được hiện chung
+  eventStart     DateTime?          @db.Date
+  eventEnd       DateTime?          @db.Date
+  poNumber       String?            @unique
+  netAmount      Decimal?           @db.Decimal(18, 0) // trước VAT
+  vatAmount      Decimal?           @db.Decimal(18, 0)
+  amount         Decimal?           @db.Decimal(18, 0) // tổng khách phải trả; null = chưa chốt
+  driveFolderUrl String?
+  blocker        String? // đang vướng gì; có nội dung thì hồ sơ luôn nằm trong "Cần làm"
+  note           String?
+  cancelledAt    DateTime?
+  importKey      String?            @unique // dòng trong file theo dõi, để nhập lại không tạo trùng
+  createdById    String?
+  createdBy      User?              @relation("DossierCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt      DateTime           @default(now())
+  updatedAt      DateTime           @updatedAt
+  milestones     DossierMilestone[]
+  invoices       DossierInvoice[]
+  receipts       DossierReceipt[]
+  files          DossierFile[]
+
+  @@index([clientId, eventName])
+  @@index([projectId])
+  @@index([ownerId])
+  @@index([createdById])
+}
+
+// Mốc đã xong của hồ sơ. Không có dòng = chưa xong; doneOn null = đã xong nhưng không rõ ngày.
+model DossierMilestone {
+  id        String    @id @default(cuid())
+  dossierId String
+  dossier   Dossier   @relation(fields: [dossierId], references: [id], onDelete: Cascade)
+  step      String
+  doneOn    DateTime? @db.Date
+  createdAt DateTime  @default(now())
+
+  @@unique([dossierId, step])
+}
+
+model DossierInvoice {
+  id        String    @id @default(cuid())
+  dossierId String
+  dossier   Dossier   @relation(fields: [dossierId], references: [id], onDelete: Cascade)
+  number    String?
+  issuedOn  DateTime? @db.Date
+  amount    Decimal   @db.Decimal(18, 0) // sau VAT
+  createdAt DateTime  @default(now())
+
+  @@index([dossierId])
+}
+
+model DossierReceipt {
+  id         String    @id @default(cuid())
+  dossierId  String
+  dossier    Dossier   @relation(fields: [dossierId], references: [id], onDelete: Cascade)
+  receivedOn DateTime? @db.Date
+  amount     Decimal   @db.Decimal(18, 0)
+  createdAt  DateTime  @default(now())
+
+  @@index([dossierId])
+}
+
+model DossierFile {
+  id                 String    @id @default(cuid())
+  dossierId          String
+  dossier            Dossier   @relation(fields: [dossierId], references: [id], onDelete: Cascade)
+  step               String // bước mà tệp này thuộc về
+  uploaderId         String?
+  uploader           User?     @relation("DossierFileUploader", fields: [uploaderId], references: [id], onDelete: SetNull)
+  name               String
+  mimeType           String
+  size               Int
+  data               Bytes? // nội dung khi chưa chuyển lên Google Drive
+  driveFileId        String?
+  driveSyncStartedAt DateTime?
+  url                String? // liên kết có sẵn từ file theo dõi (tệp không do app giữ)
+  createdAt          DateTime  @default(now())
+
+  @@index([dossierId])
+  @@index([uploaderId])
 }

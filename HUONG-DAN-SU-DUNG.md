@@ -493,3 +493,13 @@ Cuộc họp tạo bằng nút **Tạo cuộc họp** trong trang dự án đư�
 | Nhóm Chat không nhận tin | Mở tab **Nhóm Chat** của dự án, bấm **Gửi tin thử** và xem thông báo lỗi. Nếu báo Chat app chưa sẵn sàng, nhờ Admin xem mục Google Chat trong DEPLOY.md. |
 
 Nếu vẫn không xử lý được, gửi cho Admin: tên tài khoản, tên dự án/task, thao tác đã thực hiện và nội dung lỗi hiển thị trên màn hình. Không gửi mật khẩu qua kênh công khai.
+
+## 18. Hồ sơ thanh toán
+
+**Dự án → Hồ sơ** theo dõi từng hồ sơ thanh toán với khách, từ hợp đồng hoặc PO tới lúc tiền về. Admin, Account và Kế toán xem và cập nhật được; nhập từ Excel và xoá hồ sơ dành cho Admin và Kế toán.
+
+- Có hai quy trình: **Theo hợp đồng** (Hợp đồng → Nghiệm thu → Đề nghị thanh toán → Hoá đơn → Gửi hồ sơ → Thu tiền) và **Theo PO (Coupa)** (Nhận PO → Hoá đơn → Nộp Coupa → Coupa duyệt → Citi trả).
+- Tình trạng và việc tiếp theo do app tự tính từ các bước đã xong, hoá đơn và khoản tiền về.
+- Một hồ sơ có thể có nhiều hoá đơn và nhiều lần tiền về. Tệp (PDF, XML, ảnh, Office) đính kèm theo từng bước.
+- **Nhập từ Excel** đọc file `.xlsx` tải từ bảng theo dõi. Nhập lại chỉ thêm hồ sơ chưa có, không ghi đè hồ sơ đã có trong app.
+- Khi hồ sơ bị vướng, ghi vào ô **Đang vướng** (nút **Sửa**); hồ sơ nằm ở **Cần làm** cho tới khi bấm **Đã xử lý xong**.

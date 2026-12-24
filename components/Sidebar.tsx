@@ -27,6 +27,7 @@ import {
   type ActiveSection,
   type HubKey,
 } from "@/lib/navigation";
+import { canViewDossiers } from "@/lib/dossiers";
 import { canManageHr } from "@/lib/employeeRecords";
 import { prisma } from "@/lib/prisma";
 import type { ProjectCategory } from "@/lib/types";
@@ -146,6 +147,7 @@ export default async function Sidebar({
     showMeetings: meetingsEnabled(),
     showRevenue: canViewRevenue(user.role ?? ""),
     showSuppliers: financeEnabled(),
+    showDossiers: canViewDossiers(user.role ?? ""),
     showHr: canManageHr(user),
     showCreative: creativeEnabled(),
     showMail: user.role === "ADMIN",
