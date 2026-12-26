@@ -35,3 +35,8 @@ test("notification destinations open the relevant task, recognition or bell with
   assert.equal(notificationDestination({}), "/notifications");
   assert.equal(notificationDestination({ type: "LEAVE_REQUEST" }), "/leave");
 });
+
+test("the daily reminder opens the calendar", () => {
+  assert.equal(notificationDestination({ type: "MEETING_REMINDER" }), "/meetings");
+  assert.equal(notificationDestination({ type: "MEETING_REMINDER", meetingId: "m1" }), "/meetings?focus=m1#meeting-m1");
+});

@@ -23,6 +23,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { prisma } from "@/lib/prisma";
+import { countUnread } from "@/lib/notificationInbox";
 import { buildLeaderboard, monthKeyOf, monthRange } from "@/lib/gameLeaderboard";
 import { canCreateProjects, requireUser } from "@/lib/auth";
 import { daysUntil, isOverdue } from "@/lib/dates";
@@ -386,7 +387,7 @@ export default async function HomePage({
       where: { isActive: true, deletedAt: null, birthday: { not: null } },
       select: { id: true, name: true, avatarUrl: true, birthday: true },
     }),
-    prisma.notification.count({ where: { userId: user.id, read: false } }),
+    countUnread(prisma, user.id),
     prisma.sudokuMatch.findMany({
       where: { finishedAt: { gte: gameMonth.start, lt: gameMonth.end } },
       select: { hostUserId: true, guestUserId: true, winnerUserId: true },

@@ -3,6 +3,8 @@ import { randomUUID } from "node:crypto";
 import { archivePublishedRecap } from "@/lib/recapProject";
 import { pushPendingFiles } from "@/lib/driveStorage";
 import { completeRecapDraft } from "@/lib/recapWorkflow";
+import type { MeetingNotice } from "@/lib/meetingNotices";
+import { notifyMeeting } from "@/lib/meetingNotify";
 import { formatMeetingWhen } from "@/lib/meetings";
 import {
   buildRecapPrompt,
@@ -30,7 +32,6 @@ import {
 import { loadRecapUsage } from "@/lib/meetingRecapData";
 import { recapLimits, retranscribeAllowed, summaryLimitReason } from "@/lib/meetingRecapLimits";
 import { loadRecapGlossary } from "@/lib/recapGlossaryData";
-import { notify } from "@/lib/notify";
 import { prisma } from "@/lib/prisma";
 import { createTranscriber } from "@/lib/recapTranscriber";
 import { sonioxEnabled, transcribeWithSoniox } from "@/lib/sonioxTranscribe";
@@ -184,7 +185,9 @@ export async function runMeetingRecap(recapId: string, startedAt: Date): Promise
   if (!recap) return;
   const { meeting } = recap;
   const attendeeNames = meeting.attendees.map((attendee) => attendee.user.name);
-  const managerIds = [meeting.organizerId, meeting.recorderId, recap.createdById];
+  const managerIds = [meeting.organizerId, meeting.recorderId, recap.createdById].filter((id) => id !== null);
+  const notifyManagers = (notice: Omit<MeetingNotice, "userId">) =>
+    notifyMeeting(meeting.id, managerIds.map((userId) => ({ userId, ...notice })));
   const personNames = [meeting.organizer.name, ...attendeeNames];
   const hintWords = transcriptionHintWords(meeting.title, personNames);
   // Từ điển lỗi thì vẫn chạy bình thường, chỉ thiếu phần gợi ý thêm.
@@ -305,10 +308,9 @@ export async function runMeetingRecap(recapId: string, startedAt: Date): Promise
     const done = await completeRecapDraft(prisma, recapId, startedAt, renderRecapContent(summary), actionRows, randomUUID);
     if (!done) return;
 
-    await notify(managerIds, {
+    await notifyManagers({
       type: "MEETING_RECAP_READY",
       message: `Biên bản họp “${meeting.title}” đã xong. Hãy đọc lại rồi gửi cho người tham dự.`,
-      meetingId: meeting.id,
     });
   } catch (error) {
     const message =
@@ -325,10 +327,9 @@ export async function runMeetingRecap(recapId: string, startedAt: Date): Promise
       if (error instanceof RecapServiceError && !error.billed) {
         await prisma.meetingRecapRun.deleteMany({ where: summaryRunId ? { id: summaryRunId } : currentRun });
       }
-      await notify(managerIds, {
+      await notifyManagers({
         type: "MEETING_RECAP_FAILED",
         message: `Chưa tạo được biên bản họp “${meeting.title}”: ${message}`,
-        meetingId: meeting.id,
       });
     }
   } finally {

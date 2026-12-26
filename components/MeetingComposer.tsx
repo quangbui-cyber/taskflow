@@ -332,13 +332,15 @@ export default function MeetingComposer({
     };
   }, [open, pending]);
 
+  // Mỗi lần tải lại, meeting là object mới; effect chỉ được chạy một lần cho mỗi kết quả lưu.
+  const isEditing = Boolean(meeting);
   useEffect(() => {
     // Lỗi thường là phòng vừa bị người khác đặt — tải lại để danh sách phòng bận hiện đúng.
     if (state.error) router.refresh();
     if (!state.success) return;
     router.refresh();
     const frame = window.requestAnimationFrame(() => {
-      if (!meeting) {
+      if (!isEditing) {
         setValues(defaultValues(presetRef.current));
         setRecurrence(NO_RECURRENCE);
       }
@@ -346,7 +348,7 @@ export default function MeetingComposer({
       onCloseRef.current?.();
     });
     return () => window.cancelAnimationFrame(frame);
-  }, [meeting, router, state]);
+  }, [isEditing, router, state]);
 
   const repeating = !meeting && recurrence.repeat !== "none";
   const recurrencePreview = repeating ? previewRecurrence(values.date, recurrence) : null;

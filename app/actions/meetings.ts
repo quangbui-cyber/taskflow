@@ -5,7 +5,7 @@ import { revalidatePath } from "next/cache";
 import { after } from "next/server";
 import { requireAdmin, requireUser } from "@/lib/auth";
 import { MEETINGS_DISABLED_MESSAGE, meetingsEnabled } from "@/lib/features";
-import { sendMeetingEmail, type MeetingMailKind } from "@/lib/meetingMail";
+import { sendCancellationEmails, sendMeetingEmails, updateMeetingEmails } from "@/lib/meetingMail";
 import {
   MEETING_DESCRIPTION_MAX,
   MEETING_MAX_ATTENDEES,
@@ -16,7 +16,9 @@ import {
   vnDateTimeToUtc,
 } from "@/lib/meetings";
 import { expandRecurrence, parseRecurrenceForm, recurrenceLabel } from "@/lib/meetingRecurrence";
-import { notify } from "@/lib/notify";
+import { invitationNotices, meetingChanges, updateNotices } from "@/lib/meetingNotices";
+import { notifyMeeting, pushMeetingNotices, readCancelledSessions, saveMeetingResponse, saveQuietly } from "@/lib/meetingNotify";
+import { markMeetingRead } from "@/lib/notificationInbox";
 import { wakeAt } from "@/lib/cronWake";
 import { prisma } from "@/lib/prisma";
 import { parseMeetCode } from "@/lib/meetLink";
@@ -38,10 +40,10 @@ type MeetingInput = {
   recorderId: string | null;
 };
 
-type Recipient = { name: string; email: string };
-
 /** Lỗi nghiệp vụ ném ra trong transaction để rollback rồi trả về cho form */
 class MeetingConflictError extends Error {}
+
+const MEETING_CANCELLED_MESSAGE = "Cuộc họp này đã bị huỷ.";
 
 function parseMeetingForm(
   formData: FormData,
@@ -169,7 +171,10 @@ async function loadActiveUsers(userIds: string[]) {
   });
 }
 
-/** Tên những người (trong danh sách) đang có cuộc họp khác trùng giờ — chỉ để cảnh báo, không chặn */
+/**
+ * Tên những người (trong danh sách) đang có cuộc họp khác trùng giờ — chỉ để cảnh báo, không chặn.
+ * Chạy sau khi đã lưu họp nên đọc lỗi thì bỏ cảnh báo, không báo lỗi để người dùng đặt lại lần nữa.
+ */
 async function busyPeopleNames(
   userIds: string[],
   startAt: Date,
@@ -194,6 +199,9 @@ async function busyPeopleNames(
         select: { user: { select: { id: true, name: true } } },
       },
     },
+  }).catch(() => {
+    console.warn("Busy attendees could not be checked.");
+    return [];
   });
 
   const wanted = new Set(userIds);
@@ -214,22 +222,6 @@ function busyWarning(names: string[]) {
   const shown = names.slice(0, 3).join(", ");
   const more = names.length > 3 ? ` và ${names.length - 3} người khác` : "";
   return ` Lưu ý: ${shown}${more} đang có lịch họp khác trùng giờ.`;
-}
-
-/** Gửi mail sau khi đã trả kết quả cho người dùng — SMTP chậm hay lỗi không ảnh hưởng thao tác đặt lịch */
-function queueMeetingEmail(
-  meetingId: string,
-  kind: MeetingMailKind,
-  recipients?: Recipient[]
-) {
-  after(async () => {
-    try {
-      const result = await sendMeetingEmail({ meetingId, kind, recipients });
-      if (!result.ok) console.warn("Meeting email delivery could not be completed.");
-    } catch {
-      console.warn("Meeting email delivery could not be completed.");
-    }
-  });
 }
 
 function revalidateMeetings() {
@@ -349,6 +341,9 @@ export async function createMeeting(
     throw error;
   }
   const meetingId = createdIds[0];
+  // Chuỗi lặp lại chỉ gửi một email mời (buổi đầu) để không làm ngập hộp thư.
+  // Gửi mail sau khi đã trả kết quả cho người dùng: SMTP chậm hay lỗi không ảnh hưởng thao tác đặt lịch.
+  after(() => sendMeetingEmails([{ meetingId, kind: "INVITED" }]));
   const firstStart = occurrences.find(
     (occurrence) => !skippedStarts.some((skipped) => skipped.getTime() === occurrence.startAt.getTime())
   )!;
@@ -356,25 +351,19 @@ export async function createMeeting(
   const when = formatMeetingWhen(firstStart.startAt, firstStart.endAt);
   const where = roomResult.room ? ` tại ${roomResult.room.name}` : "";
   const seriesNote = rule
-    ? ` (họp ${recurrenceLabel(rule.frequency)?.toLowerCase()}, ${createdIds.length} buổi, buổi đầu)`
+    ? `(họp ${recurrenceLabel(rule.frequency)?.toLowerCase()}, ${createdIds.length} buổi, buổi đầu) `
     : "";
-  await notify(
-    attendees.map((attendee) => attendee.id),
-    {
-      type: "MEETING_INVITED",
-      message: `${user.name} mời bạn họp “${input.title}”${seriesNote} lúc ${when}${where}`,
-      meetingId,
-    }
+  await notifyMeeting(
+    meetingId,
+    invitationNotices({
+      actorId: user.id,
+      actorName: user.name,
+      title: input.title,
+      detail: `${seriesNote}lúc ${when}${where}`,
+      attendeeIds: attendees.map((attendee) => attendee.id),
+      recorderId: input.recorderId,
+    })
   );
-  if (input.recorderId) {
-    await notify([input.recorderId], {
-      type: "MEETING_UPDATED",
-      message: `${user.name} giao bạn ghi biên bản cuộc họp “${input.title}”`,
-      meetingId,
-    });
-  }
-  // Chuỗi lặp lại chỉ gửi một email mời (buổi đầu) để không làm ngập hộp thư.
-  queueMeetingEmail(meetingId, "INVITED");
   await wakeAt("meeting-starts", firstStart.startAt);
 
   const busy = await busyPeopleNames(
@@ -413,11 +402,20 @@ export async function updateMeeting(
       status: true,
       organizerId: true,
       recorderId: true,
+      title: true,
+      description: true,
       startAt: true,
       endAt: true,
       roomId: true,
+      meetingUrl: true,
+      organizer: { select: { id: true, name: true, email: true, isActive: true } },
       attendees: {
-        select: { userId: true, user: { select: { name: true, email: true, isActive: true } } },
+        select: {
+          userId: true,
+          response: true,
+          calendarEmailedAt: true,
+          user: { select: { id: true, name: true, email: true, isActive: true } },
+        },
       },
     },
   });
@@ -425,7 +423,7 @@ export async function updateMeeting(
   if (existing.organizerId !== user.id && user.role !== "ADMIN") {
     return { error: "Chỉ người tổ chức mới được sửa cuộc họp này." };
   }
-  if (existing.status !== "SCHEDULED") return { error: "Cuộc họp này đã bị huỷ." };
+  if (existing.status !== "SCHEDULED") return { error: MEETING_CANCELLED_MESSAGE };
   if (existing.endAt.getTime() < Date.now()) {
     return { error: "Cuộc họp đã kết thúc nên không thể sửa." };
   }
@@ -445,32 +443,27 @@ export async function updateMeeting(
     return { error: "Có người tham dự không còn hoạt động. Hãy chọn lại." };
   }
 
+  const changes = meetingChanges(
+    { ...existing, attendeeIds: existing.attendees.map((attendee) => attendee.userId) },
+    input
+  );
+  if (!changes.any) return { success: "Lịch họp không có thay đổi." };
+
   const previousIds = new Set(existing.attendees.map((attendee) => attendee.userId));
   const nextIds = new Set(attendees.map((attendee) => attendee.id));
   const added = attendees.filter((attendee) => !previousIds.has(attendee.id));
-  const kept = attendees.filter((attendee) => previousIds.has(attendee.id));
+  // Phản hồi đọc trước transaction: đổi giờ sẽ đưa tất cả về PENDING.
+  const kept = existing.attendees.filter((attendee) => nextIds.has(attendee.userId));
   const removed = existing.attendees.filter((attendee) => !nextIds.has(attendee.userId));
-  const timeChanged =
-    existing.startAt.getTime() !== input.startAt.getTime() ||
-    existing.endAt.getTime() !== input.endAt.getTime();
 
   try {
     await prisma.$transaction(async (tx) => {
       if (input.roomId) {
         await assertRoomFree(tx, { ...input, roomId: input.roomId }, meetingId);
       }
-      await tx.meetingAttendee.deleteMany({
-        where: { meetingId, userId: { in: removed.map((attendee) => attendee.userId) } },
-      });
-      // Đổi giờ thì mọi người phải xác nhận lại — câu trả lời cũ không còn ý nghĩa.
-      if (timeChanged) {
-        await tx.meetingAttendee.updateMany({
-          where: { meetingId },
-          data: { response: "PENDING" },
-        });
-      }
-      await tx.meeting.update({
-        where: { id: meetingId },
+      // Điều kiện status trong where: người khác vừa huỷ thì dừng, không ghi đè lên cuộc họp đã huỷ.
+      const saved = await tx.meeting.updateMany({
+        where: { id: meetingId, status: "SCHEDULED" },
         data: {
           title: input.title,
           description: input.description,
@@ -481,67 +474,48 @@ export async function updateMeeting(
           meetCode: parseMeetCode(input.meetingUrl),
           recorderId: input.recorderId,
           sequence: { increment: 1 },
-          attendees: {
-            create: added.map((attendee) => ({ userId: attendee.id })),
-          },
+          // Đổi giờ thì nhắc ghi biên bản lại vào giờ bắt đầu mới.
+          ...(changes.time && { startPromptedAt: null }),
         },
       });
+      if (saved.count === 0) throw new MeetingConflictError(MEETING_CANCELLED_MESSAGE);
+      await tx.meetingAttendee.deleteMany({
+        where: { meetingId, userId: { in: removed.map((attendee) => attendee.userId) } },
+      });
+      // Đổi giờ thì mọi người phải xác nhận lại — câu trả lời cũ không còn ý nghĩa.
+      if (changes.time) {
+        await tx.meetingAttendee.updateMany({
+          where: { meetingId },
+          data: { response: "PENDING" },
+        });
+      }
+      await tx.meetingAttendee.createMany({ data: added.map((attendee) => ({ meetingId, userId: attendee.id })) });
     });
   } catch (error) {
     if (error instanceof MeetingConflictError) return { error: error.message };
     throw error;
   }
 
+  const mails = updateMeetingEmails({ meetingId, organizer: existing.organizer, changes, added, removed, kept });
+  if (mails.length > 0) after(() => sendMeetingEmails(mails));
+
   await wakeAt("meeting-starts", input.startAt);
   const when = formatMeetingWhen(input.startAt, input.endAt);
-  const newRecorderId =
-    input.recorderId && input.recorderId !== existing.recorderId && input.recorderId !== user.id
-      ? input.recorderId
-      : null;
-  await Promise.all([
-    newRecorderId
-      ? notify([newRecorderId], {
-          type: "MEETING_UPDATED",
-          message: `${user.name} giao bạn ghi biên bản cuộc họp “${input.title}”`,
-          meetingId,
-        })
-      : Promise.resolve(),
-    notify(
-      added.map((attendee) => attendee.id),
-      {
-        type: "MEETING_INVITED",
-        message: `${user.name} mời bạn họp “${input.title}” lúc ${when}`,
-        meetingId,
-      }
-    ),
-    notify(
-      // Admin sửa hộ thì người tổ chức cũng cần biết.
-      [existing.organizerId, ...kept.map((attendee) => attendee.id)].filter(
-        (id) => id !== user.id
-      ),
-      {
-        type: "MEETING_UPDATED",
-        message: `${user.name} đã cập nhật lịch họp “${input.title}”: ${when}`,
-        meetingId,
-      }
-    ),
-    notify(
-      removed.map((attendee) => attendee.userId),
-      {
-        type: "MEETING_CANCELLED",
-        message: `Bạn không còn trong danh sách tham dự cuộc họp “${input.title}”`,
-        meetingId,
-      }
-    ),
-  ]);
-
-  queueMeetingEmail(meetingId, "UPDATED");
-  const removedRecipients = removed
-    .filter((attendee) => attendee.user.isActive)
-    .map((attendee) => ({ name: attendee.user.name, email: attendee.user.email }));
-  if (removedRecipients.length > 0) {
-    queueMeetingEmail(meetingId, "REMOVED", removedRecipients);
-  }
+  await notifyMeeting(
+    meetingId,
+    updateNotices({
+      actorId: user.id,
+      actorName: user.name,
+      title: input.title,
+      when,
+      organizerId: existing.organizerId,
+      changes,
+      added: added.map((attendee) => attendee.id),
+      removed: removed.map((attendee) => attendee.userId),
+      kept,
+      newRecorderId: input.recorderId !== existing.recorderId ? input.recorderId : null,
+    })
+  );
 
   const busy = await busyPeopleNames(
     attendees.map((attendee) => attendee.id),
@@ -587,21 +561,18 @@ export async function cancelMeeting(meetingId: string): Promise<MeetingActionSta
     },
   });
   if (cancelled.count === 0) return { success: "Cuộc họp đã được huỷ trước đó." };
+  after(() => sendCancellationEmails([meetingId]));
 
-  await notify(
-    [meeting.organizerId, ...meeting.attendees.map((attendee) => attendee.userId)].filter(
-      (id) => id !== user.id
-    ),
-    {
-      type: "MEETING_CANCELLED",
-      message: `${user.name} đã huỷ cuộc họp “${meeting.title}” (${formatMeetingWhen(
-        meeting.startAt,
-        meeting.endAt
-      )})`,
-      meetingId,
-    }
+  const message = `${user.name} đã huỷ cuộc họp “${meeting.title}” (${formatMeetingWhen(
+    meeting.startAt,
+    meeting.endAt
+  )})`;
+  await notifyMeeting(
+    meetingId,
+    [meeting.organizerId, ...meeting.attendees.map((attendee) => attendee.userId)]
+      .filter((id) => id !== user.id)
+      .map((userId) => ({ userId, type: "MEETING_CANCELLED", message }))
   );
-  queueMeetingEmail(meetingId, "CANCELLED");
 
   revalidateMeetings();
   return {
@@ -650,27 +621,21 @@ export async function cancelMeetingSeries(
     data: { status: "CANCELLED", cancelledAt: now, sequence: { increment: 1 } },
   });
   if (cancelled.count === 0) return { success: "Các buổi này đã được huỷ trước đó." };
+  const [firstId, ...otherIds] = targets.map((target) => target.id);
+  after(() => sendCancellationEmails([firstId, ...otherIds]));
 
   const recipientIds = new Set<string>([meeting.organizerId]);
   for (const target of targets) {
     for (const attendee of target.attendees) recipientIds.add(attendee.userId);
   }
+  // Cả người vừa huỷ: các buổi này không còn gì cần xem.
+  await saveQuietly(() => readCancelledSessions(prisma, otherIds, [...recipientIds]));
   recipientIds.delete(user.id);
-  await notify([...recipientIds], {
-    type: "MEETING_CANCELLED",
-    message: `${user.name} đã huỷ ${cancelled.count} buổi của cuộc họp định kỳ “${meeting.title}”`,
-    meetingId: targets[0].id,
-  });
-
-  // Email mời chỉ gửi cho buổi đầu của chuỗi, nên chỉ buổi đó cần email huỷ.
-  const firstOfSeries = await prisma.meeting.findFirst({
-    where: { seriesId: meeting.seriesId },
-    orderBy: { startAt: "asc" },
-    select: { id: true },
-  });
-  if (firstOfSeries && targets.some((target) => target.id === firstOfSeries.id)) {
-    queueMeetingEmail(firstOfSeries.id, "CANCELLED");
-  }
+  const message = `${user.name} đã huỷ ${cancelled.count} buổi của cuộc họp định kỳ “${meeting.title}”`;
+  await notifyMeeting(
+    firstId,
+    [...recipientIds].map((userId) => ({ userId, type: "MEETING_CANCELLED", message }))
+  );
 
   revalidateMeetings();
   const roomName = targets.find((target) => target.room)?.room?.name;
@@ -702,7 +667,7 @@ export async function respondToMeeting(
     },
   });
   if (!invite) return { error: "Bạn không có trong danh sách tham dự cuộc họp này." };
-  if (invite.meeting.status !== "SCHEDULED") return { error: "Cuộc họp này đã bị huỷ." };
+  if (invite.meeting.status !== "SCHEDULED") return { error: MEETING_CANCELLED_MESSAGE };
   if (invite.meeting.endAt.getTime() < Date.now()) {
     return { error: "Cuộc họp đã kết thúc." };
   }
@@ -712,15 +677,10 @@ export async function respondToMeeting(
       where: { id: invite.id },
       data: { response },
     });
-    await notify([invite.meeting.organizerId], {
-      type: "MEETING_RESPONSE",
-      message:
-        response === "ACCEPTED"
-          ? `${user.name} sẽ tham dự cuộc họp “${invite.meeting.title}”`
-          : `${user.name} từ chối tham dự cuộc họp “${invite.meeting.title}”`,
-      meetingId,
-    });
+    const toPush = await saveMeetingResponse(prisma, { id: meetingId, ...invite.meeting }, user, response);
+    pushMeetingNotices(meetingId, toPush);
   }
+  await saveQuietly(() => markMeetingRead(prisma, user.id, meetingId));
 
   revalidateMeetings();
   return {

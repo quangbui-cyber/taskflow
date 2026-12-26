@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { meetingStartPromptKey, meetingStartPromptMessage } from "../lib/meetingStartPromptText";
+import { meetingStartPromptMessage } from "../lib/meetingStartPromptText";
 import { notificationDestination } from "../lib/pushPolicy";
 import {
   DOCX_MIME_TYPE,
@@ -89,12 +89,11 @@ test("recap files get a readable, filesystem-safe name with the meeting date", (
   assert.match(recapDocxFileName("///", new Date("2026-10-22T02:00:00Z")), /^Biên bản họp - Cuộc họp - /);
 });
 
-test("the meeting-start prompt opens the recap page ready to record, once per meeting", () => {
+test("the meeting-start prompt opens the recap page ready to record", () => {
   assert.equal(
     notificationDestination({ type: "MEETING_RECAP_PROMPT", meetingId: "m1" }),
     "/meetings/m1/recap?record=1"
   );
   assert.equal(notificationDestination({ type: "MEETING_RECAP_READY", meetingId: "m1" }), "/meetings/m1/recap");
-  assert.equal(meetingStartPromptKey("m1"), "meeting-start:m1");
   assert.match(meetingStartPromptMessage("Kickoff"), /“Kickoff” đã bắt đầu\. Bấm để ghi âm/);
 });

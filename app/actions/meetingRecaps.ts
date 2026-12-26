@@ -14,6 +14,7 @@ import {
   isRecapStale,
   normalizeRecapContent,
 } from "@/lib/meetingRecap";
+import { notifyMeeting } from "@/lib/meetingNotify";
 import { formatMeetingWhen, vnDateTimeToUtc } from "@/lib/meetings";
 import { hasProjectChat, sendProjectChat } from "@/lib/projectChatMessage";
 import { taskGoogleChatMessage } from "@/lib/taskGoogleChat";
@@ -168,11 +169,14 @@ export async function sendMeetingRecap(
   const savedToProject = await saveRecapToProject(meetingId, user, sentAt, publication);
   const recipients = await resolveRecapRecipients(meetingId, { skipUserIds, extraUserIds: synced.userIds });
   const recipientIds = recipients.map((person) => person.id).filter((id) => id !== user.id);
-  await notify(recipientIds, {
-    type: "MEETING_RECAP_SHARED",
-    message: `Đã có biên bản họp “${meeting.title}”.`,
+  await notifyMeeting(
     meetingId,
-  });
+    recipientIds.map((userId) => ({
+      userId,
+      type: "MEETING_RECAP_SHARED",
+      message: `Đã có biên bản họp “${meeting.title}”.`,
+    }))
+  );
   // Họp không gắn dự án: lưu Google Doc vào "Biên bản họp" trên Drive.
   if (!savedToProject) after(() => pushMeetingRecapToDriveSafe(meetingId));
   after(async () => {

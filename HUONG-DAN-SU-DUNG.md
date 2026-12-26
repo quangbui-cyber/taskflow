@@ -266,6 +266,19 @@ Bạn có thể nhận thông báo khi:
 - Task được theo dõi thay đổi trạng thái, người phụ trách hoặc hạn chót.
 - Task đến hạn hôm nay hoặc đã quá hạn.
 
+### Lịch họp trong trang Thông báo
+
+Thông báo về họp nằm trong khối **Lịch họp** ở đầu danh sách. Bấm vào khối để mở ra.
+
+- Mỗi cuộc họp chỉ có một mục. Khi họp đổi giờ, đổi phòng hoặc bị hủy, mục đó được cập nhật và trở lại chưa đọc. Người đã từ chối không được báo khi chỉ đổi phòng hoặc link họp.
+- Lời mời có nút **Tham dự** và **Từ chối** ngay trong khối.
+- Người tổ chức thấy số người tham dự, từ chối và chưa trả lời. Khi có người trả lời, chỉ câu từ chối mới tạo thông báo mới cho người tổ chức.
+- Sáng ngày làm việc, mỗi người nhận một lời nhắc chung cho các cuộc họp trong ngày.
+- Thông báo của họp đã kết thúc hoặc đã hủy quá một ngày tự chuyển thành đã đọc, trừ thông báo về biên bản.
+- Lưu lịch họp mà không đổi gì thì không ai nhận thông báo hay email.
+
+Email lịch họp chỉ gửi khi mời, đổi giờ, đổi phòng hoặc link, hủy họp, hoặc bỏ một người khỏi danh sách. Người đã từ chối chỉ nhận email khi đổi giờ, hủy họp hoặc bị bỏ khỏi danh sách.
+
 ## 11. Google Chat
 
 Mỗi dự án có một nhóm Chat riêng trong Google Chat. Thành viên dự án và Admin tạo được nhóm.
