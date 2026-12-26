@@ -34,6 +34,7 @@ export default function ProjectMembersPanel({
   memberGroups,
   ownerId,
   currentUserId,
+  layout = "button",
 }: {
   projectId: string;
   members: MemberDTO[];
@@ -41,6 +42,8 @@ export default function ProjectMembersPanel({
   memberGroups: MemberGroupOption[];
   ownerId: string;
   currentUserId: string;
+  /** "button": cụm avatar mở ngăn quản lý. "list": danh sách đầy đủ cho tab Thành viên. */
+  layout?: "button" | "list";
 }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
@@ -78,15 +81,79 @@ export default function ProjectMembersPanel({
     });
   }
 
+  const memberList = (
+    <>
+      <ul className="space-y-1">
+        {members.map((member) => (
+          <li
+            key={member.userId}
+            className="flex min-h-[56px] items-center gap-3 rounded-[8px] px-3 py-2 hover:bg-zinc-50"
+          >
+            <Avatar
+              id={member.userId}
+              name={member.user.name}
+              avatarUrl={member.user.avatarUrl}
+              className="h-9 w-9 text-xs"
+            />
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-sm font-medium text-zinc-800">
+                {member.user.name}
+                {member.userId === currentUserId && (
+                  <span className="font-normal text-zinc-400"> (bạn)</span>
+                )}
+              </p>
+              <p className="truncate text-xs text-zinc-400">
+                {member.role === "owner" ? "Chủ project" : member.user.email}
+              </p>
+            </div>
+            {member.userId !== ownerId &&
+              (isOwner || member.userId === currentUserId) && (
+                <button
+                  type="button"
+                  onClick={() => removeMember(projectId, member.userId)}
+                  className="flex min-h-9 items-center gap-1.5 rounded-[7px] px-2.5 text-xs font-medium text-zinc-500 hover:bg-red-50 hover:text-red-600"
+                >
+                  <X size={14} aria-hidden="true" />
+                  {member.userId === currentUserId ? "Rời project" : "Xóa"}
+                </button>
+              )}
+          </li>
+        ))}
+      </ul>
+      {members.length === 0 && (
+        <div className="py-12 text-center text-sm text-zinc-400">
+          <UsersRound size={28} className="mx-auto mb-2" aria-hidden="true" />
+          Project chưa có thành viên.
+        </div>
+      )}
+    </>
+  );
+
+  function openDrawer() {
+    setTab("add");
+    setMessage("");
+    setOpen(true);
+  }
+
   return (
     <>
+      {layout === "list" ? (
+        <section className="mx-auto w-full max-w-3xl">
+          <div className="mb-3 flex items-center justify-between gap-3">
+            <h2 className="text-sm font-semibold text-zinc-900">
+              {members.length} thành viên
+            </h2>
+            <button type="button" onClick={openDrawer} className="tf-button-secondary !min-h-9 !px-3 !py-1.5 text-sm">
+              <Plus size={15} aria-hidden="true" />
+              Thêm người
+            </button>
+          </div>
+          <div className="rounded-[14px] border border-zinc-200 bg-white p-2 shadow-sm">{memberList}</div>
+        </section>
+      ) : (
       <button
         type="button"
-        onClick={() => {
-          setTab("add");
-          setMessage("");
-          setOpen(true);
-        }}
+        onClick={openDrawer}
         className="flex min-h-9 items-center rounded-[7px] border border-zinc-200 bg-white px-2 py-1 transition-colors hover:border-brand-300 hover:bg-brand-50"
         aria-label="Thêm hoặc quản lý thành viên"
       >
@@ -109,6 +176,7 @@ export default function ProjectMembersPanel({
           Thêm người
         </span>
       </button>
+      )}
 
       {open && (
         <div
@@ -221,49 +289,7 @@ export default function ProjectMembersPanel({
               </>
             ) : (
               <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4 sm:px-6">
-                <ul className="space-y-1">
-                  {members.map((member) => (
-                    <li
-                      key={member.userId}
-                      className="flex min-h-[56px] items-center gap-3 rounded-[8px] px-3 py-2 hover:bg-zinc-50"
-                    >
-                      <Avatar
-                        id={member.userId}
-                        name={member.user.name}
-                        avatarUrl={member.user.avatarUrl}
-                        className="h-9 w-9 text-xs"
-                      />
-                      <div className="min-w-0 flex-1">
-                        <p className="truncate text-sm font-medium text-zinc-800">
-                          {member.user.name}
-                          {member.userId === currentUserId && (
-                            <span className="font-normal text-zinc-400"> (bạn)</span>
-                          )}
-                        </p>
-                        <p className="truncate text-xs text-zinc-400">
-                          {member.role === "owner" ? "Chủ project" : member.user.email}
-                        </p>
-                      </div>
-                      {member.userId !== ownerId &&
-                        (isOwner || member.userId === currentUserId) && (
-                          <button
-                            type="button"
-                            onClick={() => removeMember(projectId, member.userId)}
-                            className="flex min-h-9 items-center gap-1.5 rounded-[7px] px-2.5 text-xs font-medium text-zinc-500 hover:bg-red-50 hover:text-red-600"
-                          >
-                            <X size={14} aria-hidden="true" />
-                            {member.userId === currentUserId ? "Rời project" : "Xóa"}
-                          </button>
-                        )}
-                    </li>
-                  ))}
-                </ul>
-                {members.length === 0 && (
-                  <div className="py-12 text-center text-sm text-zinc-400">
-                    <UsersRound size={28} className="mx-auto mb-2" aria-hidden="true" />
-                    Project chưa có thành viên.
-                  </div>
-                )}
+                {memberList}
               </div>
             )}
           </aside>

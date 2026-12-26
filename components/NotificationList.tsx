@@ -41,6 +41,8 @@ export type NotificationItem = {
   opportunityId?: string | null;
   taskId: string | null;
   recognitionId: string | null;
+  workflowRequestId: string | null;
+  workflowModule: string | null;
   meetingId: string | null;
   read: boolean;
   createdAt: string;
@@ -163,10 +165,18 @@ export default function NotificationList({
       : crm.clientId
         ? { kind: "CLIENT" as const, id: crm.clientId }
         : null;
+    // Yêu cầu quy trình (chi phí / workflow) mở đúng yêu cầu đó.
+    const wf = notification as { workflowRequestId?: string | null; workflowModule?: string | null; projectId?: string | null };
+    const workflowLink = wf.workflowRequestId
+      ? wf.workflowModule === "COSTFLOW" && wf.projectId
+        ? `/projects/${wf.projectId}/costflow#request-${wf.workflowRequestId}`
+        : `/workflow/${wf.workflowRequestId}`
+      : null;
     const destination =
-      crmOwner && !crm.projectId
+      workflowLink ??
+      (crmOwner && !crm.projectId
         ? ownerHref(crmOwner, crm.taskId ?? undefined)
-        : notificationLink(notification);
+        : notificationLink(notification));
 
     if (notification.read) {
       if (destination) router.push(destination);

@@ -4,6 +4,8 @@ import { requireUser } from "@/lib/auth";
 import Sidebar from "@/components/Sidebar";
 import HubTabs from "@/components/HubTabs";
 import { ProfileInfoForm, ProfilePasswordForm } from "@/components/ProfileForms";
+import { ProfileSignatureForm } from "@/components/ProfileSignatureForm";
+import { readOwnSignatureAsset } from "@/lib/workflow/signatureAssets";
 import GoogleConnectionCard from "@/components/GoogleConnectionCard";
 import ExtensionTokensCard from "@/components/ExtensionTokensCard";
 import SeasonalThemeCard from "@/components/SeasonalThemeCard";
@@ -12,13 +14,16 @@ import { canManageChatSpaces, canSendGmail, googleWorkspaceConfigured } from "@/
 import { listUserExtensionTokens } from "@/lib/extensionAuth";
 import { formatHrDate, genderLabel, maskIdNumber, resolveBirthday } from "@/lib/employeeRecords";
 
+const PROFILE_BLUE_DARK = "#1d4ed8";
+const PROFILE_BLUE_SOFT = "#eff6ff";
+
 export default async function ProfilePage({
   searchParams,
 }: {
   searchParams: Promise<{ google?: string }>;
 }) {
   const [user, params] = await Promise.all([requireUser(), searchParams]);
-  const [profile, extensionTokens] = await Promise.all([
+  const [profile, extensionTokens, signatureAsset, sidebarProjects] = await Promise.all([
     prisma.user.findUnique({
       where: { id: user.id },
       select: {
@@ -39,9 +44,25 @@ export default async function ProfilePage({
             startDate: true,
           },
         },
+        signaturePinHash: true,
       },
     }),
     listUserExtensionTokens(user.id),
+    readOwnSignatureAsset(user.id),
+    prisma.project.findMany({
+    where: { members: { some: { userId: user.id } } },
+    select: {
+      id: true,
+      name: true,
+      color: true,
+      status: true,
+      category: true,
+      responsibleTeam: { select: { id: true, name: true } },
+      responsibleGroup: { select: { id: true, name: true } },
+      account: { select: { team: { select: { id: true, name: true } } } },
+    },
+    orderBy: { createdAt: "desc" },
+    }),
   ]);
   const record = profile?.employeeRecord ?? null;
   const birthday = resolveBirthday(record?.dateOfBirth, profile?.birthday ?? null);
@@ -57,20 +78,6 @@ export default async function ProfilePage({
     ["Địa chỉ", record?.address ?? ""],
   ];
   const scopes = profile?.googleToken ? profile.googleScopes : [];
-  const sidebarProjects = await prisma.project.findMany({
-    where: { members: { some: { userId: user.id } } },
-    select: {
-      id: true,
-      name: true,
-      color: true,
-      status: true,
-      category: true,
-      responsibleTeam: { select: { id: true, name: true } },
-      responsibleGroup: { select: { id: true, name: true } },
-      account: { select: { team: { select: { id: true, name: true } } } },
-    },
-    orderBy: { createdAt: "desc" },
-  });
 
   return (
     <div className="tf-shell">
@@ -82,14 +89,19 @@ export default async function ProfilePage({
           <div>
             <div className="flex items-center gap-3">
               <span
-                className="flex h-10 w-10 items-center justify-center rounded-[8px] bg-brand-50 text-brand-700"
+                className="flex h-10 w-10 items-center justify-center rounded-[8px]"
+                style={{
+                  backgroundColor: PROFILE_BLUE_SOFT,
+                  color: PROFILE_BLUE_DARK,
+                }}
               >
                 <UserRound size={20} aria-hidden="true" />
               </span>
               <h1
                 className="tf-page-title"
+                style={{ color: PROFILE_BLUE_DARK }}
               >
-                Hồ sơ của tôi
+                Tài khoản của tôi
               </h1>
             </div>
             <p className="tf-page-subtitle">{user.email}</p>
@@ -138,6 +150,10 @@ export default async function ProfilePage({
             }))}
           />
           {seasonAvailable() && <SeasonalThemeCard enabled={(await getActiveSeason()) !== null} />}
+          <ProfileSignatureForm
+            initialSignatureData={signatureAsset?.dataUrl ?? null}
+            initialHasPin={Boolean(profile?.signaturePinHash)}
+          />
           <ProfilePasswordForm />
         </div>
       </main>

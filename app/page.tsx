@@ -277,6 +277,10 @@ export default async function HomePage({
   const showMeetings = meetingsEnabled();
   const month = recognitionMonthRange();
   const gameMonth = monthRange(monthKeyOf(now));
+  const openTaskProject = {
+    status: { notIn: [...ARCHIVED_PROJECT_STATUS_KEYS] },
+    members: { some: { userId: user.id } },
+  };
   const taskInclude = {
     project: taskOwnerSelect.project,
     opportunity: taskOwnerSelect.opportunity,
@@ -555,6 +559,7 @@ export default async function HomePage({
 
       <main className="tf-main bg-zinc-50">
         <div className="mx-auto max-w-[1240px] space-y-5 px-4 py-6 sm:px-8 lg:px-10">
+          {/* Khung ngoài vẽ viền có ánh sáng chạy vòng (.tf-glow-border). */}
           <div className={`tf-rise rounded-[20px] ${christmas ? "tf-christmas-greeting" : "tf-glow-border"}`}>
             <section
               aria-labelledby="greeting-heading"

@@ -66,11 +66,17 @@ export default function TaskWorkspaceModal({
   members,
   currentUserId,
   onClose,
+  planSection,
+  stepsSection,
 }: {
   task: TaskDTO;
   members: MemberDTO[];
   currentUserId: string;
   onClose: () => void;
+  /** Phase 18: lịch kế hoạch nhiều ngày, tách khỏi hạn cam kết. */
+  planSection?: ReactNode;
+  /** Phase 18 W-63: checklist và việc con. */
+  stepsSection?: ReactNode;
 }) {
   const { notify } = useInteraction();
   const initialStartDate = task.startDate ? toDeadlineLocalValue(task.startDate) : "";
@@ -290,6 +296,8 @@ export default function TaskWorkspaceModal({
                 <TaskFileSection taskId={task.id} kind="BRIEF" initialFiles={task.files.filter((file) => file.kind === "BRIEF")} currentUserId={currentUserId} />
               </TaskContentSection>
 
+              {stepsSection}
+
               <TaskContentSection
                 icon={<CircleCheckBig size={16} className="text-emerald-600" aria-hidden="true" />}
                 title="Kết quả & bàn giao"
@@ -345,7 +353,9 @@ export default function TaskWorkspaceModal({
 
                 <TaskAttributeSelect label="Độ ưu tiên" value={priority} onChange={setPriority} options={PRIORITIES} dotClasses={PRIORITY_DOT} />
 
-                <DeadlineField label="Hạn chót" startValue={startDate} value={dueDate} onStartChange={setStartDate} onChange={setDueDate} />
+                {planSection}
+
+                <DeadlineField label={planSection ? "Hạn cam kết" : "Hạn chót"} startValue={startDate} value={dueDate} onStartChange={setStartDate} onChange={setDueDate} />
               </section>
 
               <section className="border-t border-zinc-200 pt-5">

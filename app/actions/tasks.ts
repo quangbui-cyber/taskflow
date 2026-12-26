@@ -14,7 +14,7 @@ import type { GoogleChatMessage } from "@/lib/googleChat";
 import { PRIORITIES, STATUSES, TASK_CANCELLED } from "@/lib/types";
 import { readTaskCreationFiles } from "@/lib/taskCreationFiles";
 import { discardStagedTaskFiles, readStagedTaskFiles } from "@/lib/taskCreationUploads";
-import { driveFolderKeys, queueOwnerDrivePush, renameDriveFolderSafe, trashTaskFolderSafe } from "@/lib/driveStorage";
+import { driveFolderKeys, queueDrivePush, queueOwnerDrivePush, renameDriveFolderSafe, trashTaskFolderSafe } from "@/lib/driveStorage";
 import { after } from "next/server";
 import { validTaskTimeRange } from "@/lib/taskTimeRange";
 
@@ -25,7 +25,6 @@ async function projectChat(projectId: string) {
   });
   return project;
 }
-
 function statusLabel(status: string) {
   return STATUSES.find((item) => item.key === status)?.label ?? status;
 }
@@ -73,7 +72,7 @@ async function sendTaskChat(
   );
 }
 
-export type ActionState = { error?: string; success?: string };
+export type ActionState = { error?: string; success?: string; /** Id task vừa tạo, để Gantt (Phase 18) gán nhóm/lịch ngay sau khi tạo. */ taskId?: string };
 
 const STATUS_KEYS: ReadonlySet<string> = new Set(STATUSES.map((s) => s.key));
 const PRIORITY_KEYS: ReadonlySet<string> = new Set(
@@ -209,7 +208,7 @@ export async function createTask(
 
   if (attachments.length > 0) queueOwnerDrivePush(owner);
   revalidateOwner(owner);
-  return {};
+  return { taskId: task.id };
 }
 
 export async function updateTask(
@@ -558,7 +557,6 @@ export async function addComment(
   return { success: "Đã gửi bình luận." };
 }
 
-
 /** Thêm một người vào danh sách theo dõi task (phải là thành viên project) */
 export async function addFollower(taskId: string, userId: string) {
   const task = await prisma.task.findUnique({ where: { id: taskId } });
@@ -589,7 +587,6 @@ export async function addFollower(taskId: string, userId: string) {
   revalidateOwner(owner);
   revalidatePath("/");
 }
-
 export async function removeFollower(taskId: string, userId: string) {
   const task = await prisma.task.findUnique({ where: { id: taskId } });
   if (!task) return;

@@ -7,9 +7,12 @@ export type ActiveSection =
   | "crm" | "crmClients" | "crmOpportunities" | "crmCampaigns" | "crmPipeline" | "crmImport"
   | "tasks"
   | "meetings"
+  | "workflow"
   | "documents"
   | "projects"
   | "dossiers"
+  | "workload"
+  | "ai"
   | "suppliers"
   | "mail"
   | "team"
@@ -40,6 +43,8 @@ export type NavFlags = {
   showCreative?: boolean;
   /** Gửi thư cho khách: chỉ quản trị viên. */
   showMail?: boolean;
+  /** Phase 18: khu vực Điều phối, theo WORKLOAD_ENABLED. */
+  showWorkload?: boolean;
 };
 
 export type HubSection = {
@@ -71,6 +76,7 @@ export const HUBS: Hub[] = [
         href: "/meetings",
         visible: (flags) => flags.showMeetings,
       },
+      { key: "workflow", label: "Hồ sơ & Trình duyệt", href: "/workflow" },
     ],
   },
   {
@@ -90,6 +96,8 @@ export const HUBS: Hub[] = [
     href: "/projects",
     sections: [
       { key: "projects", label: "Danh sách dự án", href: "/projects" },
+      { key: "workload", label: "Điều phối", href: "/workload", visible: (flags) => !!flags.showWorkload },
+      { key: "ai", label: "Tra cứu nội bộ", href: "/ai" },
       {
         key: "dossiers",
         label: "Hồ sơ",
@@ -98,9 +106,8 @@ export const HUBS: Hub[] = [
       },
       {
         key: "suppliers",
-        label: "Nhà cung cấp",
+        label: "Danh bạ NCC",
         href: "/suppliers",
-        visible: (flags) => flags.showSuppliers,
       },
       {
         key: "mail",

@@ -1,0 +1,14 @@
+{
+  "version": "phase15-intake-fixtures-v1",
+  "fixtures": [
+    { "id": "known-xlsx", "sourceKind": "XLSX", "sha256": "717f7ee7bb0b7285a3ae83fdbbd7f7c71c8f2397b6c88de653463cc5904ea949" },
+    { "id": "unfamiliar-xlsx", "sourceKind": "XLSX", "sha256": "648c4a7241056b1f0dc13bf39d9f95599045e01fd7b4bd26ddcc416792e05611" },
+    { "id": "formula-no-cache", "sourceKind": "XLSX", "sha256": "febd462c2a4ce3a8749d9d311790628bd45b751e0fa033c924c2267b7064a0a1" },
+    { "id": "hidden-data", "sourceKind": "XLSX", "sha256": "a97ebe311f7612a2da4eb341c94267ff3d04141a6f44d8220376f0a891180580" },
+    { "id": "large-chunked-workbook", "sourceKind": "XLSX", "sha256": "e1f0891c676052dc88e2b73b61fa5cff97aeecf8f1f5d18b384e02d9c8cf6d15" },
+    { "id": "tabular-paste", "sourceKind": "TEXT", "sha256": "206fe7057852bbdc8ee2977e0bf950787468c20240d93c72015e0c27de51527d" },
+    { "id": "free-text", "sourceKind": "TEXT", "sha256": "caa09d0c7c6fd4d5eb924c49c15d4e683e4761b4f568f660c2ff2dfc77cdeda5" },
+    { "id": "multi-block-paste", "sourceKind": "TEXT", "sha256": "525722ac0b4b74d4792d86827f2dfcb79d04cf221c5b94d4f02d03e96f330539" },
+    { "id": "prompt-injection", "sourceKind": "TEXT", "sha256": "1405f88683cbc6a2df83348f84b316139de151777d95ca60a36caa72ff4d492a" }
+  ]
+}

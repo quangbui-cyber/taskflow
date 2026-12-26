@@ -31,6 +31,7 @@ import {
   taskCreationUploadPath,
   validateTaskCreationFile,
 } from "@/lib/taskCreationFiles";
+import { formatProjectFileSize } from "@/lib/projectFiles";
 
 // Same breakpoint where the board switches to three columns side by side.
 const DESKTOP_QUERY = "(min-width: 768px)";
@@ -72,12 +73,12 @@ export default function NewTaskInline({
   defaultOpen = false,
 }: {
   projectId?: string;
+  currentUserId?: string;
   owner?: WorkOwner;
   projects?: PickerProject[];
   crmTargets?: PickerCrmTargets;
   projectMembers?: Record<string, MemberDTO[]>;
   triggerLabel?: string;
-  currentUserId?: string;
   status: string;
   members: MemberDTO[];
   defaultOpen?: boolean;
@@ -131,11 +132,12 @@ export default function NewTaskInline({
       ];
       const useBlob = [...briefFiles, ...resultFiles].reduce((total, file) => total + file.size, 0) > MAX_INLINE_TASK_FILE_BYTES;
 
+      const targetProjectId = projectId ?? String(formData.get("projectId") ?? "");
       let result: ActionState;
       try {
         for (const { kind, field, files } of selections) {
           for (const file of files) {
-            if (!useBlob) {
+            if (!useBlob || !targetProjectId || !currentUserId) {
               formData.append(field, file);
               continue;
             }

@@ -1,6 +1,11 @@
 import type { Metadata, Viewport } from "next";
 import { connection } from "next/server";
+import { beVietnamPro } from "./fonts";
 import "./globals.css";
+import "./design-system.css";
+import "./modules.css";
+import "./costflow.css";
+import "./costflow-next.css";
 import "./seasonal.css";
 import InteractionProvider from "@/components/InteractionProvider";
 import { getActiveSeason } from "@/lib/seasonServer";
@@ -27,7 +32,7 @@ export default async function RootLayout({
   const season = await getActiveSeason();
 
   return (
-    <html lang="vi" className="h-full antialiased" data-season={season ?? undefined}>
+    <html lang="vi" className={`h-full antialiased ${beVietnamPro.variable}`} data-season={season ?? undefined}>
       <body>
         <InteractionProvider>{children}</InteractionProvider>
       </body>
