@@ -1,7 +1,7 @@
 import { Suspense } from "react";
 import { notFound } from "next/navigation";
 import { requireUser } from "@/lib/auth";
-import { workloadEnabled } from "@/lib/features";
+import { workloadEnabled, workloadPlanningEnabled } from "@/lib/features";
 import Sidebar from "@/components/Sidebar";
 import HubTabs from "@/components/HubTabs";
 import WorkloadTabs from "@/components/workload/WorkloadTabs";
@@ -19,7 +19,7 @@ export default async function WorkloadLayout({ children }: { children: React.Rea
             <h1 className="tf-page-title">Điều phối</h1>
           </div>
           <Suspense fallback={<div className="mt-4 h-10" />}>
-            <WorkloadTabs />
+            <WorkloadTabs planning={workloadPlanningEnabled()} />
           </Suspense>
           {children}
         </div>

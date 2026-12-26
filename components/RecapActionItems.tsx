@@ -15,7 +15,7 @@ import {
 import Avatar from "@/components/Avatar";
 import { DateField } from "@/components/TemporalFields";
 import { useInteraction } from "@/components/InteractionProvider";
-import { STATUSES } from "@/lib/types";
+import { taskStatusLabel } from "@/lib/types";
 import { toDateInputVN } from "@/lib/dates";
 import { ownerHref, type WorkOwner } from "@/lib/workOwner";
 
@@ -29,7 +29,6 @@ const formatDue = (value: string) => {
   return `${day}/${month}/${year}`;
 };
 
-const taskStatusLabel = (status: string) => STATUSES.find((item) => item.key === status)?.label ?? status;
 
 function ItemForm({
   draft,

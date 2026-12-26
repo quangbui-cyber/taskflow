@@ -1,24 +1,28 @@
 "use client";
 
 import { useEffect, useRef, useState, useTransition } from "react";
-import { ArrowRight, Lock, Plus, Trash2, X } from "lucide-react";
+import { ArrowRight, Lock, Pencil, Plus, Trash2, X } from "lucide-react";
 import {
   deleteDependencyAction,
   deleteGroupAction,
   deleteMilestoneAction,
+  deleteMilestoneConstraintAction,
   saveCalendarAction,
   saveDependencyAction,
   saveGroupAction,
   saveMilestoneAction,
+  saveMilestoneConstraintAction,
 } from "@/app/actions/workloadTimeline";
 import { useInteraction } from "@/components/InteractionProvider";
 import type { TaskDTO } from "@/lib/types";
 import {
   DEPENDENCY_LABELS,
   type ActionResult,
+  type DependencyDTO,
   type DependencyType,
   type ISODate,
   type MilestoneDTO,
+  type MilestoneConstraintDTO,
   type ProjectTimelineDTO,
   type TimelineGroupDTO,
 } from "@/lib/workload/stageAContract";
@@ -126,7 +130,7 @@ export default function TimelineStructureEditor({
         <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4" aria-busy={busy}>
           {error && <p className="mb-3 rounded-[8px] bg-red-50 px-3 py-2 text-sm text-red-700" role="alert">{error}</p>}
           {tab === "groups" && <GroupsTab projectId={projectId} groups={timeline.groups} busy={busy} run={run} />}
-          {tab === "milestones" && <MilestonesTab projectId={projectId} milestones={timeline.milestones} busy={busy} run={run} />}
+          {tab === "milestones" && <MilestonesTab projectId={projectId} milestones={timeline.milestones} tasks={tasks} constraints={timeline.milestoneConstraints} busy={busy} run={run} />}
           {tab === "dependencies" && <DependenciesTab projectId={projectId} tasks={tasks} timeline={timeline} busy={busy} run={run} />}
           {tab === "calendar" && <CalendarTab projectId={projectId} timeline={timeline} busy={busy} run={run} />}
         </div>
@@ -221,7 +225,7 @@ function GroupRow({ group, projectId, roots, busy, run }: { group: TimelineGroup
   );
 }
 
-function MilestonesTab({ projectId, milestones, busy, run }: { projectId: string; milestones: MilestoneDTO[]; busy: boolean; run: Runner }) {
+function MilestonesTab({ projectId, milestones, tasks, constraints, busy, run }: { projectId: string; milestones: MilestoneDTO[]; tasks: TaskDTO[]; constraints: MilestoneConstraintDTO[]; busy: boolean; run: Runner }) {
   const [title, setTitle] = useState("");
   const [onDate, setOnDate] = useState<ISODate>(todayVN());
   const [isFixed, setIsFixed] = useState(false);
@@ -230,7 +234,7 @@ function MilestonesTab({ projectId, milestones, busy, run }: { projectId: string
     <div className="space-y-4">
       <ul className="space-y-3">
         {[...milestones].sort((a, b) => a.onDate.localeCompare(b.onDate)).map((milestone) => (
-          <MilestoneRow key={`${milestone.id}-${milestone.version}`} milestone={milestone} projectId={projectId} busy={busy} run={run} />
+          <MilestoneRow key={`${milestone.id}-${milestone.version}`} milestone={milestone} projectId={projectId} tasks={tasks} constraints={constraints.filter((item) => item.milestoneId === milestone.id)} busy={busy} run={run} />
         ))}
         {milestones.length === 0 && <li className="py-6 text-center text-sm text-zinc-400">Chưa có mốc nào</li>}
       </ul>
@@ -266,7 +270,7 @@ function MilestonesTab({ projectId, milestones, busy, run }: { projectId: string
   );
 }
 
-function MilestoneRow({ milestone, projectId, busy, run }: { milestone: MilestoneDTO; projectId: string; busy: boolean; run: Runner }) {
+function MilestoneRow({ milestone, projectId, tasks, constraints, busy, run }: { milestone: MilestoneDTO; projectId: string; tasks: TaskDTO[]; constraints: MilestoneConstraintDTO[]; busy: boolean; run: Runner }) {
   const [onDate, setOnDate] = useState(milestone.onDate);
   const [reason, setReason] = useState("");
   const dateChanged = onDate !== milestone.onDate;
@@ -278,8 +282,8 @@ function MilestoneRow({ milestone, projectId, busy, run }: { milestone: Mileston
         <p className="min-w-0 flex-1 truncate text-sm font-semibold text-zinc-800">{milestone.title}</p>
         <button
           type="button"
-          disabled={busy}
-          onClick={() => run(() => saveMilestoneAction({ id: milestone.id, expectedVersion: milestone.version, projectId, title: milestone.title, onDate: milestone.onDate, isFixed: !milestone.isFixed, isEventDay: milestone.isEventDay }), milestone.isFixed ? "Đã bỏ cố định" : "Đã đặt cố định")}
+          disabled={busy || (milestone.isFixed && !reason.trim())}
+          onClick={() => run(() => saveMilestoneAction({ id: milestone.id, expectedVersion: milestone.version, projectId, title: milestone.title, onDate: milestone.onDate, isFixed: !milestone.isFixed, isEventDay: milestone.isEventDay, reason }), milestone.isFixed ? "Đã bỏ cố định" : "Đã đặt cố định")}
           className="text-xs font-medium text-zinc-500 hover:text-zinc-900"
         >
           {milestone.isFixed ? "Bỏ cố định" : "Đặt cố định"}
@@ -293,12 +297,12 @@ function MilestoneRow({ milestone, projectId, busy, run }: { milestone: Mileston
         >
           {milestone.isEventDay ? "Bỏ ngày sự kiện" : "Ngày sự kiện"}
         </button>
-        <button type="button" disabled={busy} onClick={() => run(() => deleteMilestoneAction(projectId, milestone.id, milestone.version), "Đã xoá mốc")} className="tf-icon-button shrink-0" aria-label={`Xoá mốc ${milestone.title}`}>
+        <button type="button" disabled={busy || (milestone.isFixed && !reason.trim())} onClick={() => run(() => deleteMilestoneAction(projectId, milestone.id, milestone.version, reason), "Đã xoá mốc")} className="tf-icon-button shrink-0" aria-label={`Xoá mốc ${milestone.title}`}>
           <Trash2 size={15} aria-hidden="true" />
         </button>
       </div>
       <input type="date" value={onDate} onChange={(event) => setOnDate(event.target.value)} className="tf-field !min-h-9 bg-white text-sm" aria-label={`Ngày của mốc ${milestone.title}`} />
-      {needsReason && (
+      {milestone.isFixed && (
         <input value={reason} onChange={(event) => setReason(event.target.value)} placeholder="Lý do đổi mốc cố định" className="tf-field !min-h-9 bg-white text-sm" aria-label="Lý do đổi mốc cố định" />
       )}
       {dateChanged && (
@@ -316,7 +320,75 @@ function MilestoneRow({ milestone, projectId, busy, run }: { milestone: Mileston
           </button>
         </div>
       )}
+      <MilestoneTaskLinks projectId={projectId} milestone={milestone} tasks={tasks} constraints={constraints} busy={busy} run={run} />
     </li>
+  );
+}
+
+function MilestoneTaskLinks({ projectId, milestone, tasks, constraints, busy, run }: {
+  projectId: string; milestone: MilestoneDTO; tasks: TaskDTO[]; constraints: MilestoneConstraintDTO[]; busy: boolean; run: Runner;
+}) {
+  const [taskId, setTaskId] = useState("");
+  const [boundary, setBoundary] = useState<MilestoneConstraintDTO["boundary"]>("FINISH");
+  const [relation, setRelation] = useState<MilestoneConstraintDTO["relation"]>("ON_OR_BEFORE");
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const titles = new Map(tasks.map((task) => [task.id, task.title]));
+  const editing = constraints.find((item) => item.id === editingId);
+  return (
+    <div className="space-y-2">
+      {constraints.map((item) => {
+        const title = titles.get(item.taskId);
+        if (!title) return null;
+        return (
+          <div className="flex items-center justify-between gap-2 text-xs" key={item.id}>
+            <button type="button" className="min-w-0 truncate text-left text-zinc-700 hover:underline"
+              onClick={() => {
+                setEditingId(item.id);
+                setTaskId(item.taskId);
+                setBoundary(item.boundary);
+                setRelation(item.relation);
+              }}>
+              {title} · {item.boundary === "START" ? "Bắt đầu" : "Kết thúc"} {item.relation === "ON_OR_BEFORE" ? "không sau mốc" : "không trước mốc"}
+            </button>
+            <button type="button" disabled={busy} className="tf-icon-button shrink-0" aria-label={`Gỡ liên kết với ${title}`}
+              onClick={() => run(() => deleteMilestoneConstraintAction(projectId, item.id, item.version), "Đã gỡ liên kết", () => {
+                if (editingId === item.id) { setEditingId(null); setTaskId(""); }
+              })}>
+              <Trash2 size={14} aria-hidden="true" />
+            </button>
+          </div>
+        );
+      })}
+      {tasks.length > 0 && (
+        <form className="grid grid-cols-2 items-center gap-2" onSubmit={(event) => {
+          event.preventDefault();
+          if (!taskId) return;
+          run(() => saveMilestoneConstraintAction(projectId, {
+            id: editing?.id, expectedVersion: editing?.version, taskId, milestoneId: milestone.id, boundary, relation,
+          }), "Đã lưu liên kết mốc", () => { setEditingId(null); setTaskId(""); });
+        }}>
+          <select value={taskId} required disabled={!!editing} className="tf-field col-span-2 !min-h-8 text-xs" aria-label={`Việc gắn với ${milestone.title}`}
+            onChange={(event) => setTaskId(event.target.value)}>
+            <option value="">Chọn việc</option>
+            {tasks.map((task) => <option key={task.id} value={task.id}>{task.title}</option>)}
+          </select>
+          <select value={boundary} className="tf-field !min-h-8 text-xs" aria-label="Điểm so với mốc"
+            onChange={(event) => setBoundary(event.target.value === "START" ? "START" : "FINISH")}>
+            <option value="START">Bắt đầu</option>
+            <option value="FINISH">Kết thúc</option>
+          </select>
+          <select value={relation} className="tf-field !min-h-8 text-xs" aria-label="Quan hệ với mốc"
+            onChange={(event) => setRelation(event.target.value === "ON_OR_AFTER" ? "ON_OR_AFTER" : "ON_OR_BEFORE")}>
+            <option value="ON_OR_BEFORE">Không sau mốc</option>
+            <option value="ON_OR_AFTER">Không trước mốc</option>
+          </select>
+          <button type="submit" disabled={busy || !taskId} className="tf-button-secondary !min-h-8 text-xs">
+            {editing ? "Lưu liên kết" : "Gắn việc vào mốc"}
+          </button>
+          {editing && <button type="button" className="text-xs text-zinc-600" onClick={() => { setEditingId(null); setTaskId(""); }}>Huỷ sửa</button>}
+        </form>
+      )}
+    </div>
   );
 }
 
@@ -325,7 +397,27 @@ function DependenciesTab({ projectId, tasks, timeline, busy, run }: { projectId:
   const [successorId, setSuccessorId] = useState("");
   const [type, setType] = useState<DependencyType>("FS");
   const [lag, setLag] = useState(0);
+  const [editing, setEditing] = useState<DependencyDTO | null>(null);
+  const typeField = useRef<HTMLSelectElement>(null);
   const title = (id: string) => tasks.find((task) => task.id === id)?.title ?? "Task";
+
+  function resetForm() {
+    setEditing(null);
+    setPredecessorId("");
+    setSuccessorId("");
+    setType("FS");
+    setLag(0);
+  }
+
+  function editDependency(dependency: DependencyDTO) {
+    setEditing(dependency);
+    setPredecessorId(dependency.predecessorId);
+    setSuccessorId(dependency.successorId);
+    setType(dependency.type);
+    setLag(dependency.lagWorkingDays);
+    typeField.current?.focus();
+  }
+
   return (
     <div className="space-y-4">
       <ul className="space-y-2">
@@ -342,7 +434,10 @@ function DependenciesTab({ projectId, tasks, timeline, busy, run }: { projectId:
                 {dep.lagWorkingDays !== 0 && ` · ${dep.lagWorkingDays > 0 ? `chờ ${dep.lagWorkingDays}` : `sớm ${-dep.lagWorkingDays}`} ngày làm`}
               </p>
             </div>
-            <button type="button" disabled={busy} onClick={() => run(() => deleteDependencyAction(projectId, dep.id, dep.version), "Đã xoá liên kết")} className="tf-icon-button shrink-0" aria-label="Xoá liên kết">
+            <button type="button" disabled={busy} onClick={() => editDependency(dep)} className="tf-icon-button shrink-0" aria-label={`Sửa liên kết ${title(dep.predecessorId)} → ${title(dep.successorId)}`}>
+              <Pencil size={15} aria-hidden="true" />
+            </button>
+            <button type="button" disabled={busy} onClick={() => run(() => deleteDependencyAction(projectId, dep.id, dep.version), "Đã xoá liên kết", editing?.id === dep.id ? resetForm : undefined)} className="tf-icon-button shrink-0" aria-label="Xoá liên kết">
               <Trash2 size={15} aria-hidden="true" />
             </button>
           </li>
@@ -353,36 +448,41 @@ function DependenciesTab({ projectId, tasks, timeline, busy, run }: { projectId:
         className="space-y-2 border-t border-zinc-100 pt-4"
         onSubmit={(event) => {
           event.preventDefault();
-          run(() => saveDependencyAction(projectId, { predecessorId, successorId, type, lagWorkingDays: lag }), "Đã thêm liên kết", () => {
-            setPredecessorId("");
-            setSuccessorId("");
-            setLag(0);
-          });
+          const version = editing ? { id: editing.id, expectedVersion: editing.version } : {};
+          run(
+            () => saveDependencyAction(projectId, { ...version, predecessorId, successorId, type, lagWorkingDays: lag }),
+            editing ? "Đã lưu liên kết" : "Đã thêm liên kết",
+            resetForm,
+          );
         }}
       >
-        <select value={predecessorId} onChange={(event) => setPredecessorId(event.target.value)} className="tf-field !min-h-9 text-sm" aria-label="Việc trước">
+        <select value={predecessorId} disabled={!!editing || busy} onChange={(event) => {
+          setPredecessorId(event.target.value);
+          if (event.target.value === successorId) setSuccessorId("");
+        }} className="tf-field !min-h-9 text-sm" aria-label="Việc trước">
           <option value="">Việc trước</option>
           {tasks.map((task) => <option key={task.id} value={task.id}>{task.title}</option>)}
         </select>
-        <select value={type} onChange={(event) => setType(event.target.value as DependencyType)} className="tf-field !min-h-9 text-sm" aria-label="Kiểu liên kết">
+        <select ref={typeField} value={type} disabled={busy} onChange={(event) => setType(event.target.value as DependencyType)} className="tf-field !min-h-9 text-sm" aria-label="Kiểu liên kết">
           {(Object.keys(DEPENDENCY_LABELS) as DependencyType[]).map((key) => (
             <option key={key} value={key}>{DEPENDENCY_LABELS[key].label}</option>
           ))}
         </select>
-        <select value={successorId} onChange={(event) => setSuccessorId(event.target.value)} className="tf-field !min-h-9 text-sm" aria-label="Việc sau">
+        <select value={successorId} disabled={!!editing || busy} onChange={(event) => setSuccessorId(event.target.value)} className="tf-field !min-h-9 text-sm" aria-label="Việc sau">
           <option value="">Việc sau</option>
           {tasks.filter((task) => task.id !== predecessorId).map((task) => <option key={task.id} value={task.id}>{task.title}</option>)}
         </select>
         <div className="flex items-center gap-2">
           <label className="flex items-center gap-2 text-sm text-zinc-700">
             Chờ
-            <input type="number" value={lag} min={-30} max={60} onChange={(event) => setLag(Number(event.target.value) || 0)} className="tf-field !min-h-9 !w-20 text-sm" aria-label="Số ngày làm việc chờ, số âm là làm sớm" />
+            <input type="number" value={lag} min={-30} max={60} disabled={busy} onChange={(event) => setLag(Number(event.target.value) || 0)} className="tf-field !min-h-9 !w-20 text-sm" aria-label="Số ngày làm việc chờ, số âm là làm sớm" />
             ngày làm
           </label>
           <button type="submit" disabled={busy || !predecessorId || !successorId} className="tf-button-primary !min-h-9 ml-auto shrink-0 !px-3 !py-1.5 text-sm">
-            <Plus size={15} aria-hidden="true" />
-            Thêm
+            {!editing && <Plus size={15} aria-hidden="true" />}
+            {editing ? "Lưu liên kết" : "Thêm"}
           </button>
+          {editing && <button type="button" disabled={busy} onClick={resetForm} className="text-xs font-medium text-zinc-600">Huỷ sửa</button>}
         </div>
       </form>
     </div>

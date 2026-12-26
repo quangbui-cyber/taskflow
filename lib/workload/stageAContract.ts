@@ -1,3 +1,4 @@
+import type { TaskExecutionParty } from "../types";
 /**
  * Phase 18 Stage A — hợp đồng dữ liệu giữa UI (Claude) và backend (Codex), quyết định W-54.
  *
@@ -20,6 +21,7 @@ export type TimelineGroupKind = "PHASE" | "SCOPE";
 
 /** Lịch kế hoạch của một Task. Task không có bản ghi plan vẫn có DTO với hai ngày null. */
 export type TaskPlanDTO = {
+  executionParty?: TaskExecutionParty;
   taskId: string;
   plannedStartOn: ISODate | null;
   plannedEndOn: ISODate | null;
@@ -27,6 +29,7 @@ export type TaskPlanDTO = {
   dueDate: string | null;
   /** 0 khi task chưa có bản ghi kế hoạch (vd. task vừa tạo); lần lưu đầu gửi expectedPlanningVersion 0. */
   planningVersion: number;
+  taskUpdatedAt: string;
   groupId: string | null;
   /** Người xem có quyền sửa lịch/dependency của task này (Stage A: quyền EDIT Task native). */
   canEditPlan: boolean;
@@ -69,7 +72,18 @@ export type MilestoneConstraintDTO = {
   taskId: string;
   boundary: "START" | "FINISH";
   relation: "ON_OR_BEFORE" | "ON_OR_AFTER";
+  calendarVersionId: string | null;
   version: number;
+};
+
+export type MilestoneConstraintInput = {
+  id?: string;
+  expectedVersion?: number;
+  milestoneId: string;
+  taskId: string;
+  boundary: MilestoneConstraintDTO["boundary"];
+  relation: MilestoneConstraintDTO["relation"];
+  calendarVersionId?: string | null;
 };
 
 export type WorkCalendarDTO = {
@@ -112,10 +126,6 @@ export type ProjectTimelineDTO = {
   plans: TaskPlanDTO[];
   dependencies: DependencyDTO[];
   conflicts: TimelineConflictDTO[];
-  /** Đếm trên mọi dự án người đó tham gia, chỉ trong khoảng ngày được yêu cầu. */
-  openTaskCounts: OpenTaskCountDTO[];
-  /** Task đang mở nhưng chưa có lịch, theo người; không dồn vào ngày nào. */
-  unplannedOpenByUser: { userId: string; count: number }[];
   /** W-63: chỉ task có checklist, việc con hoặc là việc con. Gantt xếp việc con ngay dưới việc cha. */
   taskSteps: TaskStepSummaryDTO[];
   canEditStructure: boolean;
@@ -125,6 +135,7 @@ export type ProjectTimelineDTO = {
 export type PlanPatch = {
   taskId: string;
   expectedPlanningVersion: number;
+  expectedTaskUpdatedAt: string;
   plannedStartOn: ISODate | null;
   plannedEndOn: ISODate | null;
   /** undefined: giữ nhóm hiện tại. */
@@ -169,7 +180,7 @@ export type CalendarInput = {
   exceptions: { date: ISODate; working: boolean; label: string | null }[];
 };
 
-export type ActionErrorCode = "STALE" | "FORBIDDEN" | "INVALID" | "NOT_FOUND" | "CYCLE" | "UNAVAILABLE";
+export type ActionErrorCode = "STALE" | "FORBIDDEN" | "INVALID" | "NOT_FOUND" | "CYCLE" | "UNAVAILABLE" | "PLAN_APPROVAL_REQUIRED";
 
 export type ActionResult<T> =
   | { ok: true; data: T }
@@ -196,6 +207,7 @@ export type PortfolioFilters = {
   q?: string;
   includeForecast?: boolean;
   focus?: PortfolioFocus;
+  cursor?: string;
 };
 
 export type SourceKind = "PROJECT" | "BIDDING" | "FORECAST";
@@ -205,7 +217,8 @@ export type DecisionReasonKind =
   | "MISSING_ASSIGNEE"
   | "DEADLINE_CONFLICT"
   | "FIXED_MILESTONE"
-  | "NO_ROLE";
+  | "NO_ROLE"
+  | "UNRECONCILED";
 
 export type DecisionReasonDTO = {
   kind: DecisionReasonKind;
@@ -256,6 +269,7 @@ export type PortfolioOverviewDTO = {
   needsDecision: PortfolioProgramDTO[];
   upcoming: PortfolioProgramDTO[];
   teams: { id: string; label: string }[];
+  nextCursor?: string | null;
 };
 
 export type SchedulePersonDTO = {
@@ -273,6 +287,7 @@ export type CompanyScheduleDTO = {
   noDate: PortfolioProgramDTO[];
   people: SchedulePersonDTO[];
   teams: { id: string; label: string }[];
+  nextCursor?: string | null;
 };
 
 /** Backend implement interface này; actor lấy từ session phía server, không nhận từ client. */
@@ -316,6 +331,8 @@ export type TimelineTemplateDTO = TimelineTemplateSummaryDTO & {
 
 /** Bản nháp tính ngày từ template, chưa tạo gì. */
 export type TemplateDraftDTO = {
+  templateVersion: number;
+  calendarFingerprint: string;
   templateId: string;
   eventDate: ISODate;
   groups: TemplateGroupDTO[];
@@ -339,6 +356,8 @@ export type ApplyTemplateInput = {
   projectId: string;
   templateId: string;
   templateVersion: number;
+  calendarFingerprint: string;
+  requestId: string;
   eventDate: ISODate;
   /** Task được chọn. Mốc và giai đoạn luôn tạo (trừ nhóm trùng tên), phụ thuộc chỉ tạo khi cả hai đầu được chọn. */
   taskKeys: string[];
@@ -481,7 +500,9 @@ export interface WorkloadStageAApi {
   saveGroup(input: GroupInput): Promise<ActionResult<TimelineGroupDTO>>;
   deleteGroup(input: { id: string; expectedVersion: number }): Promise<ActionResult<null>>;
   saveMilestone(input: MilestoneInput): Promise<ActionResult<MilestoneDTO>>;
-  deleteMilestone(input: { id: string; expectedVersion: number }): Promise<ActionResult<null>>;
+  deleteMilestone(input: { id: string; expectedVersion: number; reason?: string }): Promise<ActionResult<null>>;
+  saveMilestoneConstraint(input: MilestoneConstraintInput): Promise<ActionResult<MilestoneConstraintDTO>>;
+  deleteMilestoneConstraint(input: { id: string; expectedVersion: number }): Promise<ActionResult<null>>;
   saveCalendar(input: CalendarInput): Promise<ActionResult<WorkCalendarDTO>>;
   getPortfolioOverview(filters: PortfolioFilters): Promise<ActionResult<PortfolioOverviewDTO>>;
   getCompanySchedule(filters: PortfolioFilters): Promise<ActionResult<CompanyScheduleDTO>>;
@@ -519,4 +540,5 @@ export const DECISION_REASON_LABELS: Record<DecisionReasonKind, string> = {
   DEADLINE_CONFLICT: "kế hoạch vượt hạn",
   FIXED_MILESTONE: "vướng mốc cố định",
   NO_ROLE: "Chưa phân công vai trò",
+  UNRECONCILED: "Chưa đối chiếu nguồn",
 };

@@ -118,8 +118,8 @@ export default async function Sidebar({
     showDossiers: canViewDossiers(user.role ?? ""),
     showHr: canManageHr(user),
     showCreative: creativeEnabled(),
-    showMail: user.role === "ADMIN",
     showWorkload: workloadEnabled(),
+    showMail: user.role === "ADMIN",
   };
   const activeHub = activeProjectId ? "projects" : hubForSection(activeSection)?.key;
 

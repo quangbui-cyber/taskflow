@@ -89,3 +89,8 @@ export function workloadEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
   return flag === "true" || flag === "1";
 }
 
+/** Stage B planning requires the Workload feature and an explicit opt-in. */
+export function workloadPlanningEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
+  const flag = env.WORKLOAD_PLANNING_ENABLED?.trim().toLowerCase();
+  return workloadEnabled(env) && (flag === "true" || flag === "1");
+}

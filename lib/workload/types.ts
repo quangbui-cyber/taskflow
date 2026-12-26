@@ -12,6 +12,27 @@ export type WorkloadRole = (typeof WORKLOAD_ROLES)[number];
 export type WorkloadPhase = (typeof WORKLOAD_PHASES)[number];
 export type WorkloadLoadLayer = (typeof WORKLOAD_LOAD_LAYERS)[number];
 export type WorkloadRequestStatus = (typeof WORKLOAD_REQUEST_STATUSES)[number];
+export type WorkloadIntensity = "LIGHT" | "MEDIUM" | "HEAVY";
+
+export type WorkloadPolicyPayload = {
+  monthlyPoints: {
+    tier: string;
+    phase: WorkloadPhase;
+    sizingRole: WorkloadRole;
+    intensity: WorkloadIntensity;
+    points: number | null;
+  }[];
+  actualCapacity: { level: WorkloadJobLevel; month: string; points: number | null }[];
+  demandTemplates?: { programTypeCode: string; tier: string; phase: WorkloadPhase; level: WorkloadJobLevel; points: number | null }[];
+  calendarVersionIds: string[];
+  hoursToPoints: number | null;
+  approvalWaitDays?: number | null;
+  defaultWorkTypeCode?: string;
+  defaultIntensityByRole?: Partial<Record<WorkloadRole, WorkloadIntensity>>;
+  staffing: { allowedLevels: WorkloadJobLevel[] };
+  onboardingTemplates: WorkloadOnboardingStep[];
+  programDefaults?: WorkloadProgramEffortDefaults[];
+};
 
 export type WorkloadSourceRef =
   | { kind: "PROJECT"; projectId: string }
@@ -25,6 +46,19 @@ export type WorkloadInterval = { startsOn: string; endsOn: string };
 export type WorkloadAssignee =
   | { kind: "PERSON"; userId: string }
   | { kind: "PLACEHOLDER"; slotId: string; requiredLevel: WorkloadJobLevel };
+
+export type WorkloadAccountingSource = "TOTAL" | "TASK";
+export type WorkloadResponsibilityKind = "EXECUTE" | "COORDINATE" | "REVIEW";
+export type WorkloadAssigneeKey = `PERSON:${string}` | `SLOT:${string}`;
+
+export type WorkloadParticipationSegment = WorkloadInterval & {
+  sizingRole: WorkloadRole;
+  intensity: WorkloadIntensity;
+  adjustmentFactor: number;
+  adjustmentReason: string | null;
+};
+
+export type WorkloadAccountingInterval = WorkloadInterval & { source: WorkloadAccountingSource };
 
 export type WorkloadAssignmentInput = WorkloadInterval & {
   programId: string;
@@ -41,3 +75,41 @@ export type WorkloadAssignmentInput = WorkloadInterval & {
 export type WorkloadCoverage =
   | { status: "COMPLETE"; missingItems: 0 }
   | { status: "PARTIAL" | "UNCONFIGURED"; missingItems: number };
+
+export type WorkloadEffortTemplateKey = {
+  programTypeCode: string;
+  workTypeCode: string;
+  role: WorkloadRole;
+  intensity: WorkloadIntensity;
+  tier: string;
+};
+
+export type WorkloadTaskEffortOverride = WorkloadInterval & {
+  intensity: WorkloadIntensity;
+  overrideRate: number | null;
+  reason: string | null;
+};
+
+export type WorkloadSupportFollowUp = "OPEN" | "CLOSED";
+export type WorkloadSupportReviewKind = "NOTE" | "UNCHANGED" | "CLOSE";
+export type WorkloadAssignmentRequestStatus = WorkloadRequestStatus | "CONFLICT";
+export type WorkloadHandoverStatus = "PLANNED" | "APPLIED" | "NEEDS_REVIEW" | "CANCELLED";
+
+export type WorkloadPlanProposalStatus = WorkloadRequestStatus | "CONFLICT";
+export type WorkloadDraftStatus = "DRAFT" | "PARTIALLY_APPLIED" | "APPLIED" | "CANCELLED";
+export type WorkloadDraftChangeKind = "PLAN" | "DEPENDENCY" | "EXECUTION_PARTY";
+export type WorkloadDraftChangeStatus = "PENDING" | "APPLIED" | "CANCELLED" | "CONFLICT";
+export type WorkloadPlanRevisionStatus = "APPROVED_FUTURE" | "APPLIED" | "NEEDS_REVIEW" | "CANCELLED";
+export type WorkloadRevisionProvenance = "BOOTSTRAP" | "PROPOSAL" | "NEW_TASK";
+
+export type WorkloadOnboardingStep = { level: WorkloadJobLevel; monthOffset: number } & (
+  | { templateId: string; expectedCapacity: number | null }
+  | { capacity: number | null }
+);
+
+export type WorkloadProgramEffortDefaults = {
+  programTypeCode: string;
+  tier: string;
+  workTypeCode: string;
+  intensityByRole: Partial<Record<WorkloadRole, WorkloadIntensity>>;
+};

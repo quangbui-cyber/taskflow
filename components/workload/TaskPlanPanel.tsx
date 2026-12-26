@@ -4,10 +4,15 @@ import { useState, useTransition } from "react";
 import { AlertTriangle, CalendarRange } from "lucide-react";
 import { saveTaskPlanAction } from "@/app/actions/workloadTimeline";
 import { useInteraction } from "@/components/InteractionProvider";
+import TaskPlanFields from "./TaskPlanFields";
 import type { TaskPlanDTO, TimelineConflictDTO, TimelineGroupDTO } from "@/lib/workload/stageAContract";
 import { formatDayMonth, isoToDateVN } from "@/lib/workload/timelineDates";
 
-export default function TaskPlanPanel({
+export default function TaskPlanPanel(props: Parameters<typeof StageATaskPlanPanel>[0] & { planningEnabled?: boolean }) {
+  return props.planningEnabled ? <TaskPlanFields taskId={props.plan.taskId} /> : <StageATaskPlanPanel {...props} />;
+}
+
+function StageATaskPlanPanel({
   projectId,
   plan,
   groups,
@@ -46,6 +51,7 @@ export default function TaskPlanPanel({
       const result = await saveTaskPlanAction(projectId, {
         taskId: plan.taskId,
         expectedPlanningVersion: plan.planningVersion,
+        expectedTaskUpdatedAt: plan.taskUpdatedAt,
         plannedStartOn: nextStart || null,
         plannedEndOn: nextEnd || null,
         groupId: groupId || null,

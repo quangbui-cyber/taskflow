@@ -1,4 +1,5 @@
 import type { GoogleChatMessage } from "./googleChat";
+import { taskStatusLabel } from "./types";
 
 export type TaskChatNotification = {
   event: "created" | "status" | "assignee" | "comment";
@@ -14,6 +15,8 @@ const STATUS_STYLE: Record<string, { label: string; color: string; symbol: strin
   TODO: { label: "Cần làm", color: "#a45b00", symbol: "●" },
   IN_PROGRESS: { label: "Đang làm", color: "#1967d2", symbol: "●" },
   DONE: { label: "Hoàn thành", color: "#188038", symbol: "✓" },
+  WAITING_APPROVAL: { label: taskStatusLabel("WAITING_APPROVAL"), color: "#6d28d9", symbol: "●" },
+  CHANGES_REQUESTED: { label: taskStatusLabel("CHANGES_REQUESTED"), color: "#be123c", symbol: "●" },
 };
 
 const EVENT_LABEL = {

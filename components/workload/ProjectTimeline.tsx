@@ -2,6 +2,7 @@
 
 import {
   Fragment,
+  useEffect,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -15,13 +16,14 @@ import { useRouter } from "next/navigation";
 import {
   AlertTriangle,
   Plus,
+  RefreshCw,
   Settings2,
 } from "lucide-react";
 import Avatar from "@/components/Avatar";
 import { useInteraction } from "@/components/InteractionProvider";
 import { previewTaskPlanAction, saveTaskPlanAction } from "@/app/actions/workloadTimeline";
 import { createTask } from "@/app/actions/tasks";
-import { isClosedTaskStatus, STATUSES, TASK_CANCELLED, type MemberDTO, type TaskDTO } from "@/lib/types";
+import { isClosedTaskStatus, taskStatusLabel, taskExecutionPartyLabel, TASK_CANCELLED, type MemberDTO, type TaskDTO } from "@/lib/types";
 import type {
   ISODate,
   ProjectTimelineDTO,
@@ -42,6 +44,8 @@ import {
 } from "@/lib/workload/timelineDates";
 import TimelineStructureEditor, { type StructureTab } from "@/components/workload/TimelineStructureEditor";
 import TemplateDialog, { type TemplateMode } from "@/components/workload/TemplateDialog";
+import SheetImportDialog from "@/components/workload/SheetImportDialog";
+import { syncSheetAction } from "@/app/actions/sheetImport";
 import EventCountdown from "@/components/workload/EventCountdown";
 
 type Scale = "week" | "month" | "quarter";
@@ -53,7 +57,7 @@ const SUB_H = 28;
 const ADD_H = 32;
 
 type Draft = { taskId: string; start: ISODate; end: ISODate };
-type Pending = Draft & { conflicts: TimelineConflictDTO[] | null; error: string | null };
+type Pending = Draft & { expectedPlanningVersion: number; expectedTaskUpdatedAt: string; conflicts: TimelineConflictDTO[] | null; error: string | null };
 
 type Row =
   | { kind: "milestones"; key: string }
@@ -73,6 +77,7 @@ const STATUS_TEXT: Record<string, string> = {
 const COL = {
   stt: "hidden w-10 shrink-0 lg:block",
   pic: "w-6 shrink-0 truncate sm:w-[96px]",
+  party: "w-[54px] shrink-0 truncate pr-1 sm:w-[84px]",
   status: "hidden w-[84px] shrink-0 truncate lg:block",
   date: "hidden w-[52px] shrink-0 lg:block",
   days: "hidden w-9 shrink-0 lg:block",
@@ -90,6 +95,7 @@ export default function ProjectTimeline({
   tasks,
   members,
   timeline,
+  showExecutionParty = false,
   window,
   plans,
   conflicts,
@@ -101,24 +107,58 @@ export default function ProjectTimeline({
   projectId: string;
   tasks: TaskDTO[];
   members: MemberDTO[];
+  showExecutionParty?: boolean;
   timeline: ProjectTimelineDTO;
   window: { from: ISODate; to: ISODate };
   plans: Map<string, TaskPlanDTO>;
   conflicts: TimelineConflictDTO[];
   onPlansChange: (plan: TaskPlanDTO, conflicts: TimelineConflictDTO[]) => void;
   onOpenTask: (taskId: string) => void;
-  /** Phần tử thêm vào đầu và cuối thanh công cụ Gantt. */
+  /** Gộp vào một thanh công cụ duy nhất: chuyển Kanban/Gantt ở đầu, ngày sự kiện ở cuối. */
   toolbarStart?: ReactNode;
   toolbarEnd?: ReactNode;
 }) {
   const router = useRouter();
   const { notify } = useInteraction();
   const [scale, setScale] = useState<Scale>("month");
+  const [placementRetry, setPlacementRetry] = useState<{ taskId: string; groupId: string } | null>(null);
   const [pending, setPending] = useState<Pending | null>(null);
   const [drag, setDrag] = useState<Draft | null>(null);
   const [showIssues, setShowIssues] = useState(false);
   const [structureOpen, setStructureOpen] = useState<StructureTab | boolean>(false);
   const [templateMode, setTemplateMode] = useState<TemplateMode | null>(null);
+  const [sheetImportOpen, setSheetImportOpen] = useState(false);
+  const [sheetLinked, setSheetLinked] = useState(false);
+  const [sheetSyncing, startSheetSync] = useTransition();
+
+  // GS-08: mở Gantt là kiểm tra Master File có đổi không; nút Đồng bộ ép đọc lại.
+  function syncSheet(force: boolean) {
+    startSheetSync(async () => {
+      const result = await syncSheetAction(projectId, force);
+      if (!result.ok) {
+        setSheetLinked(result.code !== "NOT_FOUND");
+        if (force && result.code !== "NOT_FOUND") notify({ message: result.message, tone: "error" });
+        return;
+      }
+      setSheetLinked(true);
+      const { createdTaskIds, updatedTasks, renamedGroups, conflicts, missingRows } = result.data;
+      const parts = [
+        createdTaskIds.length && `${createdTaskIds.length} việc mới`,
+        updatedTasks && `${updatedTasks} việc cập nhật`,
+        renamedGroups && `${renamedGroups} nhóm đổi tên`,
+        conflicts.length && `${conflicts.length} chỗ giữ bản app`,
+        missingRows && `${missingRows} dòng không còn trên sheet`,
+      ].filter(Boolean);
+      if (createdTaskIds.length || updatedTasks || renamedGroups) router.refresh();
+      if (parts.length) notify({ message: `Đồng bộ sheet: ${parts.join(", ")}`, tone: conflicts.length || missingRows ? "info" : undefined });
+      else if (force) notify("Sheet không có thay đổi mới");
+    });
+  }
+
+  useEffect(() => {
+    if (timeline.canEditStructure) syncSheet(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [projectId, timeline.canEditStructure]);
   const [addMenuOpen, setAddMenuOpen] = useState(false);
   const [adding, setAdding] = useState<string | null>(null);
   const [draftTitle, setDraftTitle] = useState("");
@@ -278,10 +318,11 @@ export default function ProjectTimeline({
       return;
     }
     const seq = ++previewSeq.current;
-    setPending({ ...draft, conflicts: null, error: null });
+    setPending({ ...draft, expectedPlanningVersion: plan.planningVersion, expectedTaskUpdatedAt: plan.taskUpdatedAt, conflicts: null, error: null });
     previewTaskPlanAction({
       taskId: draft.taskId,
       expectedPlanningVersion: plan.planningVersion,
+      expectedTaskUpdatedAt: plan.taskUpdatedAt,
       plannedStartOn: draft.start,
       plannedEndOn: draft.end,
     }).then((result) => {
@@ -298,12 +339,12 @@ export default function ProjectTimeline({
 
   function confirmPending() {
     if (!pending) return;
-    const plan = plans.get(pending.taskId);
-    if (!plan) return;
+    if (pending.error) return;
     startSaving(async () => {
       const result = await saveTaskPlanAction(projectId, {
         taskId: pending.taskId,
-        expectedPlanningVersion: plan.planningVersion,
+        expectedPlanningVersion: pending.expectedPlanningVersion,
+        expectedTaskUpdatedAt: pending.expectedTaskUpdatedAt,
         plannedStartOn: pending.start,
         plannedEndOn: pending.end,
       });
@@ -372,13 +413,42 @@ export default function ProjectTimeline({
         notify({ message: result.error ?? "Chưa tạo được việc", tone: "error" });
         return;
       }
-      if (groupId) {
-        const placed = await saveTaskPlanAction(projectId, { taskId: result.taskId, expectedPlanningVersion: 0, plannedStartOn: null, plannedEndOn: null, groupId });
-        if (!placed.ok) notify({ message: `Đã tạo việc, chưa xếp được vào nhóm: ${placed.message}`, tone: "error" });
+      if (groupId && result.taskUpdatedAt) {
+        const placed = await saveTaskPlanAction(projectId, { taskId: result.taskId, expectedPlanningVersion: 0, expectedTaskUpdatedAt: result.taskUpdatedAt, plannedStartOn: null, plannedEndOn: null, groupId });
+        if (!placed.ok) {
+          setPlacementRetry({ taskId: result.taskId, groupId });
+          notify({ message: `Đã tạo việc, chưa xếp được vào nhóm: ${placed.message}`, tone: "error" });
+        }
       }
       setDraftTitle("");
       setJustCreated(result.taskId);
       router.refresh();
+    });
+  }
+
+  function retryGroupPlacement() {
+    if (!placementRetry) return;
+    const stored = plans.get(placementRetry.taskId);
+    if (!stored?.canEditPlan) return;
+    const groupId = placementRetry.groupId;
+    startCreating(async () => {
+      if (stored.groupId === groupId) {
+        setPlacementRetry(null);
+        return;
+      }
+      const result = await saveTaskPlanAction(projectId, {
+        taskId: stored.taskId, expectedPlanningVersion: stored.planningVersion,
+        expectedTaskUpdatedAt: stored.taskUpdatedAt, plannedStartOn: stored.plannedStartOn,
+        plannedEndOn: stored.plannedEndOn, groupId,
+      });
+      if (!result.ok) {
+        notify({ message: result.message, tone: "error" });
+        router.refresh();
+        return;
+      }
+      onPlansChange(result.data.plan, result.data.conflicts);
+      setPlacementRetry(null);
+      notify("Đã xếp việc vào nhóm");
     });
   }
 
@@ -476,7 +546,7 @@ export default function ProjectTimeline({
     const dep = conflict.dependencyId ? timeline.dependencies.find((item) => item.id === conflict.dependencyId) : null;
     return Boolean(dep && (dep.predecessorId === pending.taskId || dep.successorId === pending.taskId));
   }) ?? null;
-  const leftW = "w-[168px] sm:w-[260px] lg:w-[600px]";
+  const leftW = showExecutionParty ? "w-[214px] sm:w-[344px] lg:w-[684px]" : "w-[168px] sm:w-[260px] lg:w-[600px]";
 
   return (
     <div className="flex min-h-0 flex-1 flex-col bg-white">
@@ -536,6 +606,7 @@ export default function ProjectTimeline({
                   { label: "Giai đoạn", onSelect: () => { setAddMenuOpen(false); setStructureOpen("groups"); }, show: timeline.canEditStructure },
                   { label: "Mốc", onSelect: () => { setAddMenuOpen(false); setStructureOpen("milestones"); }, show: timeline.canEditStructure },
                   { label: "Từ template", onSelect: () => { setAddMenuOpen(false); setTemplateMode("apply"); }, show: timeline.canEditStructure, divider: true },
+                  { label: "Từ Google Sheet", onSelect: () => { setAddMenuOpen(false); setSheetImportOpen(true); }, show: timeline.canEditStructure },
                   { label: "Lưu thành template", onSelect: () => { setAddMenuOpen(false); setTemplateMode("save"); }, show: true },
                 ]
                   .filter((item) => item.show)
@@ -558,6 +629,18 @@ export default function ProjectTimeline({
           {(timeline.canEditStructure || timeline.canEditCalendar) && (
             <button type="button" onClick={() => setStructureOpen(true)} className="tf-icon-button" aria-label="Cấu trúc kế hoạch" title="Cấu trúc kế hoạch">
               <Settings2 size={16} aria-hidden="true" />
+            </button>
+          )}
+          {sheetLinked && (
+            <button
+              type="button"
+              onClick={() => syncSheet(true)}
+              disabled={sheetSyncing}
+              className="tf-icon-button"
+              aria-label="Đồng bộ Google Sheet"
+              title="Đồng bộ Google Sheet"
+            >
+              <RefreshCw size={16} aria-hidden="true" className={sheetSyncing ? "motion-safe:animate-spin" : undefined} />
             </button>
           )}
         </div>
@@ -589,6 +672,7 @@ export default function ProjectTimeline({
               <span className={`${COL.stt} pl-3`}>STT</span>
               <span className="min-w-0 flex-1 pl-3">Công việc</span>
               <span className={COL.pic}>PIC</span>
+              {showExecutionParty && <span className={COL.party}>Bên</span>}
               <span className={COL.status}>Trạng thái</span>
               <span className={COL.date}>Bắt đầu</span>
               <span className={COL.date}>Kết thúc</span>
@@ -794,7 +878,10 @@ export default function ProjectTimeline({
             const pastDue = Boolean(range && due && range.end > due);
             const late = !done && Boolean(range && (pastDue || range.end < today));
             const lateTitle = pastDue && due ? `Vượt hạn cam kết ${formatDayMonth(due)}` : "Đã qua ngày kết thúc";
-            const status = STATUSES.find((item) => item.key === task.status);
+            const status = taskStatusLabel(task.status);
+            const party = plan.executionParty ?? task.executionParty ?? "COMPANY";
+            const partyLabel = taskExecutionPartyLabel(party);
+            const external = party !== "COMPANY";
             return (
               <div
                 key={row.key}
@@ -829,7 +916,8 @@ export default function ProjectTimeline({
                       </>
                     )}
                   </span>
-                  <span className={`${COL.status} ${STATUS_TEXT[task.status] ?? "text-zinc-500"}`}>{status?.label ?? ""}</span>
+                  {showExecutionParty && <span className={COL.party} title={partyLabel}>{partyLabel}</span>}
+                  <span className={`${COL.status} ${STATUS_TEXT[task.status] ?? "text-zinc-500"}`}>{status}</span>
                   <span className={`${COL.date} tabular-nums text-zinc-600`}>{range ? formatDayMonth(range.start) : ""}</span>
                   <span className={`${COL.date} tabular-nums text-zinc-600`}>
                     {range && (
@@ -860,6 +948,7 @@ export default function ProjectTimeline({
                   {range ? (
                     <button
                       id={`bar-${task.id}`}
+                      data-execution-party={party}
                       type="button"
                       onPointerDown={(event) => onBarPointerDown(event, plan, range)}
                       onPointerMove={onBarPointerMove}
@@ -878,7 +967,9 @@ export default function ProjectTimeline({
                       aria-label={`${task.title}, ${formatRange(range.start, range.end)}${due ? `, hạn ${formatDayMonth(due)}` : ""}`}
                       aria-keyshortcuts={plan.canEditPlan ? "ArrowLeft ArrowRight Shift+ArrowLeft Shift+ArrowRight Alt+ArrowLeft Alt+ArrowRight" : undefined}
                       className={`absolute top-2.5 bottom-2.5 z-20 touch-none rounded-[5px] outline-none transition-[box-shadow] duration-150 focus-visible:ring-2 focus-visible:ring-brand-700 focus-visible:ring-offset-1 ${
-                        done ? "bg-zinc-300" : "bg-brand-400"
+                        external
+                          ? (done ? "border-2 border-zinc-300 bg-transparent" : "border-2 border-brand-400 bg-transparent")
+                          : (done ? "bg-zinc-300" : "bg-brand-400")
                       } ${plan.canEditPlan ? "cursor-grab active:cursor-grabbing" : "cursor-pointer"} ${isPending ? "opacity-80 ring-2 ring-brand-700" : ""}`}
                       style={{ left: x(range.start) + 1, width: Math.max(dw - 2, (diffDays(range.start, range.end) + 1) * dw - 2) }}
                     >
@@ -893,6 +984,13 @@ export default function ProjectTimeline({
         </div>
       </div>
 
+      {placementRetry && (
+        <div className="flex items-center justify-end gap-2 px-3 py-2">
+          <button type="button" disabled={creating || !plans.get(placementRetry.taskId)?.canEditPlan}
+            onClick={retryGroupPlacement} className="tf-button-secondary !min-h-8 text-xs">Thử xếp việc vào nhóm</button>
+          <button type="button" onClick={() => setPlacementRetry(null)} className="text-xs text-zinc-600">Bỏ qua</button>
+        </div>
+      )}
       {pending && pendingTask && (
         <div className="border-t border-zinc-200 bg-white px-4 py-3 shadow-[0_-4px_12px_rgba(0,0,0,0.04)] sm:px-6" role="region" aria-label="Xác nhận đổi lịch">
           <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
@@ -907,7 +1005,7 @@ export default function ProjectTimeline({
               </button>
               <button
                 type="button"
-                disabled={saving || pending.conflicts === null}
+                disabled={saving || pending.conflicts === null || !!pending.error}
                 onClick={confirmPending}
                 className="tf-button-primary !min-h-9 !px-3 !py-1.5 text-sm"
               >
@@ -937,6 +1035,14 @@ export default function ProjectTimeline({
           mode={templateMode}
           onClose={() => setTemplateMode(null)}
           onApplied={(ids) => setJustCreated(ids[0] ?? null)}
+        />
+      )}
+
+      {sheetImportOpen && (
+        <SheetImportDialog
+          projectId={projectId}
+          onClose={() => setSheetImportOpen(false)}
+          onImported={(ids) => { setJustCreated(ids[0] ?? null); setSheetLinked(true); }}
         />
       )}
 
@@ -980,6 +1086,7 @@ function emptyPlan(task: TaskDTO): TaskPlanDTO {
     plannedEndOn: null,
     dueDate: task.dueDate,
     planningVersion: 0,
+    taskUpdatedAt: task.updatedAt,
     groupId: null,
     canEditPlan: false,
   };

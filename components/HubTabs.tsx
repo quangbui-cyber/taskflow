@@ -28,8 +28,8 @@ export default async function HubTabs({
     showDossiers: canViewDossiers(role ?? ""),
     showHr: canManageHr({ role, isHrManager }),
     showCreative: creativeEnabled(),
-    showMail: role === "ADMIN",
     showWorkload: workloadEnabled(),
+    showMail: role === "ADMIN",
   });
   if (sections.length < 2) return null;
 

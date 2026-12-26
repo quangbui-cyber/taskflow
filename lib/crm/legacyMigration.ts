@@ -1,3 +1,4 @@
+import { reconcileWorkloadLineageTx } from "../workload/lineage";
 import { randomUUID } from "node:crypto";
 import type { CrmMigrationRecord, Prisma, PrismaClient, Project, ProjectMember, ProjectWish } from "@prisma/client";
 import { classifyLegacyProject, legacyClosedAtSource, legacyDriveKeyPairs, LEGACY_IMPORT_ACTOR_NAME, mapLegacyProjectToOpportunity, serializeSnapshotRow, deserializeSnapshotRow, type LegacyClassification } from "./legacyMapping";
@@ -91,8 +92,13 @@ export async function applyLegacyBatch(db: PrismaClient, batchId: string): Promi
       const data = { projectId: null, opportunityId };
       await tx.task.updateMany({ where: owner, data }); await tx.projectFile.updateMany({ where: owner, data }); await tx.meeting.updateMany({ where: owner, data }); await tx.notification.updateMany({ where: owner, data });
       for (const pair of snapshot.driveKeyPairs) await tx.driveFolder.update({ where: { key: pair.from }, data: { key: pair.to, updatedAt: drive.find((r) => r.key === pair.from)!.updatedAt } });
+      const lineage = await reconcileWorkloadLineageTx(tx, {
+        transition: "LEGACY_APPLY", opportunityId, projectId: project.id, taskIds: snapshot.taskIds,
+        at: new Date(), legacyRecordId: record.id,
+      });
       await tx.project.delete({ where: { id: project.id } });
-      await tx.crmMigrationRecord.update({ where: { id: record.id }, data: { status: "APPLIED", opportunityId } });
+      await tx.crmMigrationRecord.update({ where: { id: record.id }, data: { status: "APPLIED", opportunityId,
+        ...(lineage ? { snapshot: snapshotJson({ ...snapshot, workloadLineage: lineage }) } : {}) } });
       return null;
     }, { timeout: 30000 }).catch(async (error: unknown) => {
       // Only the legacyProjectId unique collision is an idempotent skip; other failures retain PLANNED for retry.
@@ -173,8 +179,13 @@ export async function rollbackLegacyBatch(db: PrismaClient, batchId: string, ope
       await tx.meeting.updateMany({ where: { id: { in: snapshot.meetingIds }, opportunityId: record.opportunityId }, data });
       await tx.notification.updateMany({ where: { id: { in: snapshot.notificationIds }, opportunityId: record.opportunityId }, data });
       for (const pair of snapshot.driveKeyPairs) await tx.driveFolder.update({ where: { key: pair.to }, data: { key: pair.from, updatedAt: snapshot.driveFolders.find((r) => r.key === pair.from)!.updatedAt } });
+      const lineage = await reconcileWorkloadLineageTx(tx, {
+        transition: "LEGACY_ROLLBACK", opportunityId: record.opportunityId!, projectId, taskIds: snapshot.taskIds,
+        at: new Date(), legacyRecordId: record.id,
+      });
       await tx.opportunity.delete({ where: { id: record.opportunityId! } });
-      await tx.crmMigrationRecord.update({ where: { id: record.id }, data: { status: "ROLLED_BACK" } });
+      await tx.crmMigrationRecord.update({ where: { id: record.id }, data: { status: "ROLLED_BACK",
+        ...(lineage ? { snapshot: snapshotJson({ ...jsonObject(record.snapshot), workloadRollbackLineage: lineage }) } : {}) } });
     }
     const rollback = await tx.crmMigrationBatch.create({ data: { ...operator, mode: "ROLLBACK", status: "ROLLED_BACK", finishedAt: new Date(), summary: { rolledBackBatchId: batchId } } });
     await tx.crmMigrationBatch.update({ where: { id: batchId }, data: { status: "ROLLED_BACK", finishedAt: new Date(), summary: snapshotJson({ ...jsonObject(batch.summary), rollbackBatchId: rollback.id }) } });

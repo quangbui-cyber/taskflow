@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { CheckCircle2, Plus, UserPlus, UsersRound, X } from "lucide-react";
 import { addMembers, removeMember } from "@/app/actions/projects";
 import type { MemberDTO } from "@/lib/types";
+import { useInteraction } from "@/components/InteractionProvider";
 import Avatar from "@/components/Avatar";
 import PeoplePicker from "@/components/PeoplePicker";
 
@@ -52,6 +53,7 @@ export default function ProjectMembersPanel({
   const [message, setMessage] = useState("");
   const [messageIsError, setMessageIsError] = useState(false);
   const [pending, startTransition] = useTransition();
+  const { notify } = useInteraction();
   const isOwner = currentUserId === ownerId;
 
   useEffect(() => {

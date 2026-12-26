@@ -1,3 +1,4 @@
+import { reconcileWorkloadLineageTx, workloadLineageAvailable } from "../workload/lineage";
 import type { Prisma, PrismaClient } from "@prisma/client";
 import { OPEN_TASK_STATUS_FILTER } from "../types";
 import { loadClientResource, loadOpportunityResource } from "./actor";
@@ -190,6 +191,13 @@ export async function closeOpportunity(db: PrismaClient, actor: Actor, input: Cl
     }
     if (input.followUp) await tx.task.create({ data: { title: input.followUp.title.trim(), assigneeId: input.followUp.assigneeId, creatorId: actor.id, dueDate: input.followUp.dueDate, clientId: opportunity.clientId, sourceOpportunityId: opportunity.id, crmKind: "WINBACK", status: "TODO" } });
     await tx.opportunityStageEvent.create({ data: { opportunityId: opportunity.id, fromStage: opportunity.stage, toStage: opportunity.stage, outcome: input.outcome, actorId: actor.id, actorName: actor.name, note: text(input.note) } });
+    if (await workloadLineageAvailable(tx)) {
+      const tasks = await tx.task.findMany({ where: { opportunityId: opportunity.id }, select: { id: true } });
+      await reconcileWorkloadLineageTx(tx, {
+        transition: "CLOSE", opportunityId: opportunity.id, eventId: opportunity.expectedEventId,
+        taskIds: tasks.map(({ id }) => id), at: new Date(), actorId: actor.id,
+      });
+    }
     return { ok: true, cancelledTasks: cancelled.count, version: input.expectedVersion + 1 };
   });
 }

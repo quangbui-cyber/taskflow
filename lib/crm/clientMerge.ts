@@ -1,3 +1,4 @@
+import { OPEN_TASK_STATUS_FILTER } from "../types";
 import type { Prisma, PrismaClient } from "@prisma/client";
 import { clientNameKey } from "../clientCatalog";
 import { crmCan, type CrmActor } from "./policy";
@@ -34,7 +35,7 @@ export type DuplicateClientPair = { key: string; a: MergeClientSide; b: MergeCli
 export async function listDuplicateClientPairs(db: Db): Promise<DuplicateClientPair[]> {
   const [clients, tasks] = await Promise.all([
     db.client.findMany({ select: { id: true, name: true, version: true, createdAt: true, clientAliases: { select: { key: true } }, _count: { select: { projects: true, clientOpportunities: true, clientTouchpoints: true } } } }),
-    db.task.groupBy({ by: ["clientId"], where: { clientId: { not: null }, status: { notIn: ["DONE", "CANCELLED"] } }, _count: { _all: true } }),
+    db.task.groupBy({ by: ["clientId"], where: { clientId: { not: null }, status: OPEN_TASK_STATUS_FILTER }, _count: { _all: true } }),
   ]);
   const openTasks = new Map(tasks.map((row) => [row.clientId, row._count._all]));
   const side = (c: typeof clients[number]): MergeClientSide => ({ id: c.id, name: c.name, version: c.version, projectCount: c._count.projects, opportunityCount: c._count.clientOpportunities, openTaskCount: openTasks.get(c.id) ?? 0, touchpointCount: c._count.clientTouchpoints });

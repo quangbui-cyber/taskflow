@@ -17,7 +17,9 @@ export function isoToDateVN(iso: string): ISODate {
 
 function toUTC(date: ISODate): number {
   const [y, m, d] = date.split("-").map(Number);
-  return Date.UTC(y, m - 1, d);
+  const parsed = new Date(0);
+  parsed.setUTCFullYear(y, m - 1, d);
+  return parsed.getTime();
 }
 
 function fromUTC(ms: number): ISODate {
@@ -26,6 +28,7 @@ function fromUTC(ms: number): ISODate {
 
 export function isISODate(value: unknown): value is ISODate {
   if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  if (value.startsWith("0000-")) return false;
   return fromUTC(toUTC(value)) === value;
 }
 

@@ -1,3 +1,4 @@
+import { taskReviewEntryEnabled } from "@/lib/workload/taskReview";
 import Link from "next/link";
 import { parseCommentMentions } from "@/lib/commentMentions";
 import type { ReactNode } from "react";
@@ -21,7 +22,7 @@ import ProjectTabNav, { type ProjectTabKey } from "@/components/ProjectTabNav";
 import MeetingComposer from "@/components/MeetingComposer";
 import { financeEnabled, meetingsEnabled, workloadEnabled } from "@/lib/features";
 import ProjectTaskViews from "@/components/workload/ProjectTaskViews";
-import { stageAApi, stageAUsesMock } from "@/lib/workload/stageAData";
+import { stageAApi } from "@/lib/workload/stageAData";
 import { addDays, pickEventDate, todayVN } from "@/lib/workload/timelineDates";
 import EventCountdown from "@/components/workload/EventCountdown";
 import { crmAllowed } from "@/lib/crm/access";
@@ -248,6 +249,7 @@ export default async function ProjectPage({
     user: m.user,
   }));
 
+  const reviewEnabled = await taskReviewEntryEnabled(prisma);
   const tasks: TaskDTO[] = project.tasks.map((t) => ({
     id: t.id,
     fromOpportunity: crmOn && t.sourceOpportunityId !== null,
@@ -255,6 +257,8 @@ export default async function ProjectPage({
     description: t.description,
     result: t.result,
     status: t.status,
+    executionParty: t.executionParty,
+    externalPartyName: t.externalPartyName,
     priority: t.priority,
     startDate: t.startDate?.toISOString() ?? null,
     dueDate: t.dueDate?.toISOString() ?? null,
@@ -317,7 +321,7 @@ export default async function ProjectPage({
   const timelineWindow = { from: addDays(todayVN(), -21), to: addDays(todayVN(), 69) };
   const timelineResult =
     workloadEnabled() && activeTab === "tasks"
-      ? await stageAApi().getProjectTimeline({ projectId: project.id, ...timelineWindow })
+      ? await (await stageAApi()).getProjectTimeline({ projectId: project.id, ...timelineWindow })
       : null;
   const timeline = timelineResult?.ok ? timelineResult.data : null;
   const taskView = requestedView === "gantt" && workloadEnabled() ? "gantt" : "kanban";
@@ -627,18 +631,19 @@ export default async function ProjectPage({
         ) : timeline ? (
           <ProjectTaskViews
             key={taskView}
+            reviewEnabled={reviewEnabled}
             projectId={project.id}
             tasks={tasks}
             members={members}
             currentUserId={user.id}
             initialTaskId={initialTaskId}
-            view={taskView}
+            initialView={taskView}
             timeline={timeline}
             window={timelineWindow}
-            usesMock={stageAUsesMock()}
           />
         ) : (
           <Board
+            reviewEnabled={reviewEnabled}
             projectId={project.id}
             tasks={tasks}
             members={members}

@@ -1,12 +1,15 @@
 import Link from "next/link";
+import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { AlertTriangle, CalendarClock, FolderKanban, UserX } from "lucide-react";
 import WorkloadFilters from "@/components/workload/WorkloadFilters";
 import ProgramRow from "@/components/workload/ProgramRow";
+import EventCountdown from "@/components/workload/EventCountdown";
+import { workloadEnabled } from "@/lib/features";
 import { stageAApi } from "@/lib/workload/stageAData";
 import { parseWorkloadParams, type WorkloadSearchParams } from "@/lib/workload/portfolioParams";
 import type { PortfolioFocus } from "@/lib/workload/stageAContract";
-import { countdownLabel, diffDays, formatDayMonth } from "@/lib/workload/timelineDates";
+import { formatDayMonth } from "@/lib/workload/timelineDates";
 
 const FOCUS_TITLE: Record<PortfolioFocus | "decision", string> = {
   decision: "Cần quyết định",
@@ -17,9 +20,11 @@ const FOCUS_TITLE: Record<PortfolioFocus | "decision", string> = {
 };
 
 export default async function WorkloadOverviewPage({ searchParams }: { searchParams: Promise<WorkloadSearchParams> }) {
+  if (!workloadEnabled()) notFound();
   const params = await searchParams;
   const filters = parseWorkloadParams(params, { from: 0, to: 56 });
-  const result = await stageAApi().getPortfolioOverview(filters);
+  const api = await stageAApi();
+  const result = await api.getPortfolioOverview(filters).catch(() => ({ ok: false, message: "Chưa tải được tổng quan dự án" } as const));
 
   if (!result.ok) {
     return (
@@ -33,7 +38,10 @@ export default async function WorkloadOverviewPage({ searchParams }: { searchPar
   const data = result.data;
   const focus = filters.focus ?? "decision";
   const keep = new URLSearchParams();
-  for (const key of ["team", "status", "q", "forecast"] as const) if (params[key]) keep.set(key, params[key]!);
+  for (const key of ["team", "status", "q", "forecast"] as const) {
+    const value = params[key];
+    if (typeof value === "string" && value) keep.set(key, value);
+  }
   const hrefFor = (next: PortfolioFocus | null) => {
     const query = new URLSearchParams(keep);
     if (next && next !== filters.focus) query.set("focus", next);
@@ -111,12 +119,13 @@ export default async function WorkloadOverviewPage({ searchParams }: { searchPar
           ) : (
             <ol className="mt-2 space-y-1">
               {data.upcoming.map((program) => {
-                const inDays = diffDays(data.asOf, program.eventDate!);
+                const eventDate = program.eventDate;
+                if (!eventDate) return null;
                 const body = (
                   <>
                     <span className="flex w-12 shrink-0 flex-col items-center rounded-[10px] bg-zinc-50 py-1.5">
-                      <span className="text-sm font-semibold tabular-nums text-zinc-900">{formatDayMonth(program.eventDate!)}</span>
-                      <span className={`text-[10px] font-semibold tabular-nums ${inDays <= 7 ? "text-brand-700" : "text-zinc-500"}`}>{countdownLabel(data.asOf, program.eventDate!)}</span>
+                      <span className="text-sm font-semibold tabular-nums text-zinc-900">{formatDayMonth(eventDate)}</span>
+                      <span className="text-[10px]"><EventCountdown asOf={data.asOf} date={eventDate} /></span>
                     </span>
                     <span className="min-w-0 flex-1">
                       <span className="block truncate text-sm font-medium text-zinc-800">{program.name}</span>

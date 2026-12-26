@@ -5,12 +5,12 @@ import TaskModal from "@/components/TaskModal";
 import CrmDialog from "./CrmDialog";
 import { taskStatusLabel, type TaskDTO, type MemberDTO } from "@/lib/types";
 
-export default function CrmTaskDialog({ task, members, currentUserId, closeHref, canEdit, canDelete, canAssign }: {
-  task: TaskDTO; members: MemberDTO[]; currentUserId: string; closeHref: string; canEdit: boolean; canDelete: boolean; canAssign: boolean;
+export default function CrmTaskDialog({ task, members, currentUserId, closeHref, canEdit, canDelete, canAssign, reviewEnabled = false }: {
+  task: TaskDTO; members: MemberDTO[]; currentUserId: string; closeHref: string; canEdit: boolean; canDelete: boolean; canAssign: boolean; reviewEnabled?: boolean;
 }) {
   const router = useRouter();
   const close = () => router.replace(closeHref, { scroll: false });
-  if (canEdit) return <TaskModal task={task} members={members} currentUserId={currentUserId} onClose={close} canDelete={canDelete} canAssign={canAssign} />;
+  if (canEdit) return <TaskModal task={task} members={members} currentUserId={currentUserId} onClose={close} canDelete={canDelete} canAssign={canAssign} reviewEnabled={reviewEnabled} />;
   return <CrmDialog open title={task.title} onClose={close}>
     <div className="space-y-4 text-sm"><p className="text-zinc-500">{taskStatusLabel(task.status)}{task.dueDate ? ` · ${new Date(task.dueDate).toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" })}` : ""}</p>
       {task.description && <p className="whitespace-pre-wrap break-words">{task.description}</p>}

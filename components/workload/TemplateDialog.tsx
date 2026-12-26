@@ -98,6 +98,8 @@ function ApplyPanel({
   const [eventDate, setEventDate] = useState<ISODate>(
     () => pickEventDate(timeline.asOf, timeline.milestones.filter((m) => m.isEventDay).map((m) => m.onDate)) ?? "",
   );
+  const [previewRevision, refreshPreview] = useState(0);
+  const applyAttempt = useRef<{ key: string; requestId: string } | null>(null);
   const [draft, setDraft] = useState<TemplateDraftDTO | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [error, setError] = useState<string | null>(null);
@@ -142,7 +144,7 @@ function ApplyPanel({
     return () => {
       cancelled = true;
     };
-  }, [projectId, templateId, eventDate]);
+  }, [projectId, templateId, eventDate, previewRevision]);
 
   const template = templates?.find((item) => item.id === templateId) ?? null;
   const sections = useMemo(() => {
@@ -168,18 +170,28 @@ function ApplyPanel({
   }
 
   function apply() {
-    if (!template || !draft) return;
+    if (!template || !draft || draft.templateId !== templateId || draft.eventDate !== eventDate || !selected.size) return;
+    const taskKeys = [...selected].sort();
+    const key = JSON.stringify([projectId, templateId, eventDate, draft.templateVersion, draft.calendarFingerprint, taskKeys]);
+    if (applyAttempt.current?.key !== key) applyAttempt.current = { key, requestId: crypto.randomUUID() };
+    const { requestId } = applyAttempt.current;
     setError(null);
     startApplying(async () => {
       const result = await applyTemplateAction({
         projectId,
         templateId: template.id,
-        templateVersion: template.version,
+        templateVersion: draft.templateVersion,
+        calendarFingerprint: draft.calendarFingerprint,
+        requestId,
         eventDate,
-        taskKeys: [...selected],
+        taskKeys,
       });
       if (!result.ok) {
         setError(result.message);
+        if (result.code === "STALE") {
+          setDraft(null);
+          refreshPreview((current) => current + 1);
+        }
         return;
       }
       notify(`Đã tạo ${result.data.createdTaskIds.length} việc từ "${template.name}"`);

@@ -5,7 +5,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowUpRight, CalendarClock, List, GanttChart } from "lucide-react";
 import Avatar from "@/components/Avatar";
 import type { CompanyScheduleDTO, ISODate, PortfolioProgramDTO } from "@/lib/workload/stageAContract";
-import { addDays, countdownLabel, diffDays, eachDay, formatDayMonth, formatRange, isoWeekday } from "@/lib/workload/timelineDates";
+import { addDays, countdownLabel, diffDays, eachDay, formatDayMonth, formatRange, isoWeekday, rangeOverlaps } from "@/lib/workload/timelineDates";
 import EventCountdown from "@/components/workload/EventCountdown";
 
 const DW = 26;
@@ -87,8 +87,8 @@ export default function CompanySchedule({ data }: { data: CompanyScheduleDTO }) 
             <li key={program.key} className="flex flex-col gap-1 py-3 sm:flex-row sm:items-center sm:gap-4">
               <div className="min-w-0 flex-1">{nameCell(program)}</div>
               <p className="shrink-0 text-xs text-zinc-600">
-                {formatRange(program.workInterval!.start, program.workInterval!.end)}
-                {program.eventDate && <span className="ml-2 text-zinc-500">· <EventCountdown asOf={data.asOf} date={program.eventDate} withDate /></span>}
+                {program.workInterval && formatRange(program.workInterval.start, program.workInterval.end)}
+                {program.eventDate && <span className="ml-2 text-zinc-500">{program.workInterval && "· "}<EventCountdown asOf={data.asOf} date={program.eventDate} withDate /></span>}
               </p>
             </li>
           ))}
@@ -118,18 +118,23 @@ export default function CompanySchedule({ data }: { data: CompanyScheduleDTO }) 
             </div>
 
             {data.rows.map((program) => {
-              const interval = program.workInterval!;
-              const start = clamp(interval.start);
-              const end = clamp(interval.end);
+              const interval = program.workInterval;
+              const bar = interval && rangeOverlaps(interval.start, interval.end, from, to) ? {
+                start: clamp(interval.start),
+                end: clamp(interval.end),
+                label: formatRange(interval.start, interval.end),
+              } : null;
               return (
                 <div key={program.key} className="relative flex border-b border-zinc-100" style={{ height: ROW_H }}>
                   <div className="sticky left-0 z-30 flex w-[var(--tl-left)] shrink-0 items-center border-r border-zinc-200 bg-white px-3">{nameCell(program)}</div>
                   <div className="relative shrink-0" style={{ width }}>
-                    <div
-                      className="absolute top-3 h-5 rounded-[6px] bg-zinc-200"
-                      style={{ left: x(start) + 1, width: (diffDays(start, end) + 1) * DW - 2 }}
-                      title={`Thời gian làm việc ${formatRange(interval.start, interval.end)}`}
-                    />
+                    {bar && (
+                      <div
+                        className="absolute top-3 h-5 rounded-[6px] bg-zinc-200"
+                        style={{ left: x(bar.start) + 1, width: (diffDays(bar.start, bar.end) + 1) * DW - 2 }}
+                        title={`Thời gian làm việc ${bar.label}`}
+                      />
+                    )}
                     {program.milestones
                       .filter((milestone) => milestone.onDate >= from && milestone.onDate <= to)
                       .map((milestone) => (

@@ -1,15 +1,8 @@
 import type { ISODate, PortfolioFilters, PortfolioFocus, PortfolioStatusFilter } from "./stageAContract";
 import { addDays, isISODate, todayVN } from "./timelineDates";
 
-export type WorkloadSearchParams = {
-  team?: string;
-  status?: string;
-  q?: string;
-  forecast?: string;
-  focus?: string;
-  from?: string;
-  to?: string;
-};
+type FilterKey = "team" | "status" | "q" | "forecast" | "focus" | "from" | "to";
+export type WorkloadSearchParams = Partial<Record<FilterKey, string | string[]>>;
 
 const FOCUS: PortfolioFocus[] = ["running", "overdue", "launch7", "unassigned"];
 const STATUS: PortfolioStatusFilter[] = ["ON_PROCESS", "PENDING", "ALL"];
@@ -17,6 +10,10 @@ const STATUS: PortfolioStatusFilter[] = ["ON_PROCESS", "PENDING", "ALL"];
 /** Đọc bộ lọc từ query string; giá trị lạ bị bỏ, khoảng ngày bị giới hạn 120 ngày. */
 export function parseWorkloadParams(params: WorkloadSearchParams, defaults: { from: number; to: number }): PortfolioFilters {
   const today = todayVN();
+  const value = (key: FilterKey) => {
+    const input = params[key];
+    return typeof input === "string" ? input : input?.[0];
+  };
   let from: ISODate = isISODate(params.from) ? params.from : addDays(today, defaults.from);
   let to: ISODate = isISODate(params.to) ? params.to : addDays(today, defaults.to);
   if (to < from) [from, to] = [to, from];
@@ -25,11 +22,11 @@ export function parseWorkloadParams(params: WorkloadSearchParams, defaults: { fr
     asOf: today,
     from,
     to,
-    team: params.team?.trim() || undefined,
-    status: STATUS.includes(params.status as PortfolioStatusFilter) ? (params.status as PortfolioStatusFilter) : "ON_PROCESS",
-    q: params.q?.trim().slice(0, 80) || undefined,
-    includeForecast: params.forecast === "1",
-    focus: FOCUS.includes(params.focus as PortfolioFocus) ? (params.focus as PortfolioFocus) : undefined,
+    team: value("team")?.trim().slice(0, 120) || undefined,
+    status: STATUS.find((status) => status === value("status")) ?? "ON_PROCESS",
+    q: value("q")?.trim().slice(0, 80) || undefined,
+    includeForecast: value("forecast") === "1",
+    focus: FOCUS.find((focus) => focus === value("focus")),
   };
 }
 

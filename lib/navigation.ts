@@ -41,10 +41,9 @@ export type NavFlags = {
   /** Admin hoặc người phụ trách nhân sự. */
   showHr: boolean;
   showCreative?: boolean;
+  showWorkload?: boolean;
   /** Gửi thư cho khách: chỉ quản trị viên. */
   showMail?: boolean;
-  /** Phase 18: khu vực Điều phối, theo WORKLOAD_ENABLED. */
-  showWorkload?: boolean;
 };
 
 export type HubSection = {

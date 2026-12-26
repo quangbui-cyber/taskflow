@@ -4,26 +4,30 @@ import { revalidatePath } from "next/cache";
 import { workloadEnabled } from "@/lib/features";
 import { stageAApi } from "@/lib/workload/stageAData";
 import type {
-  ActionResult,
-  ApplyTaskTemplateInput,
-  ApplyTemplateInput,
-  ChecklistItemInput,
-  CalendarInput,
-  DependencyInput,
-  GroupInput,
-  MilestoneInput,
-  PlanPatch,
-  SaveTaskTemplateInput,
-  SaveTemplateInput,
+  ActionResult, ApplyTaskTemplateInput, ApplyTemplateInput, CalendarInput, ChecklistItemInput, DependencyInput, GroupInput,
+  MilestoneConstraintInput, MilestoneInput, PlanPatch, SaveTaskTemplateInput, SaveTemplateInput,
 } from "@/lib/workload/stageAContract";
 
-const disabled = { ok: false, code: "UNAVAILABLE", message: "Điều phối đang tắt" } as const;
+const unavailable = { ok: false, code: "UNAVAILABLE", message: "Chưa thực hiện được thao tác Điều phối" } as const;
 
-async function run<T>(projectPath: string | null, call: () => Promise<ActionResult<T>>): Promise<ActionResult<T>> {
-  if (!workloadEnabled()) return disabled;
-  const result = await call();
-  if (result.ok) {
-    if (projectPath) revalidatePath(projectPath);
+async function run<T>(
+  projectId: string | undefined,
+  call: (api: Awaited<ReturnType<typeof stageAApi>>) => Promise<ActionResult<T>>,
+  write = true,
+): Promise<ActionResult<T>> {
+  if (!workloadEnabled()) return unavailable;
+  const api = await stageAApi();
+  let result: ActionResult<T>;
+  try {
+    result = await call(api);
+  } catch {
+    return unavailable;
+  }
+  if (result.ok && write) {
+    if (typeof projectId === "string" && /^[A-Za-z0-9_-]{1,128}$/.test(projectId)) {
+      revalidatePath("/projects/" + projectId);
+    }
+    revalidatePath("/tasks");
     revalidatePath("/workload");
     revalidatePath("/workload/schedule");
   }
@@ -31,103 +35,103 @@ async function run<T>(projectPath: string | null, call: () => Promise<ActionResu
 }
 
 export async function previewTaskPlanAction(patch: PlanPatch) {
-  if (!workloadEnabled()) return disabled;
-  return stageAApi().previewTaskPlan(patch);
+  return run(undefined, (api) => api.previewTaskPlan(patch), false);
 }
 
 export async function saveTaskPlanAction(projectId: string, patch: PlanPatch) {
-  return run(`/projects/${projectId}`, () => stageAApi().saveTaskPlan(patch));
+  return run(projectId, (api) => api.saveTaskPlan(patch));
 }
 
 export async function saveDependencyAction(projectId: string, input: DependencyInput) {
-  return run(`/projects/${projectId}`, () => stageAApi().saveDependency(input));
+  return run(projectId, (api) => api.saveDependency(input));
 }
 
 export async function deleteDependencyAction(projectId: string, id: string, expectedVersion: number) {
-  return run(`/projects/${projectId}`, () => stageAApi().deleteDependency({ id, expectedVersion }));
+  return run(projectId, (api) => api.deleteDependency({ id, expectedVersion }));
 }
 
 export async function saveGroupAction(input: GroupInput) {
-  return run(`/projects/${input.projectId}`, () => stageAApi().saveGroup(input));
+  return run(input.projectId, (api) => api.saveGroup(input));
 }
 
 export async function deleteGroupAction(projectId: string, id: string, expectedVersion: number) {
-  return run(`/projects/${projectId}`, () => stageAApi().deleteGroup({ id, expectedVersion }));
+  return run(projectId, (api) => api.deleteGroup({ id, expectedVersion }));
 }
 
 export async function saveMilestoneAction(input: MilestoneInput) {
-  return run(`/projects/${input.projectId}`, () => stageAApi().saveMilestone(input));
+  return run(input.projectId, (api) => api.saveMilestone(input));
 }
 
-export async function deleteMilestoneAction(projectId: string, id: string, expectedVersion: number) {
-  return run(`/projects/${projectId}`, () => stageAApi().deleteMilestone({ id, expectedVersion }));
+export async function deleteMilestoneAction(projectId: string, id: string, expectedVersion: number, reason?: string) {
+  return run(projectId, (api) => api.deleteMilestone({ id, expectedVersion, reason }));
+}
+
+export async function saveMilestoneConstraintAction(projectId: string, input: MilestoneConstraintInput) {
+  return run(projectId, (api) => api.saveMilestoneConstraint(input));
+}
+
+export async function deleteMilestoneConstraintAction(projectId: string, id: string, expectedVersion: number) {
+  return run(projectId, (api) => api.deleteMilestoneConstraint({ id, expectedVersion }));
 }
 
 export async function saveCalendarAction(input: CalendarInput) {
-  return run(`/projects/${input.projectId}`, () => stageAApi().saveCalendar(input));
+  return run(input.projectId, (api) => api.saveCalendar(input));
 }
 
-// ---------- W-55: template timeline ----------
-
 export async function listTemplatesAction() {
-  if (!workloadEnabled()) return disabled;
-  return stageAApi().listTemplates();
+  return run(undefined, (api) => api.listTemplates(), false);
 }
 
 export async function previewTemplateAction(projectId: string, templateId: string, eventDate: string) {
-  if (!workloadEnabled()) return disabled;
-  return stageAApi().previewTemplate({ projectId, templateId, eventDate });
+  return run(undefined, (api) => api.previewTemplate({ projectId, templateId, eventDate }), false);
 }
 
 export async function applyTemplateAction(input: ApplyTemplateInput) {
-  return run(`/projects/${input.projectId}`, () => stageAApi().applyTemplate(input));
+  return run(input.projectId, (api) => api.applyTemplate(input));
 }
 
 export async function saveTemplateAction(input: SaveTemplateInput) {
-  return run(null, () => stageAApi().saveTemplate(input));
+  return run(undefined, (api) => api.saveTemplate(input));
 }
 
 export async function deleteTemplateAction(id: string, expectedVersion: number) {
-  return run(null, () => stageAApi().deleteTemplate({ id, expectedVersion }));
+  return run(undefined, (api) => api.deleteTemplate({ id, expectedVersion }));
 }
 
 // ---------- W-63: template việc, checklist, việc con ----------
 
 export async function listTaskTemplatesAction() {
-  if (!workloadEnabled()) return disabled;
-  return stageAApi().listTaskTemplates();
+  return run(undefined, (api) => api.listTaskTemplates(), false);
 }
 
 export async function getTaskTemplateAction(id: string) {
-  if (!workloadEnabled()) return disabled;
-  return stageAApi().getTaskTemplate({ id });
+  return run(undefined, (api) => api.getTaskTemplate({ id }), false);
 }
 
 export async function saveTaskTemplateAction(input: SaveTaskTemplateInput) {
-  return run(null, () => stageAApi().saveTaskTemplate(input));
+  return run(undefined, (api) => api.saveTaskTemplate(input));
 }
 
 export async function deleteTaskTemplateAction(id: string, expectedVersion: number) {
-  return run(null, () => stageAApi().deleteTaskTemplate({ id, expectedVersion }));
+  return run(undefined, (api) => api.deleteTaskTemplate({ id, expectedVersion }));
 }
 
 export async function getTaskStepsAction(taskId: string) {
-  if (!workloadEnabled()) return disabled;
-  return stageAApi().getTaskSteps({ taskId });
+  return run(undefined, (api) => api.getTaskSteps({ taskId }), false);
 }
 
 export async function applyTaskTemplateAction(projectId: string, input: ApplyTaskTemplateInput) {
-  return run(`/projects/${projectId}`, () => stageAApi().applyTaskTemplate(input));
+  return run(projectId, (api) => api.applyTaskTemplate(input));
 }
 
 export async function saveChecklistItemAction(projectId: string, input: ChecklistItemInput) {
-  return run(`/projects/${projectId}`, () => stageAApi().saveChecklistItem(input));
+  return run(projectId, (api) => api.saveChecklistItem(input));
 }
 
 export async function deleteChecklistItemAction(projectId: string, id: string, expectedVersion: number) {
-  return run(`/projects/${projectId}`, () => stageAApi().deleteChecklistItem({ id, expectedVersion }));
+  return run(projectId, (api) => api.deleteChecklistItem({ id, expectedVersion }));
 }
 
 export async function addSubtaskAction(projectId: string, parentTaskId: string, title: string) {
-  return run(`/projects/${projectId}`, () => stageAApi().addSubtask({ parentTaskId, title }));
+  return run(projectId, (api) => api.addSubtask({ parentTaskId, title }));
 }
