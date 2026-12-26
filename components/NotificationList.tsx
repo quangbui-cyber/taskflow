@@ -3,7 +3,11 @@
 import Link from "next/link";
 import { useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
+import { ownerHref } from "@/lib/workOwner";
+import { isCrmNotificationType } from "@/lib/crm/notificationDisplay";
 import {
+  CalendarCheck,
+  Handshake,
   Cake,
   CalendarDays,
   AlarmClock,
@@ -33,6 +37,8 @@ export type NotificationItem = {
   type: string;
   message: string;
   projectId: string | null;
+  clientId?: string | null;
+  opportunityId?: string | null;
   taskId: string | null;
   recognitionId: string | null;
   meetingId: string | null;
@@ -150,7 +156,17 @@ export default function NotificationList({
   function openNotification(notification: NotificationItem | MeetingInboxEntry) {
     if (readingId || isMarkingAllRead) return;
 
-    const destination = notificationLink(notification);
+    // Thông báo CRM (cơ hội / khách) mở đúng trang của đối tượng đó; còn lại dùng bảng đường dẫn chung.
+    const crm = notification as { opportunityId?: string | null; clientId?: string | null; projectId?: string | null; taskId?: string | null };
+    const crmOwner = crm.opportunityId
+      ? { kind: "OPPORTUNITY" as const, id: crm.opportunityId }
+      : crm.clientId
+        ? { kind: "CLIENT" as const, id: crm.clientId }
+        : null;
+    const destination =
+      crmOwner && !crm.projectId
+        ? ownerHref(crmOwner, crm.taskId ?? undefined)
+        : notificationLink(notification);
 
     if (notification.read) {
       if (destination) router.push(destination);
@@ -285,7 +301,7 @@ export default function NotificationList({
       ) : notifications.length > 0 && (
         <ul className="divide-y divide-zinc-100">
           {notifications.map((notification) => {
-            const Icon = TYPE_ICON[notification.type] ?? Bell;
+            const Icon = isCrmNotificationType(notification.type) ? Handshake : TYPE_ICON[notification.type] ?? Bell;
             const isReading = readingId === notification.id;
 
             return (

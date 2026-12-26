@@ -1,5 +1,6 @@
 import { ECDH } from "node:crypto";
 import { notificationLink } from "@/lib/notificationLink";
+import { ownerHref } from "./workOwner";
 
 export type PushRegistration = {
   endpoint: string;
@@ -38,6 +39,13 @@ export function parsePushRegistration(value: unknown): PushRegistration | null {
   }
 }
 
-export function notificationDestination(data: { type?: string; projectId?: string; taskId?: string; recognitionId?: string; meetingId?: string }) {
+export function notificationDestination(data: { type?: string; projectId?: string; taskId?: string; recognitionId?: string; meetingId?: string; clientId?: string; opportunityId?: string }) {
+  // Thông báo CRM (cơ hội / khách) mở đúng trang của đối tượng đó; còn lại dùng bảng đường dẫn chung.
+  const crmOwner = data.opportunityId
+    ? { kind: "OPPORTUNITY" as const, id: data.opportunityId }
+    : data.clientId
+      ? { kind: "CLIENT" as const, id: data.clientId }
+      : null;
+  if (crmOwner && !data.projectId) return ownerHref(crmOwner, data.taskId);
   return notificationLink(data) ?? "/notifications";
 }

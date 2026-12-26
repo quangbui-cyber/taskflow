@@ -2,6 +2,9 @@ import { canViewRevenue, getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { MAX_PROJECT_FILE_SIZE } from "@/lib/projectFiles";
 import { parsePurchaseOrderPdf } from "@/lib/purchaseOrderPdf";
+import { crmEnabledForUser } from "@/lib/crm/access";
+import { loadCrmActor } from "@/lib/crm/actor";
+import { listPurchaseOrderSourceOpportunities } from "@/lib/crm/purchaseOrderLink";
 
 export const runtime = "nodejs";
 
@@ -57,7 +60,14 @@ export async function POST(request: Request) {
         );
       }
     }
-    return Response.json({ draft, fileName: file.name });
+    const sourceOpportunities = (await crmEnabledForUser(prisma, user)) ? await listPurchaseOrderSourceOpportunities(prisma, await loadCrmActor(user)) : [];
+    const programLabels = new Map(sourceOpportunities.length > 0 ? (await prisma.programType.findMany({
+      where: { code: { in: [...new Set(sourceOpportunities.map((o) => o.programTypeCode))] } },
+      select: { code: true, label: true },
+    })).map(({ code, label }) => [code, label]) : []);
+    return Response.json({ draft, fileName: file.name, sourceOpportunities: sourceOpportunities.map((o) => ({
+      ...o, programTypeLabel: programLabels.get(o.programTypeCode) ?? o.programTypeCode,
+    })) });
   } catch (error) {
     const message =
       error instanceof Error

@@ -21,12 +21,14 @@ import QuickClientCreator from "@/components/QuickClientCreator";
 import ProjectAccountSelect, { preventMissingProjectAccount, type ProjectAccountOption } from "@/components/ProjectAccountSelect";
 import { DateRangeField } from "@/components/TemporalFields";
 import { useActionFeedback, useInteraction } from "@/components/InteractionProvider";
-import { PROJECT_TYPES, type ProjectCategory } from "@/lib/types";
+import { type ProjectCategory } from "@/lib/types";
 import type { PurchaseOrderDraft } from "@/lib/purchaseOrder";
+import { vnDateKey } from "@/lib/crm/dates";
 
 type ImportResult = {
   draft: PurchaseOrderDraft;
   fileName: string;
+  sourceOpportunities: { id: string; name: string; clientId: string; programTypeLabel: string }[];
 };
 
 function normalizeName(value: string) {
@@ -52,6 +54,8 @@ function matchClientId(clientName: string, clients: ClientOption[]) {
 }
 
 type NewProjectFormProps = {
+  creationMode?: "LEGACY" | "RESTRICTED";
+  programTypes: { code: string; label: string }[];
   clients: ClientOption[];
   accounts: ProjectAccountOption[];
   canEditRevenue: boolean;
@@ -60,6 +64,7 @@ type NewProjectFormProps = {
 };
 
 export default function NewProjectForm(props: NewProjectFormProps) {
+  const restricted = props.creationMode === "RESTRICTED";
   const [category, setCategory] = useState<ProjectCategory | null>(null);
   const choiceHeadingRef = useRef<HTMLHeadingElement>(null);
 
@@ -80,7 +85,7 @@ export default function NewProjectForm(props: NewProjectFormProps) {
   return (
     <section aria-labelledby="project-choice-heading" className="space-y-4">
       <div>
-        <p className="text-xs font-medium text-zinc-500">
+        <p className={`text-xs text-zinc-500 ${restricted ? "font-normal" : "font-medium"}`}>
           Bước 1 / 2 · Chọn loại dự án
         </p>
         <h2
@@ -104,7 +109,7 @@ export default function NewProjectForm(props: NewProjectFormProps) {
             },
             {
               category: "CLIENT",
-              label: "Khách hàng",
+              label: restricted ? "Dự án khách hàng từ PO" : "Khách hàng",
               description:
                 "Dự án phục vụ khách hàng, có Client và Account phụ trách.",
               detail: "Theo dõi công việc cho khách hàng",
@@ -115,18 +120,19 @@ export default function NewProjectForm(props: NewProjectFormProps) {
           <button
             key={value}
             type="button"
+            disabled={restricted && value === "CLIENT" && !props.canEditRevenue}
             onClick={() => setCategory(value)}
-            className="tf-panel group flex flex-col items-start p-5 text-left transition-colors hover:border-brand-400 hover:bg-brand-50/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-2 sm:p-6"
+            className={`tf-panel group flex flex-col items-start p-5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50 sm:p-6 ${restricted ? "hover:border-zinc-400 hover:bg-zinc-50" : "hover:border-brand-400 hover:bg-brand-50/40"}`}
           >
-            <span className="mb-5 flex h-11 w-11 items-center justify-center rounded-[8px] bg-brand-50 text-brand-800">
+            <span className={`mb-5 flex h-11 w-11 items-center justify-center rounded-[8px] ${restricted ? "bg-zinc-100 text-zinc-600" : "bg-brand-50 text-brand-800"}`}>
               <Icon size={22} aria-hidden="true" />
             </span>
             <span className="text-lg font-semibold text-zinc-900">{label}</span>
-            <span className="mt-2 text-sm leading-6 text-zinc-500">
+            {!restricted && <span className="mt-2 text-sm leading-6 text-zinc-500">
               {description}
-            </span>
-            <span className="mb-6 mt-4 text-xs text-zinc-400">{detail}</span>
-            <span className="mt-auto flex w-full items-center justify-between border-t border-zinc-100 pt-4 text-sm font-medium text-brand-800">
+            </span>}
+            {!restricted && <span className="mb-6 mt-4 text-xs text-zinc-400">{detail}</span>}
+            <span className={`flex w-full items-center justify-between border-t border-zinc-100 pt-4 text-sm ${restricted ? "mt-6 font-normal text-zinc-700" : "mt-auto font-medium text-brand-800"}`}>
               Tiếp tục
               <ArrowRight size={17} aria-hidden="true" />
             </span>
@@ -138,6 +144,8 @@ export default function NewProjectForm(props: NewProjectFormProps) {
 }
 
 function ProjectDetailsForm({
+  creationMode = "LEGACY",
+  programTypes,
   clients,
   accounts,
   canEditRevenue,
@@ -149,6 +157,7 @@ function ProjectDetailsForm({
   category: ProjectCategory;
   onBack: () => void;
 }) {
+  const restricted = creationMode === "RESTRICTED";
   const { notify } = useInteraction();
   const [state, formAction, pending] = useActionState<ActionState, FormData>(
     createProject,
@@ -162,6 +171,8 @@ function ProjectDetailsForm({
   const [draftVersion, setDraftVersion] = useState(0);
   const [clientOptions, setClientOptions] = useState(clients);
   const [selectedClientId, setSelectedClientId] = useState("");
+  const [sourceOpportunityId, setSourceOpportunityId] = useState("");
+  const [purchaseOrderDate, setPurchaseOrderDate] = useState("");
   useActionFeedback(state);
 
   useEffect(() => {
@@ -187,7 +198,9 @@ function ProjectDetailsForm({
         throw new Error(result.error || "Không thể đọc PO.");
       }
       setImportResult(result);
-      setSelectedClientId(matchClientId(result.draft.clientName, clientOptions));
+      const poDate = result.draft.poDate?.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
+      setPurchaseOrderDate(poDate ? `${poDate[3]}-${poDate[2]}-${poDate[1]}` : "");
+      changeClient(matchClientId(result.draft.clientName, clientOptions));
       setDraftVersion((version) => version + 1);
     } catch (error) {
       setImportResult(null);
@@ -203,11 +216,22 @@ function ProjectDetailsForm({
   const importedClientId = importResult
     ? matchClientId(importResult.draft.clientName, clientOptions)
     : "";
+  const sourceOpportunities = category === "CLIENT" && importResult?.draft.provider === "JABIL"
+    ? (importResult.sourceOpportunities ?? []).filter((o) => o.clientId === selectedClientId) : [];
+  function changeClient(clientId: string) {
+    setSelectedClientId(clientId);
+    setSourceOpportunityId("");
+  }
 
   return (
     <form
       action={formAction}
+      onReset={(event) => { if (importResult?.draft.provider === "JABIL") event.preventDefault(); }}
       onSubmit={(event) => {
+        if (restricted && category === "CLIENT" && importResult?.draft.provider !== "JABIL") {
+          event.preventDefault();
+          return;
+        }
         if (preventMissingProjectAccount(event)) {
           notify({ message: "Dự án Khách hàng bắt buộc chọn Account phụ trách.", tone: "error" });
         }
@@ -225,7 +249,7 @@ function ProjectDetailsForm({
           <ArrowLeft size={14} aria-hidden="true" />
           Chọn lại loại dự án
         </button>
-        <p className="mt-4 text-xs font-medium text-zinc-500">
+        <p className={`mt-4 text-xs text-zinc-500 ${restricted ? "font-normal" : "font-medium"}`}>
           Bước 2 / 2 · Thông tin dự án
         </p>
         <h2
@@ -235,6 +259,7 @@ function ProjectDetailsForm({
         >
           {category === "INTERNAL" ? "Dự án nội bộ" : "Dự án khách hàng"}
         </h2>
+        {restricted && <span className="tf-badge mt-2 bg-zinc-100 font-normal text-zinc-700">{category === "INTERNAL" ? "Nội bộ" : "Dự án khách hàng từ PO"}</span>}
       </div>
 
       {category === "CLIENT" && canEditRevenue && (
@@ -357,11 +382,11 @@ function ProjectDetailsForm({
       )}
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <label className="block">
-          <span className="text-xs font-medium text-zinc-500">
+            <span className={`text-xs text-zinc-500 ${restricted ? "font-normal" : "font-medium"}`}>
             Tình trạng ban đầu
           </span>
           <span className="tf-field mt-1 flex items-center bg-zinc-50 text-zinc-600">
-            {category === "INTERNAL" || importResult?.draft.provider === "JABIL"
+            {restricted || category === "INTERNAL" || importResult?.draft.provider === "JABIL"
               ? "On Process"
               : "Bidding"}
           </span>
@@ -370,8 +395,8 @@ function ProjectDetailsForm({
           <label className="block">
             <span className="text-xs font-medium text-zinc-500">Loại hình</span>
             <select name="type" defaultValue="OTHER" className="tf-field mt-1">
-              {PROJECT_TYPES.map((t) => (
-                <option key={t.key} value={t.key}>
+              {programTypes.map((t) => (
+                <option key={t.code} value={t.code}>
                   {t.label}
                 </option>
               ))}
@@ -384,7 +409,7 @@ function ProjectDetailsForm({
             <ClientSelect
               clients={clientOptions}
               value={selectedClientId}
-              onChange={setSelectedClientId}
+              onChange={changeClient}
               disabled={pending}
               className="mt-1"
             />
@@ -398,7 +423,7 @@ function ProjectDetailsForm({
                       a.name.localeCompare(b.name, "vi"),
                     ),
                   );
-                  setSelectedClientId(client.id);
+                  changeClient(client.id);
                 }}
               />
             )}
@@ -409,11 +434,29 @@ function ProjectDetailsForm({
         )}
       </div>
 
+      {sourceOpportunities.length > 0 && (
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div className="block">
+            <label className="tf-label" htmlFor="project-source-opportunity">Cơ hội nguồn</label>
+            <select id="project-source-opportunity" name="sourceOpportunityId" className="tf-field" value={sourceOpportunityId} disabled={pending || importing} onChange={(event) => setSourceOpportunityId(event.target.value)}>
+              <option value="">Không gắn Cơ hội</option>
+              {sourceOpportunities.map((o) => <option key={o.id} value={o.id}>{o.name} · {o.programTypeLabel}</option>)}
+            </select>
+          </div>
+          {sourceOpportunityId && (
+            <div className="block">
+              <label className="tf-label" htmlFor="project-po-date">Ngày PO</label>
+              <input id="project-po-date" name="purchaseOrderDate" type="date" className="tf-field" required max={vnDateKey(new Date())} value={purchaseOrderDate} disabled={pending || importing} onChange={(event) => setPurchaseOrderDate(event.target.value)} />
+            </div>
+          )}
+        </div>
+      )}
+
       <DateRangeField
         label="Thời gian thực hiện"
         startName="executionStartAt"
         endName="executionEndAt"
-        helperText="Chọn một ngày, hoặc thêm ngày kết thúc nếu dự án chạy nhiều ngày."
+        helperText={restricted ? undefined : "Chọn một ngày, hoặc thêm ngày kết thúc nếu dự án chạy nhiều ngày."}
       />
 
       {category === "CLIENT" && canEditRevenue && (
@@ -442,7 +485,7 @@ function ProjectDetailsForm({
       )}
       <button
         type="submit"
-        disabled={pending || importing}
+        disabled={pending || importing || (restricted && category === "CLIENT" && importResult?.draft.provider !== "JABIL")}
         className="tf-button-primary"
         aria-busy={pending}
       >

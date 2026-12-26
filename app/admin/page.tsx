@@ -1,13 +1,23 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { BarChart3 } from "lucide-react";
-import { meetingsEnabled } from "@/lib/features";
+import { meetingsEnabled, crmEnabled } from "@/lib/features";
+import { crmLimitedAccessActive } from "@/lib/crm/access";
+import { OPEN_PROJECT_STATUSES, OPEN_TASK_STATUS_FILTER } from "@/lib/types";
+import { getCrmSettings, listReasons, listProgramTypesForAdmin, listSettingChanges, listClientTags, listCompetitors } from "@/lib/crm/settings";
+import { evaluatePrepilot, loadPrepilotInput, prepilotSectionFlags } from "@/lib/crm/prepilot";
+import CrmSettings from "@/components/crm/CrmSettings";
+import CrmAccessSettings from "@/components/crm/CrmAccessSettings";
+import CampaignSettings from "@/components/crm/CampaignSettings";
+import { parseCampaignSteps } from "@/lib/crm/campaignPlan";
 import { prisma } from "@/lib/prisma";
 import { requireAdmin } from "@/lib/auth";
 import Sidebar from "@/components/Sidebar";
 import SalesTeamManager from "@/components/SalesTeamManager";
 import AccountCatalogManager from "@/components/AccountCatalogManager";
 import ClientCatalogManager from "@/components/ClientCatalogManager";
+import ClientMergeManager from "@/components/crm/ClientMergeManager";
+import { listDuplicateClientPairs } from "@/lib/crm/clientMerge";
 import MeetingRoomManager from "@/components/MeetingRoomManager";
 import RecapGlossaryManager from "@/components/RecapGlossaryManager";
 import DriveStorageSettings from "@/components/DriveStorageSettings";
@@ -16,6 +26,7 @@ import { pendingDriveFileCounts } from "@/lib/driveStorage";
 
 const SETTINGS_TABS = [
   { key: "client", label: "Client" },
+  { key: "crm", label: "CRM" },
   { key: "account", label: "Team & Account" },
   { key: "rooms", label: "Phòng họp" },
   { key: "glossary", label: "Từ điển họp" },
@@ -46,6 +57,29 @@ async function SettingsContent({
   activeTab: SettingsTab;
   driveResult?: string;
 }) {
+  if (activeTab === "crm" && crmEnabled()) {
+    const [settings, reasons, programTypes, teams, users, history, prepilotInput, clientTags, competitors, campaignTemplates] = await Promise.all([
+      getCrmSettings(prisma), listReasons(prisma, { includeHidden: true }), listProgramTypesForAdmin(prisma),
+      prisma.salesTeam.findMany({ include: { crmManagedTeam: { select: { userId: true } } }, orderBy: { name: "asc" } }),
+      prisma.user.findMany({ where: { isActive: true, deletedAt: null }, select: { id: true, name: true, email: true, avatarUrl: true, isCrmDataSteward: true, role: true }, orderBy: { name: "asc" } }),
+      Promise.all(["tier.", "reminder.", "reason.", "programType.", "review.", "teamManagers.", "stewards", "pipeline.mode", "persona.depth", "client.industries", "client.sources", "clientTag.", "competitor.", "access.users"].map((key) => listSettingChanges(prisma, key, 20))),
+      loadPrepilotInput(prisma, new Date()),
+      listClientTags(prisma, { includeHidden: true }), listCompetitors(prisma, { includeHidden: true }),
+      prisma.careCampaignTemplate.findMany({ orderBy: [{ order: "asc" }, { name: "asc" }] }),
+    ]);
+    const notConfigured = prepilotSectionFlags(evaluatePrepilot(prepilotInput));
+    const changes = history.flat()
+      .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime() || b.id.localeCompare(a.id))
+      .map((c) => ({ ...c, createdAt: c.createdAt.toISOString() }));
+    return <div className="space-y-6">
+      {/* crm51: Admin → CRM → Dữ liệu (tracker import and duplicate merge, moved out of the CRM tab bar). */}
+      <nav aria-label="Mục CRM" className="flex flex-wrap gap-2"><span aria-current="page" className="inline-flex min-h-9 items-center rounded-full bg-zinc-900 px-3.5 text-sm font-medium text-white">Cấu hình</span><Link href="/admin/crm-data" prefetch={false} className="inline-flex min-h-9 items-center rounded-full border border-zinc-200 bg-white px-3.5 text-sm text-zinc-600 hover:text-zinc-900">Dữ liệu</Link></nav>
+      <CrmSettings initial={settings} reasons={reasons} programTypes={programTypes} changes={changes} notConfigured={notConfigured} clientTags={clientTags.map((t) => ({ id: t.id, label: t.label, active: t.active, order: t.order }))} competitors={competitors.map((c) => ({ id: c.id, name: c.name, active: c.active }))} />
+      <CrmAccessSettings teams={teams.map((t) => ({ id: t.id, name: t.name, managerIds: t.crmManagedTeam.map((m) => m.userId) }))} users={users} stewardIds={users.filter((u) => u.isCrmDataSteward).map((u) => u.id)} pipelineMode={settings.pipelineMode} version={settings.versions["pipeline.mode"]} changes={changes} notConfigured={notConfigured} access={{ userIds: settings.accessUserIds, version: settings.versions["access.users"], adminIds: users.filter((u) => u.role === "ADMIN").map((u) => u.id), limited: crmLimitedAccessActive() }} />
+      <CampaignSettings templates={campaignTemplates.flatMap((t) => { const steps = parseCampaignSteps(t.steps); return steps ? [{ id: t.id, name: t.name, description: t.description, steps, active: t.active, order: t.order }] : []; })} weeklyLoadWarn={settings.campaignWeeklyLoadWarn} version={settings.versions["campaign.weeklyLoadWarn"]} />
+    </div>;
+  }
+
   if (activeTab === "storage") {
     const [connection, counts] = await Promise.all([
       prisma.googleDriveConnection.findUnique({
@@ -74,6 +108,7 @@ async function SettingsContent({
   }
 
   if (activeTab === "client") {
+    if (crmEnabled()) return <ClientMergeManager pairs={await listDuplicateClientPairs(prisma)} />;
     const clients = await prisma.client.findMany({
       include: { _count: { select: { projects: true } } },
       orderBy: { name: "asc" },
@@ -210,7 +245,8 @@ export default async function AdminPage({
   const requestedTab = params.tab === "team" ? "account" : params.tab;
   const activeTab: SettingsTab =
     isSettingsTab(requestedTab) &&
-    ((requestedTab !== "rooms" && requestedTab !== "glossary") || meetingsEnabled())
+    ((requestedTab !== "rooms" && requestedTab !== "glossary") || meetingsEnabled()) &&
+    (requestedTab !== "crm" || crmEnabled())
     ? requestedTab
     : "client";
   const sidebarProjects = await prisma.project.findMany({
@@ -251,6 +287,7 @@ export default async function AdminPage({
             {SETTINGS_TABS.filter(
               (tab) =>
                 !HIDDEN_TABS.includes(tab.key) &&
+                (tab.key !== "crm" || crmEnabled()) &&
                 ((tab.key !== "rooms" && tab.key !== "glossary") || meetingsEnabled())
             ).map((tab) => (
               <Link
