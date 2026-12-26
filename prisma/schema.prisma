@@ -360,6 +360,7 @@ model FinanceSupplier {
 
   @@index([createdById])
   @@index([updatedById])
+  @@map("Supplier")
 }
 
 // Bảng tài chính của dự án, giống một file IC/AC: khối Báo giá, Nghiệm thu, IC, AC
@@ -1452,6 +1453,7 @@ model Supplier {
   legacyAliases  LegacySupplierAlias[]
 
   @@index([status, dedupeKey])
+  @@map("SupplierMaster")
 }
 
 model SupplierVersion {
@@ -5087,12 +5089,6 @@ model DossierFile {
 
   @@index([dossierId])
   @@index([uploaderId])
-}
-
-model IntegrationSetting {
-  key            String   @id
-  encryptedValue String
-  updatedAt      DateTime @updatedAt
 }
 
 // Liên kết dự án với tab Master File trên Google Sheet (bước 1: nhập một chiều).

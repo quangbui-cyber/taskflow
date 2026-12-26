@@ -484,6 +484,7 @@ select.tf-field:not(.appearance-none) {
 
 .tf-deadline-group:hover {
   border-color: #b7bdc7;
+  background: #fafafa;
 }
 
 .tf-deadline-group:focus-within {
@@ -491,7 +492,7 @@ select.tf-field:not(.appearance-none) {
   box-shadow: 0 0 0 3px rgb(168 212 49 / 0.2);
 }
 
-+.tf-deadline-control {
+.tf-deadline-control {
   border: 1px solid var(--border-strong);
   border-radius: 10px;
   background: #ffffff;
@@ -1035,7 +1036,7 @@ select.tf-field:not(.appearance-none) {
 }
 @media (min-width: 1024px) {
   .tf-timeline {
-    --tl-left: 600px;
+    --tl-left: var(--tl-left-lg, 600px);
   }
 }
 

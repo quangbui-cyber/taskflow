@@ -4,7 +4,7 @@ import { MAX_DRIVE_FILE_SIZE, validateUploadMeta, type UploadMeta } from "@/lib/
 import { canViewDossiers, isDossierProcess, isDossierStep, type DossierStepKey } from "@/lib/dossiers";
 import { isTaskFileKind } from "@/lib/taskFiles";
 import { assertTaskAccess, assertOwnerAccess } from "./taskAccess";
-import { parseOwnerInput, type WorkOwner, type WorkOwnerKind } from "./workOwner";
+import { parseOwnerInput, type WorkOwnerKind } from "./workOwner";
 import { crmAllowed } from "./crm/access";
 
 /**
@@ -55,6 +55,8 @@ export async function verifyUploadTicket(token: string): Promise<UploadTicket> {
   if (!ticket || typeof ticket.folderId !== "string" || typeof ticket.userId !== "string") {
     throw new Error("Invalid upload ticket.");
   }
+  // Hồ sơ thanh toán không thuộc dự án, cơ hội hay khách nên vé không có owner.
+  if (ticket.target?.type === "dossier") return ticket;
   const owner = parseOwnerInput(ticket.ownerKind ?? "PROJECT", ticket.ownerId ?? ticket.projectId);
   if (!owner) throw new Error("Invalid upload owner.");
   ticket.ownerKind = owner.kind;

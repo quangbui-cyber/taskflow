@@ -4,6 +4,7 @@ import { useEffect, useId, useMemo, useRef, useState, useTransition } from "reac
 import { useRouter } from "next/navigation";
 import { deleteCampaignDraftAction, launchCampaignAction, previewCampaignAction, saveCampaignDraftAction } from "@/app/actions/crmCampaign";
 import { useInteraction } from "@/components/InteractionProvider";
+import { DateField } from "@/components/TemporalFields";
 import type { CampaignWizardOptions } from "@/lib/crm/campaignData";
 import { campaignEndKey, CAMPAIGN_MAX_OFFSET, CAMPAIGN_MAX_STEPS, DEFAULT_CAMPAIGN_OPTIONS, EMPTY_CAMPAIGN_FILTER, EXCLUDE_REASON_LABELS, type CampaignDraft, type CampaignFilter, type CampaignOptions, type CampaignStep } from "@/lib/crm/campaignPlan";
 import { CLIENT_LIFECYCLE_LABELS } from "@/lib/crm/clientLifecycle";
@@ -160,8 +161,8 @@ export default function CampaignWizard({ options, todayKey, initial, initialStep
                 {options.ownerTeams.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
               </select></div>
             <div className="grid grid-cols-2 gap-3">
-              <div><label htmlFor={`${uid}-start`} className="tf-label">Bắt đầu</label><input id={`${uid}-start`} type="date" min={todayKey} className="tf-field" value={draft.startKey} onChange={(e) => e.target.value && set("startKey", e.target.value)} /></div>
-              <div><label htmlFor={`${uid}-end`} className="tf-label">Kết thúc</label><input id={`${uid}-end`} type="date" min={draft.startKey} className="tf-field" value={draft.endKey ?? ""} onChange={(e) => set("endKey", e.target.value || null)} /></div>
+              <DateField id={`${uid}-start`} label="Bắt đầu" required minDate={todayKey} value={draft.startKey} onChange={(v) => v && set("startKey", v)} />
+              <DateField id={`${uid}-end`} label="Kết thúc" minDate={draft.startKey} value={draft.endKey ?? ""} onChange={(v) => set("endKey", v || null)} />
             </div>
           </div>
         </>}

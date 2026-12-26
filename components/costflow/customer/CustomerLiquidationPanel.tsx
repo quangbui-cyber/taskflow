@@ -4,6 +4,7 @@ import { LiquidationAmountFields } from "./LiquidationAmountFields";
 import ActionForm from "@/components/CostFlowActionForm";
 import CustomerCashInEditor from "./CustomerCashInEditor";
 import { Input } from "@/components/ui/Field";
+import { DateField } from "@/components/TemporalFields";
 import { Alert, Badge, Panel, Table } from "@/components/ui/Presentation";
 import { displayMoney } from "@/lib/costflow/money";
 import { displayFinancialMetric, financialMetricHint } from "@/lib/costflow/financialSummary";
@@ -26,7 +27,7 @@ export default function CustomerLiquidationPanel({ finance, canManage }: { finan
       <Panel><h3 className="mb-3 font-semibold">Biên bản thanh lý đã ký</h3>
         {accounting.currentLiquidation ? <div className="space-y-2 text-sm"><div className="flex flex-wrap items-center gap-2"><Badge tone="success">Phiên bản {accounting.currentLiquidation.version}</Badge><strong>{accounting.currentLiquidation.documentNumber}</strong></div><p>Ngày ký: {new Date(accounting.currentLiquidation.signedAt).toLocaleDateString("vi-VN")}</p><p>Trước VAT {displayMoney(accounting.currentLiquidation.netAmount)} · VAT {displayMoney(accounting.currentLiquidation.vatAmount)} · Gồm VAT {displayMoney(accounting.currentLiquidation.grossAmount)}</p><a className="tf-link" href={`/api/projects/${finance.project.id}/costflow/evidence/${accounting.currentLiquidation.evidence.id}`}>Tải chứng từ gốc · {accounting.currentLiquidation.evidence.name}</a></div> : <p className="text-sm text-[var(--text-secondary)]">Chưa có thanh lý; nguồn doanh thu tạm tính được ghi rõ phía trên.</p>}
         {canManage && !finance.data.closed && <div className="mt-4 border-t border-[var(--border)] pt-4"><ActionForm finance={finance} command="SAVE_CUSTOMER_LIQUIDATION" label="Lưu phiên bản thanh lý">
-          <div className="grid gap-3 sm:grid-cols-2"><Input name="documentNumber" label="Số biên bản" maxLength={120} required /><Input name="signedAt" label="Ngày ký" type="date" required /><LiquidationAmountFields /><Input name="proof" label="Biên bản gốc" type="file" accept="application/pdf,image/jpeg,image/png,image/webp" required /></div>
+          <div className="grid gap-3 sm:grid-cols-2"><Input name="documentNumber" label="Số biên bản" maxLength={120} required /><DateField name="signedAt" label="Ngày ký" required /><LiquidationAmountFields /><Input name="proof" label="Biên bản gốc" type="file" accept="application/pdf,image/jpeg,image/png,image/webp" required /></div>
         </ActionForm></div>}
       </Panel>
       <Panel><h3 className="mb-3 font-semibold">Tiền khách hàng đã thu</h3>{canManage && !finance.data.closed ? <CustomerCashInEditor finance={finance} /> : <Alert tone="info" title="Chế độ chỉ đọc">Bạn không có quyền ghi nhận tiền khách hàng đã thu hoặc tài chính đã đóng. Trạng thái duyệt AC, hồ sơ chi và tiền đi ra vẫn nằm ở tab nghiệp vụ riêng.</Alert>}</Panel>

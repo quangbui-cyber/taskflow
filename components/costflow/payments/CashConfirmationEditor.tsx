@@ -4,6 +4,7 @@ import { useId, useMemo, useState } from "react";
 import ActionForm from "@/components/CostFlowActionForm";
 import type { Finance, Request } from "@/components/CostFlowPanel";
 import { Input, Select } from "@/components/ui/Field";
+import { DateTimeField } from "@/components/TemporalFields";
 import { Alert, Badge } from "@/components/ui/Presentation";
 import { displayMoney } from "@/lib/costflow/money";
 
@@ -56,7 +57,7 @@ export default function CashConfirmationEditor({ finance, request, dossier, reci
       <div className="grid gap-3 sm:grid-cols-2">
         <Select name="channel" label="Hình thức" defaultValue="BANK_TRANSFER" required><option value="BANK_TRANSFER">Chuyển khoản</option><option value="CASH">Tiền mặt</option><option value="OTHER">Khác</option></Select>
         <Input name="reference" label="Mã giao dịch / chứng từ" required />
-        <Input name="occurredAt" type="datetime-local" label="Thời điểm giao dịch" required />
+        <DateTimeField name="occurredAt" label="Thời điểm giao dịch" required />
         <Input name="proof" type="file" label="Chứng từ giao dịch" required accept=".pdf,.jpg,.jpeg,.png,.webp,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv" />
       </div>
       <p className="text-xs text-[var(--text-secondary)]">{request.kind === "ADVANCE" ? "Tạm ứng gồm VAT" : direction === "IN" ? "Tiền đã thu hoàn" : "Tiền đã chi"}: <strong>{displayMoney(amount)}</strong>. Mỗi lần xác nhận áp dụng cho một người nhận. Ký đủ chỉ cấp thẩm quyền; tiền chỉ thay đổi khi form này được xác nhận cùng chứng từ.</p>

@@ -4,6 +4,7 @@ import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import UserPicker, { type UserPickerOption } from "@/components/UserPicker";
 import { useInteraction } from "@/components/InteractionProvider";
+import { DateField } from "@/components/TemporalFields";
 import { setTeamManagersAction, setCrmDataStewardsAction, saveCrmSettingAction } from "@/app/actions/crmSettings";
 import type { PipelineModeSetting } from "@/lib/crm/pipelineMode";
 import type { PrepilotSection } from "@/lib/crm/prepilot";
@@ -79,7 +80,7 @@ export default function CrmAccessSettings({ teams, users, stewardIds, pipelineMo
         <option value="PROJECT_OFFICIAL">Báo cáo chính thức đọc Project</option><option value="OPPORTUNITY_OFFICIAL" disabled={sourceLocked}>{sourceLocked ? "Báo cáo chính thức đọc Cơ hội · chế độ giới hạn" : "Báo cáo chính thức đọc Cơ hội"}</option>
       </select></label>
       <fieldset><legend className="mb-3 text-sm">Team pilot</legend><div className="flex flex-wrap gap-4">{teams.map((team) => <label key={team.id} className="flex items-center gap-2 text-sm"><input type="checkbox" checked={source.pilotTeamIds.includes(team.id)} onChange={(e) => setSource({ ...source, pilotTeamIds: e.target.checked ? [...source.pilotTeamIds, team.id] : source.pilotTeamIds.filter((id) => id !== team.id) })} />{team.name}</label>)}</div></fieldset>
-      <label className="block text-sm">Ngày chuyển thống nhất<input type="date" className="tf-field !w-auto mt-2 block" value={source.plannedCutoverDate ?? ""} onChange={(e) => setSource({ ...source, plannedCutoverDate: e.target.value || null })} /></label>
+      <DateField label="Ngày chuyển thống nhất" value={source.plannedCutoverDate ?? ""} onChange={(v) => setSource({ ...source, plannedCutoverDate: v || null })} className="max-w-xs" />
       <button type="button" className={!same(source, sourceBaseline) ? "tf-button-primary" : "tf-button-secondary"} disabled={same(source, sourceBaseline) || pending} onClick={() => run(() => saveCrmSettingAction("pipeline.mode", source, sourceVersion), () => { setSourceBaseline(structuredClone(source)); setSourceVersion((v) => v + 1); })}>Lưu nguồn báo cáo</button>
       <CrmHistory changes={changes.filter((c) => c.key === "pipeline.mode")} names={historyNames} />
     </section>

@@ -7,7 +7,7 @@ import { requireAdmin, requireUser } from "@/lib/auth";
 import { MEETINGS_DISABLED_MESSAGE, meetingsEnabled, CRM_DISABLED_MESSAGE } from "@/lib/features";
 import { crmAllowed } from "@/lib/crm/access";
 import { ownerData, ownerRevalidatePaths, parseOwnerInput, type WorkOwner } from "@/lib/workOwner";
-import { assertTaskAccess, assertOwnerAccess } from "@/lib/taskAccess";
+import { assertOwnerAccess } from "@/lib/taskAccess";
 import { sendCancellationEmails, sendMeetingEmails, updateMeetingEmails } from "@/lib/meetingMail";
 import {
   MEETING_DESCRIPTION_MAX,
@@ -369,6 +369,7 @@ export async function createMeeting(
     })
   );
   await wakeAt("meeting-starts", firstStart.startAt);
+  if (owner) for (const path of ownerRevalidatePaths(owner)) revalidatePath(path);
 
   const busy = await busyPeopleNames(
     attendees.map((attendee) => attendee.id),
