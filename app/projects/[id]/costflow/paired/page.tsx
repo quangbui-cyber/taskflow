@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { requireUser } from "@/lib/auth";
+import { requireFeatureUser } from "@/lib/featureAccess";
 import { loadPairedFinance } from "@/lib/costflow/pairedLoader";
 import ModuleShell, { loadSidebarProjects } from "@/components/ModuleShell";
 import CostFlowWorksheet from "@/components/CostFlowWorksheet";
@@ -12,7 +12,7 @@ export default async function PairedPage({ params, searchParams }: {
   const [{ id }, { quotationId, draftId, revisionId }, user] = await Promise.all([
     params,
     searchParams,
-    requireUser(),
+    requireFeatureUser("COSTFLOW"),
   ]);
   const [loaded, sidebarProjects] = await Promise.all([
     loadPairedFinance(id, user, { quotationId, draftId, revisionId }),

@@ -8,6 +8,7 @@ export default function ProjectTabNav({
   projectId,
   active,
   showGantt,
+  showCostflow,
   showFinance,
   memberCount,
   fileCount,
@@ -18,6 +19,8 @@ export default function ProjectTabNav({
   active: ProjectTabKey | null;
   /** Bật Điều phối thì Kanban và Gantt là hai tab, tắt thì gộp thành một tab Task. */
   showGantt: boolean;
+  /** Bật CostFlow cho tài khoản đang xem. */
+  showCostflow: boolean;
   showFinance: boolean;
   memberCount?: number;
   fileCount?: number;
@@ -34,7 +37,7 @@ export default function ProjectTabNav({
           { key: "gantt" as const, href: `${base}?view=gantt`, label: "Gantt" },
         ]
       : [{ key: "tasks" as const, href: base, label: "Task" }]),
-    { key: "costflow", href: `${base}/costflow`, label: "CostFlow" },
+    ...(showCostflow ? [{ key: "costflow" as const, href: `${base}/costflow`, label: "CostFlow" }] : []),
     { key: "members", href: `${base}?tab=members`, label: "Thành viên", count: memberCount },
     ...(showFinance ? [{ key: "finance" as const, href: `${base}?tab=finance`, label: "Tài chính" }] : []),
     { key: "files", href: `${base}?tab=files`, label: "Tài liệu", count: fileCount || undefined },

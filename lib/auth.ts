@@ -21,6 +21,7 @@ export async function getCurrentUser() {
       role: true,
       avatarUrl: true,
       isHrManager: true,
+      enabledFeatures: true,
     },
   });
 }

@@ -13,6 +13,8 @@ import { parseLoginEmail } from "@/lib/loginEmail";
 import { passwordLengthError } from "@/lib/password";
 import { OPEN_PROJECT_STATUSES, OPEN_TASK_STATUS_FILTER } from "@/lib/types";
 import { canHoldAccountProfile, isUserRole } from "@/lib/roles";
+import { featureAvailable, isAccountFeature, STORED_FEATURES, type AccountFeature } from "@/lib/accountFeatures";
+import { setCrmAccessForUser } from "@/lib/crm/accessToggle";
 
 export type AdminState = { error?: string; success?: string };
 
@@ -305,6 +307,39 @@ export async function setUserDuty(
   if (updated.count === 0) return { error: "Tài khoản không tồn tại hoặc đã bị vô hiệu hóa." };
   revalidatePath("/", "layout");
   return { success: enabled ? "Đã giao quyền." : "Đã thu hồi quyền." };
+}
+
+/** Bật hoặc tắt một tính năng mới cho một tài khoản. */
+export async function setUserFeature(
+  userId: string,
+  feature: AccountFeature,
+  enabled: boolean
+): Promise<AdminState> {
+  const admin = await requireAdmin();
+  if (typeof userId !== "string" || !isAccountFeature(feature) || typeof enabled !== "boolean") {
+    return { error: "Tính năng không hợp lệ." };
+  }
+  if (!featureAvailable(feature)) return { error: "Tính năng này đang tắt trên toàn hệ thống." };
+  if (feature === "CRM") {
+    const result = await setCrmAccessForUser(prisma, { userId, enabled, actor: admin });
+    if ("error" in result) return result;
+  } else {
+    const updated = await prisma.$transaction(async (tx) => {
+      // Khoá dòng để hai lần bấm liền nhau không ghi đè nhau.
+      await tx.$queryRaw`SELECT id FROM "User" WHERE id = ${userId} FOR UPDATE`;
+      const user = await tx.user.findFirst({
+        where: { id: userId, deletedAt: null, ...(enabled ? { isActive: true } : {}) },
+        select: { enabledFeatures: true },
+      });
+      if (!user) return false;
+      const next = STORED_FEATURES.filter((key) => (key === feature ? enabled : user.enabledFeatures.includes(key)));
+      await tx.user.update({ where: { id: userId }, data: { enabledFeatures: next } });
+      return true;
+    });
+    if (!updated) return { error: "Tài khoản không tồn tại hoặc đã bị vô hiệu hóa." };
+  }
+  revalidatePath("/", "layout");
+  return { success: enabled ? "Đã bật tính năng." : "Đã tắt tính năng." };
 }
 
 /** Admin thêm hoặc bớt một người khỏi phòng ban / nhóm. */

@@ -1,6 +1,6 @@
 import { notFound } from "next/navigation";
 import BalanceProjects from "@/components/workload/BalanceProjects";
-import { requireUser } from "@/lib/auth";
+import { requireFeatureUser } from "@/lib/featureAccess";
 import { workloadPlanningEnabled } from "@/lib/features";
 import { prisma } from "@/lib/prisma";
 import { queryBalanceProjects } from "@/lib/workload/balance";
@@ -9,7 +9,7 @@ export default async function BalancePage({
   searchParams,
 }: { searchParams: Promise<{ month?: string; team?: string; q?: string; forecast?: string }> }) {
   if (!workloadPlanningEnabled()) notFound();
-  const user = await requireUser();
+  const user = await requireFeatureUser("WORKLOAD");
   const params = await searchParams;
   const result = await queryBalanceProjects(prisma, user, {
     month: typeof params.month === "string" ? params.month : "",

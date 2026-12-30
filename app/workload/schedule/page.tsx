@@ -4,6 +4,7 @@ import { Suspense } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import WorkloadFilters from "@/components/workload/WorkloadFilters";
 import CompanySchedule from "@/components/workload/CompanySchedule";
+import { requireFeatureUser } from "@/lib/featureAccess";
 import { workloadEnabled } from "@/lib/features";
 import { stageAApi } from "@/lib/workload/stageAData";
 import { parseWorkloadParams, type WorkloadSearchParams } from "@/lib/workload/portfolioParams";
@@ -11,6 +12,7 @@ import { addDays, diffDays } from "@/lib/workload/timelineDates";
 
 export default async function WorkloadSchedulePage({ searchParams }: { searchParams: Promise<WorkloadSearchParams> }) {
   if (!workloadEnabled()) notFound();
+  await requireFeatureUser("WORKLOAD");
   const params = await searchParams;
   const filters = parseWorkloadParams(params, { from: -7, to: 55 });
   const api = await stageAApi();

@@ -1,5 +1,6 @@
 import { Prisma } from "@prisma/client";
-import { getCurrentUser, getMembership } from "@/lib/auth";
+import { getMembership } from "@/lib/auth";
+import { getFeatureUser } from "@/lib/featureAccess";
 import { resolveSealedExportProjection, type SettlementExportFamily } from "@/lib/costflow/export";
 import { renderCostFlowPdf } from "@/lib/costflow/pdfExport";
 import {
@@ -28,7 +29,7 @@ function jsonError(message: string, status: number) {
 }
 
 export async function GET(request: Request, context: { params: Promise<{ id: string; type: string }> }) {
-  const actor = await getCurrentUser();
+  const actor = await getFeatureUser("COSTFLOW");
   if (!actor) return jsonError("Unauthorized", 401);
   const { id: projectId, type } = await context.params;
   const family = FAMILY_BY_PATH[type.toLowerCase()];

@@ -141,7 +141,7 @@ test("round-trip workbook reopens with visible parity and veryHidden stable meta
 
 test("round-trip route is exact-draft authorized and private while customer exports stay isolated", async () => {
   const route = await readFile(path.join(process.cwd(), "app/api/projects/[id]/costflow/excel-intake/drafts/[draftId]/route.ts"), "utf8");
-  assert.match(route, /getCurrentUser/);
+  assert.match(route, /getFeatureUser\("COSTFLOW"\)/);
   assert.match(route, /createdBy\s*!==\s*actor\.id/);
   assert.match(route, /workspaceMode\s*!==\s*"paired"/);
   assert.match(route, /closed/);

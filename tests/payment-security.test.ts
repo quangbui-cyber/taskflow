@@ -55,7 +55,7 @@ test("payment security: redaction keeps role names such as Account and Accountan
 
 test("payment security: Server Action takes actor from session and never browser role", () => {
   const action = source("app/actions/costflow.ts");
-  assert.match(action, /const actor = await requireUser\(\)/);
+  assert.match(action, /const actor = await requireFeatureUser\("COSTFLOW"\)/);
   assert.doesNotMatch(action, /form\.get\(["'](?:role|actorId|userId)["']\)/);
   assert.match(action, /publicPaymentErrorMessage\(error\)/);
   assert.match(action, /execute(?:PaymentCash|Finance)[\s\S]*dispatchWorkflowNotifications\(result\.requestId\)\.catch\(\(\) => undefined\)/);

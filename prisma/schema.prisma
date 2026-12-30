@@ -17,6 +17,8 @@ model User {
   googleScopes             String[]                 @default([]) // quyền người dùng đã cho phép
   // Dự án ghim trên thanh bên, theo thứ tự ghim; tối đa 5.
   pinnedProjectIds         String[]                 @default([])
+  // Tính năng mới đã bật cho tài khoản (lib/accountFeatures.ts); CRM lưu riêng ở CrmSetting access.users.
+  enabledFeatures          String[]                 @default([])
   createdChatSpaces        Project[]                @relation("ProjectChatSpaceCreator")
   name                     String
   avatarUrl                String?

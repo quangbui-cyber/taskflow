@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { workloadEnabled } from "@/lib/features";
+import { getFeatureUser } from "@/lib/featureAccess";
 import { stageAApi } from "@/lib/workload/stageAData";
 import type {
   ActionResult, ApplyTaskTemplateInput, ApplyTemplateInput, CalendarInput, ChecklistItemInput, DependencyInput, GroupInput,
@@ -15,7 +15,7 @@ async function run<T>(
   call: (api: Awaited<ReturnType<typeof stageAApi>>) => Promise<ActionResult<T>>,
   write = true,
 ): Promise<ActionResult<T>> {
-  if (!workloadEnabled()) return unavailable;
+  if (!(await getFeatureUser("WORKLOAD"))) return unavailable;
   const api = await stageAApi();
   let result: ActionResult<T>;
   try {

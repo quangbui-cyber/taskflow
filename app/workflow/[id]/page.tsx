@@ -1,12 +1,12 @@
 import { notFound } from "next/navigation";
-import { requireUser } from "@/lib/auth";
+import { requireFeatureUser } from "@/lib/featureAccess";
 import { loadWorkflow } from "@/lib/workflow/service";
 import { WorkflowDocumentPanel } from "@/components/WorkflowPanel";
 import ModuleShell from "@/components/ModuleShell";
 import { loadSubmissionView } from "@/lib/workflow/submissions";
 
 export default async function DocumentPage({ params,searchParams }: { params: Promise<{ id: string }>; searchParams:Promise<{attempt?:string|string[]}> }) {
-  const user = await requireUser(); const { id } = await params;
+  const user = await requireFeatureUser("COSTFLOW"); const { id } = await params;
   const {attempt} = await searchParams;
   if (Array.isArray(attempt)) notFound();
   const submission = await loadSubmissionView(id,attempt,user);

@@ -1,8 +1,8 @@
-import { getCurrentUser } from "@/lib/auth";
+import { getFeatureUser } from "@/lib/featureAccess";
 import { downloadWorkflowFile } from "@/lib/workflow/service";
 
 export async function GET(_request: Request, { params }: { params: Promise<{ fileId: string }> }) {
-  const user = await getCurrentUser();
+  const user = await getFeatureUser("COSTFLOW");
   if (!user) return new Response("Không tìm thấy", { status: 404 });
   const { fileId } = await params; const file = await downloadWorkflowFile(fileId, user);
   if (!file) return new Response("Không tìm thấy", { status: 404 });

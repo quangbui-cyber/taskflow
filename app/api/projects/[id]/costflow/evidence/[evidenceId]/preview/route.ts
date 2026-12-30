@@ -1,10 +1,10 @@
-import { getCurrentUser } from "@/lib/auth";
+import { getFeatureUser } from "@/lib/featureAccess";
 import { inlineDisposition } from "@/lib/contentDisposition";
 import { findActualCostEvidenceForActor } from "@/lib/costflow/actualCostService";
 import { previewMime } from "@/lib/costflow/icEvidence";
 
 export async function GET(_request: Request, { params }: { params: Promise<{ id: string; evidenceId: string }> }) {
-  const actor = await getCurrentUser();
+  const actor = await getFeatureUser("COSTFLOW");
   if (!actor) return new Response("Not found", { status: 404 });
   const { id, evidenceId } = await params;
   const evidence = await findActualCostEvidenceForActor(id, evidenceId, actor);

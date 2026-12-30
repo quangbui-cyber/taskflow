@@ -1,5 +1,5 @@
 import { notFound } from "next/navigation";
-import { requireUser } from "@/lib/auth";
+import { requireFeatureUser } from "@/lib/featureAccess";
 import { serializeForClient } from "@/lib/costflow/serializeForClient";
 import { loadFinance } from "@/lib/costflow/service";
 import type { Finance } from "@/components/CostFlowPanel";
@@ -8,7 +8,8 @@ import ModuleShell, { loadSidebarProjects } from "@/components/ModuleShell";
 import ProjectTabNav from "@/components/ProjectTabNav";
 import { prisma } from "@/lib/prisma";
 import { requireAiProjectRead } from "@/lib/ai/access/resolveAiReadScope";
-import { financeEnabled, workloadEnabled } from "@/lib/features";
+import { hasFeature } from "@/lib/accountFeatures";
+import { financeEnabled } from "@/lib/features";
 import { projectStatusColor } from "@/lib/types";
 
 export default async function CostFlowPage({
@@ -21,7 +22,7 @@ export default async function CostFlowPage({
   const [{ id }, { tab, sub, revisionId }, user] = await Promise.all([
     params,
     searchParams,
-    requireUser(),
+    requireFeatureUser("COSTFLOW"),
   ]);
   const [finance, project, sidebarProjects, aiReadable] = await Promise.all([
     loadFinance(id, user),
@@ -33,7 +34,7 @@ export default async function CostFlowPage({
     requireAiProjectRead(user.id, id).then(() => true, () => false),
   ]);
   if (!finance || !project) notFound();
-  const showAi = finance.fullAccess && aiReadable;
+  const showAi = finance.fullAccess && aiReadable && hasFeature(user, "AI");
   return (
     <ModuleShell user={user} projectId={id} projects={sidebarProjects}>
       <header className="border-b border-zinc-200 bg-white px-4 pt-3 sm:px-6">
@@ -45,7 +46,8 @@ export default async function CostFlowPage({
           <ProjectTabNav
             projectId={id}
             active="costflow"
-            showGantt={workloadEnabled()}
+            showGantt={hasFeature(user, "WORKLOAD")}
+            showCostflow
             showFinance={financeEnabled() && project.category === "CLIENT"}
             memberCount={project._count.members}
             fileCount={project._count.files}

@@ -1,5 +1,5 @@
 import { notFound } from "next/navigation";
-import { requireUser } from "@/lib/auth";
+import { requireFeatureUser } from "@/lib/featureAccess";
 import { prisma } from "@/lib/prisma";
 import { loadDocument } from "@/lib/workflow/service";
 import type { DocumentPayload } from "@/lib/workflow/documents";
@@ -12,7 +12,7 @@ export const dynamic = "force-dynamic";
 export const revalidate = 0;
 
 export default async function WorkflowPrintPage({ params }: { params: Promise<{ id: string }> }) {
-  const user = await requireUser();
+  const user = await requireFeatureUser("COSTFLOW");
   const { id } = await params;
   const detail = await loadDocument(id, user);
   if (!detail) notFound();

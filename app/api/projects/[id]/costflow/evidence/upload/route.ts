@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { getCurrentUser } from "@/lib/auth";
+import { getFeatureUser } from "@/lib/featureAccess";
 import { normalizeActualCostEvidenceKind } from "@/lib/costflow/actualCost";
 import { attachActualCostEvidence } from "@/lib/costflow/actualCostService";
 import { isSameOriginRequest, readBoundedFormData } from "@/lib/costflow/httpBoundary";
@@ -11,7 +11,7 @@ import { MAX_PROJECT_FILE_SIZE, readProjectUpload } from "@/lib/projectFiles";
 const MAX_EVIDENCE_UPLOAD_BODY = 42 * 1024 * 1024;
 
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
-  const actor = await getCurrentUser();
+  const actor = await getFeatureUser("COSTFLOW");
   if (!actor) return Response.json({ error: "Cần đăng nhập." }, { status: 401 });
   // Mutation route requires same-origin browser requests in addition to session auth.
   if (!isSameOriginRequest(request)) {

@@ -1,13 +1,13 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { requireUser } from "@/lib/auth";
+import { requireFeatureUser } from "@/lib/featureAccess";
 import { loadFinance } from "@/lib/costflow/service";
 import ModuleShell from "@/components/ModuleShell";
 import { FullDossierReview } from "@/components/costflow/review/FullDossierReview";
 
 export default async function DossierReviewPage({ params }: { params: Promise<{ id: string; requestId: string }> }) {
   const { id, requestId } = await params;
-  const user = await requireUser();
+  const user = await requireFeatureUser("COSTFLOW");
   const finance = await loadFinance(id, user);
   if (!finance || !finance.requests.some(request => request.id === requestId)) notFound();
   return <ModuleShell user={user} projectId={id}><div className="tf-module-page tf-costflow-page">

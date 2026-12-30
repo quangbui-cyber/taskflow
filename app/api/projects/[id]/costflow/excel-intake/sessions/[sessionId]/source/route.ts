@@ -1,4 +1,4 @@
-import { getCurrentUser } from "@/lib/auth";
+import { getFeatureUser } from "@/lib/featureAccess";
 import { loadExcelIntakeSourceEvidence } from "@/lib/costflow/excelIntakeService";
 
 export const runtime = "nodejs";
@@ -8,7 +8,7 @@ function safeFilename(value: string) {
 }
 
 export async function GET(_request: Request, { params }: { params: Promise<{ id: string; sessionId: string }> }) {
-  const actor = await getCurrentUser();
+  const actor = await getFeatureUser("COSTFLOW");
   if (!actor) return Response.json({ error: "Unauthorized" }, { status: 401 });
   const { id, sessionId } = await params;
   try {

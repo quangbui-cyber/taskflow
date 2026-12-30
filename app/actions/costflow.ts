@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { Prisma } from "@prisma/client";
-import { requireUser } from "@/lib/auth";
+import { requireFeatureUser } from "@/lib/featureAccess";
 import { readProjectUpload } from "@/lib/projectFiles";
 import { IcEvidenceError } from "@/lib/costflow/icEvidence";
 import { assertCostFlowMutationAllowed, executeFinance } from "@/lib/costflow/service";
@@ -47,7 +47,7 @@ async function readVendorInvoiceUpload(value: FormDataEntryValue | null) {
 }
 
 export async function vendorPaymentAction(_previous: VendorPaymentActionState, form: FormData): Promise<VendorPaymentActionState> {
-  const actor = await requireUser();
+  const actor = await requireFeatureUser("COSTFLOW");
   const projectId = supplierText(form, "projectId");
   try {
     const parsed = JSON.parse(supplierText(form, "acSelections") || "[]") as Array<Record<string, unknown>>;
@@ -82,7 +82,7 @@ export async function vendorPaymentAction(_previous: VendorPaymentActionState, f
 }
 
 export async function supplierAction(_previous: SupplierActionState, form: FormData): Promise<SupplierActionState> {
-  const actor = await requireUser();
+  const actor = await requireFeatureUser("COSTFLOW");
   const command = supplierText(form, "supplierCommand");
   const legal = { legalName: supplierText(form, "legalName"), taxCode: supplierText(form, "taxCode"), address: supplierText(form, "address"), contactName: supplierText(form, "contactName"), contactEmail: supplierText(form, "contactEmail"), contactPhone: supplierText(form, "contactPhone") };
   const bank = { bankName: supplierText(form, "bankName"), bankCode: supplierText(form, "bankCode"), accountHolder: supplierText(form, "accountHolder"), accountNumber: supplierText(form, "accountNumber") };
@@ -109,7 +109,7 @@ export async function supplierAction(_previous: SupplierActionState, form: FormD
 }
 
 export async function actualCostAction(_previous: ActualCostActionState, form: FormData): Promise<ActualCostActionState> {
-  const actor = await requireUser();
+  const actor = await requireFeatureUser("COSTFLOW");
   const projectId = String(form.get("projectId") ?? "").trim();
   const action = String(form.get("actualCostCommand") ?? "").trim();
   if (!projectId) return { error: "Thiếu Project." };
@@ -290,7 +290,7 @@ export async function actualCostAction(_previous: ActualCostActionState, form: F
 }
 
 export async function costFlowAction(_previous: CostFlowActionState, form: FormData): Promise<CostFlowActionState> {
-  const actor = await requireUser();
+  const actor = await requireFeatureUser("COSTFLOW");
   const projectId = String(form.get("projectId") ?? "").trim();
   const command = String(form.get("command") ?? "").trim();
   if (!projectId) return { error: "Thiếu Project." };

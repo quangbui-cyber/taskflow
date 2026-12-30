@@ -12,6 +12,8 @@ import {
   summarizeLeave,
   todayInVietnam,
 } from "@/lib/leave";
+import { ACCOUNT_FEATURES, featureAvailable } from "@/lib/accountFeatures";
+import { loadCrmAccessUserIds } from "@/lib/crm/access";
 import { OPEN_PROJECT_STATUSES } from "@/lib/types";
 import Avatar from "@/components/Avatar";
 import HubTabs from "@/components/HubTabs";
@@ -60,7 +62,7 @@ function otherActivePeople(userId: string) {
 
 async function AccountTab({ userId, viewerId }: { userId: string; viewerId: string }) {
   const openProject = { status: { in: OPEN_PROJECT_STATUSES } };
-  const [account, recipients] = await Promise.all([
+  const [account, recipients, crmUserIds] = await Promise.all([
     prisma.user.findUniqueOrThrow({
       where: { id: userId },
       select: {
@@ -72,6 +74,7 @@ async function AccountTab({ userId, viewerId }: { userId: string; viewerId: stri
         isActive: true,
         isHrManager: true,
         isLeaveManager: true,
+        enabledFeatures: true,
         accountProfile: { select: { id: true } },
         _count: {
           select: {
@@ -82,8 +85,19 @@ async function AccountTab({ userId, viewerId }: { userId: string; viewerId: stri
       },
     }),
     otherActivePeople(userId),
+    loadCrmAccessUserIds(prisma),
   ]);
-  const { accountProfile, _count, ...details } = account;
+  const { accountProfile, _count, enabledFeatures, ...details } = account;
+  const features = ACCOUNT_FEATURES.map((feature) => {
+    const available = featureAvailable(feature.key);
+    const alwaysOn = feature.key === "CRM" && account.role === "ADMIN";
+    const granted = feature.key === "CRM" ? alwaysOn || crmUserIds.includes(userId) : enabledFeatures.includes(feature.key);
+    return {
+      ...feature,
+      enabled: available && granted,
+      locked: !available ? "Đang tắt trên toàn hệ thống." : alwaysOn ? "Admin luôn dùng được." : null,
+    };
+  });
   return (
     <AccountPanel
       account={{
@@ -94,6 +108,7 @@ async function AccountTab({ userId, viewerId }: { userId: string; viewerId: stri
       }}
       isSelf={userId === viewerId}
       recipients={recipients}
+      features={features}
     />
   );
 }

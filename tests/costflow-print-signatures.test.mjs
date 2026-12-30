@@ -148,7 +148,7 @@ test("print route/layout: server-bound projection, accessible tables, print brea
   const route = await readFile(new URL("../app/projects/[id]/costflow/[type]/[version]/print/page.tsx", import.meta.url), "utf8");
   const layout = await readFile(new URL("../components/costflow/settlement/SettlementPrintLayout.tsx", import.meta.url), "utf8");
   assert.match(route, /await params/);
-  assert.match(route, /requireUser|getCurrentUser/);
+  assert.match(route, /requireFeatureUser|getFeatureUser/);
   assert.match(route, /workflowSigningEvent|signingEvents/);
   assert.match(route, /deriveAuthorizedPublicTokenForExportAudit/);
   assert.match(route, /resolveSealedExportProjection/);

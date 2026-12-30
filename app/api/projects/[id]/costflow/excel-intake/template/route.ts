@@ -1,4 +1,4 @@
-import { getCurrentUser } from "@/lib/auth";
+import { getFeatureUser } from "@/lib/featureAccess";
 import { attachmentDisposition } from "@/lib/contentDisposition";
 import { createExcelIntakeTemplate } from "@/lib/costflow/quotationExcel";
 import { prisma } from "@/lib/prisma";
@@ -6,7 +6,7 @@ import { prisma } from "@/lib/prisma";
 export const runtime = "nodejs";
 
 export async function GET(_request: Request, { params }: { params: Promise<{ id: string }> }) {
-  const actor = await getCurrentUser();
+  const actor = await getFeatureUser("COSTFLOW");
   if (!actor) return new Response("Unauthorized", { status: 401 });
   const { id } = await params;
   const roleAllowed = actor.role === "ADMIN" || actor.role === "ACCOUNT";

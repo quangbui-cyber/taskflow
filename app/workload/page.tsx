@@ -5,6 +5,7 @@ import { AlertTriangle, CalendarClock, FolderKanban, UserX } from "lucide-react"
 import WorkloadFilters from "@/components/workload/WorkloadFilters";
 import ProgramRow from "@/components/workload/ProgramRow";
 import EventCountdown from "@/components/workload/EventCountdown";
+import { requireFeatureUser } from "@/lib/featureAccess";
 import { workloadEnabled } from "@/lib/features";
 import { stageAApi } from "@/lib/workload/stageAData";
 import { parseWorkloadParams, type WorkloadSearchParams } from "@/lib/workload/portfolioParams";
@@ -21,6 +22,7 @@ const FOCUS_TITLE: Record<PortfolioFocus | "decision", string> = {
 
 export default async function WorkloadOverviewPage({ searchParams }: { searchParams: Promise<WorkloadSearchParams> }) {
   if (!workloadEnabled()) notFound();
+  await requireFeatureUser("WORKLOAD");
   const params = await searchParams;
   const filters = parseWorkloadParams(params, { from: 0, to: 56 });
   const api = await stageAApi();

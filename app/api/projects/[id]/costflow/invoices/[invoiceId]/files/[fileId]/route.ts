@@ -1,4 +1,4 @@
-import { getCurrentUser } from "@/lib/auth";
+import { getFeatureUser } from "@/lib/featureAccess";
 import { attachmentDisposition, inlineDisposition } from "@/lib/contentDisposition";
 import { hasProjectFullEvidenceAccess, isAssignedToWorkflowRequest } from "@/lib/costflow/evidenceAccess";
 import { previewMime } from "@/lib/costflow/icEvidence";
@@ -8,7 +8,7 @@ export async function GET(
   request: Request,
   { params }: { params: Promise<{ id: string; invoiceId: string; fileId: string }> },
 ) {
-  const user = await getCurrentUser();
+  const user = await getFeatureUser("COSTFLOW");
   if (!user) return new Response("Not found", { status: 404 });
 
   const { id: projectId, invoiceId, fileId } = await params;

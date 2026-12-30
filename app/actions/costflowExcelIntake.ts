@@ -2,12 +2,12 @@
 
 import { revalidatePath } from "next/cache";
 import { Prisma } from "@prisma/client";
-import { requireUser } from "@/lib/auth";
+import { requireFeatureUser } from "@/lib/featureAccess";
 import { confirmExcelIntake, confirmRoundTripMerge, rebuildRoundTripExcelIntakePreview, ExcelIntakeStaleDraftError, type ConfirmExcelIntakeCommand, type ConfirmExcelIntakeResult, type ConfirmRoundTripMergeCommand, type ConfirmRoundTripMergeResult } from "@/lib/costflow/excelIntakeService";
 import { publicPaymentErrorMessage } from "@/lib/costflow/paymentPolicy";
 
 export async function confirmExcelIntakeAction(command: ConfirmExcelIntakeCommand): Promise<ConfirmExcelIntakeResult | { error: string }> {
-  const actor = await requireUser();
+  const actor = await requireFeatureUser("COSTFLOW");
   try {
     const result = await confirmExcelIntake(actor, command);
     revalidatePath(`/projects/${command.projectId}/costflow`);
@@ -19,7 +19,7 @@ export async function confirmExcelIntakeAction(command: ConfirmExcelIntakeComman
 }
 
 export async function confirmRoundTripMergeAction(command: ConfirmRoundTripMergeCommand): Promise<ConfirmRoundTripMergeResult | { error: string; code?: "STALE_DRAFT" }> {
-  const actor = await requireUser();
+  const actor = await requireFeatureUser("COSTFLOW");
   try {
     const result = await confirmRoundTripMerge(actor, command);
     revalidatePath(`/projects/${command.projectId}/costflow`);
@@ -32,7 +32,7 @@ export async function confirmRoundTripMergeAction(command: ConfirmRoundTripMerge
 }
 
 export async function rebuildRoundTripPreviewAction(command: { projectId: string; draftId: string; previewSessionId: string }) {
-  const actor = await requireUser();
+  const actor = await requireFeatureUser("COSTFLOW");
   try { return await rebuildRoundTripExcelIntakePreview(actor, command); }
   catch (error) { return { error: publicPaymentErrorMessage(error) }; }
 }

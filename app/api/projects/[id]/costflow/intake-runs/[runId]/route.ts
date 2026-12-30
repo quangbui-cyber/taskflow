@@ -1,4 +1,4 @@
-import { getCurrentUser } from "@/lib/auth";
+import { getFeatureUser } from "@/lib/featureAccess";
 import { IntakeRunNotFoundError, readIntakeRun } from "@/lib/ai/intake/runService";
 
 export const runtime = "nodejs";
@@ -8,7 +8,7 @@ export async function GET(
   _request: Request,
   { params }: { params: Promise<{ id: string; runId: string }> },
 ) {
-  const actor = await getCurrentUser();
+  const actor = await getFeatureUser("COSTFLOW");
   if (!actor) return Response.json({ code: "UNAUTHENTICATED" }, { status: 401, headers });
   const { id, runId } = await params;
   try { return Response.json(await readIntakeRun(actor.id, id, runId), { headers }); }

@@ -1,5 +1,6 @@
 import { PrismaClient } from "@prisma/client";
 import bcrypt from "bcryptjs";
+import { STORED_FEATURES } from "../lib/accountFeatures";
 import { MIN_PASSWORD_LENGTH } from "../lib/password";
 import { seedQuotationTemplates } from "./quotationTemplateSeeds";
 
@@ -247,7 +248,7 @@ async function seedAdminOnly() {
   const admin = await prisma.user.upsert({
     where: { email },
     update: { name, role: "ADMIN", passwordHash },
-    create: { name, email, role: "ADMIN", passwordHash },
+    create: { name, email, role: "ADMIN", passwordHash, enabledFeatures: [...STORED_FEATURES] },
   });
   console.log(`Tài khoản Admin đã sẵn sàng: ${admin.email}`);
 }
@@ -271,6 +272,7 @@ async function main() {
         email: definition.email,
         role: definition.role,
         passwordHash,
+        enabledFeatures: definition.role === "ADMIN" ? [...STORED_FEATURES] : [],
       },
       select: { id: true, name: true, email: true },
     });

@@ -42,6 +42,8 @@ export type NavFlags = {
   showHr: boolean;
   showCreative?: boolean;
   showWorkload?: boolean;
+  showCostflow?: boolean;
+  showAi?: boolean;
   /** Gửi thư cho khách: chỉ quản trị viên. */
   showMail?: boolean;
 };
@@ -75,7 +77,7 @@ export const HUBS: Hub[] = [
         href: "/meetings",
         visible: (flags) => flags.showMeetings,
       },
-      { key: "workflow", label: "Hồ sơ & Trình duyệt", href: "/workflow" },
+      { key: "workflow", label: "Hồ sơ & Trình duyệt", href: "/workflow", visible: (flags) => !!flags.showCostflow },
     ],
   },
   {
@@ -96,7 +98,7 @@ export const HUBS: Hub[] = [
     sections: [
       { key: "projects", label: "Danh sách dự án", href: "/projects" },
       { key: "workload", label: "Điều phối", href: "/workload", visible: (flags) => !!flags.showWorkload },
-      { key: "ai", label: "Tra cứu nội bộ", href: "/ai" },
+      { key: "ai", label: "Tra cứu nội bộ", href: "/ai", visible: (flags) => !!flags.showAi },
       {
         key: "dossiers",
         label: "Hồ sơ",
@@ -107,6 +109,7 @@ export const HUBS: Hub[] = [
         key: "suppliers",
         label: "Danh bạ NCC",
         href: "/suppliers",
+        visible: (flags) => flags.showSuppliers || !!flags.showCostflow,
       },
       {
         key: "mail",

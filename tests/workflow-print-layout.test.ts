@@ -6,11 +6,11 @@ test("approved Workflow and CostFlow print routes require an authorized reader a
   const workflow = await readFile(new URL("../app/workflow/[id]/print/page.tsx", import.meta.url), "utf8");
   const costflowRoute = await readFile(new URL("../app/projects/[id]/costflow/requests/[requestId]/print/page.tsx", import.meta.url), "utf8");
   const costflowData = await readFile(new URL("../lib/costflow/exportData.ts", import.meta.url), "utf8");
-  assert.match(workflow, /requireUser/);
+  assert.match(workflow, /requireFeatureUser\("COSTFLOW"\)/);
   assert.match(workflow, /loadDocument/);
   assert.match(workflow, /workflowApprovedSnapshot\.findFirst/);
   assert.match(workflow, /approvedSnapshotPrintDocument/);
-  assert.match(costflowRoute, /requireUser/);
+  assert.match(costflowRoute, /requireFeatureUser\("COSTFLOW"\)/);
   assert.match(costflowData, /request\.state === "APPROVED"[\s\S]*workflowApprovedSnapshot\.findFirst/);
   assert.match(costflowData, /approvedSnapshotPrintDocument/);
 });

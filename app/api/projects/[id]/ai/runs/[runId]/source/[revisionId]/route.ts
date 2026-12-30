@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { getCurrentUser } from "@/lib/auth";
+import { getFeatureUser } from "@/lib/featureAccess";
 import { AiSourceNotFoundError, prismaAiScopeReader } from "@/lib/ai/access/resolveAiReadScope";
 import { readAiRun } from "@/lib/ai/runs/aiRunService";
 import { prismaAiSourceStore } from "@/lib/ai/sources/sourceRevisions";
@@ -12,7 +12,7 @@ const missing = () => new Response("Not found", { status: 404, headers: privateH
 export async function GET(_request: Request, { params }: {
   params: Promise<{ id: string; runId: string; revisionId: string }>;
 }) {
-  const actor = await getCurrentUser();
+  const actor = await getFeatureUser("AI");
   if (!actor) return missing();
   const { id, runId, revisionId } = await params;
   try {

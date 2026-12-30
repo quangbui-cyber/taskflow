@@ -1,4 +1,4 @@
-import { getCurrentUser } from "@/lib/auth";
+import { getFeatureUser } from "@/lib/featureAccess";
 import { AiSourceNotFoundError } from "@/lib/ai/access/resolveAiReadScope";
 import { answerAuthorizedQuestion } from "@/lib/ai/qa/answer";
 
@@ -7,7 +7,7 @@ const respond = (value: unknown, status = 200) => Response.json(value,
   { status, headers: { "Cache-Control": "private, no-store" } });
 
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
-  const actor = await getCurrentUser();
+  const actor = await getFeatureUser("AI");
   if (!actor) return respond({ code: "UNAUTHENTICATED" }, 401);
   const { id } = await params;
   let input: unknown;

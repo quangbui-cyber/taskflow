@@ -1,4 +1,4 @@
-import { getCurrentUser } from "@/lib/auth";
+import { getFeatureUser } from "@/lib/featureAccess";
 import {
   createIntakeRun,
   IntakeRunInputError,
@@ -12,7 +12,7 @@ const headers = { "Cache-Control": "private, no-store" };
 const json = (body: unknown, status = 200) => Response.json(body, { status, headers });
 
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
-  const actor = await getCurrentUser();
+  const actor = await getFeatureUser("COSTFLOW");
   if (!actor) return json({ code: "UNAUTHENTICATED" }, 401);
   const { id } = await params;
   let body: unknown;
@@ -39,7 +39,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
 }
 
 export async function GET(_request: Request, { params }: { params: Promise<{ id: string }> }) {
-  const actor = await getCurrentUser();
+  const actor = await getFeatureUser("COSTFLOW");
   if (!actor) return json({ code: "UNAUTHENTICATED" }, 401);
   const { id } = await params;
   try { return json({ runs: await listIntakeRuns(actor.id, id) }); }

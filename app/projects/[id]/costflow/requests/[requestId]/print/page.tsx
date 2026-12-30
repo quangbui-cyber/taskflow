@@ -1,5 +1,5 @@
 import { notFound } from "next/navigation";
-import { requireUser } from "@/lib/auth";
+import { requireFeatureUser } from "@/lib/featureAccess";
 import { getCostFlowPrintDocument } from "@/lib/costflow/exportData";
 import { WorkflowPrintView } from "@/components/WorkflowPrintView";
 import Link from "next/link";
@@ -15,7 +15,7 @@ export default async function PrintCostFlowRequest({
   params: Promise<{ id: string; requestId: string }>;
 }) {
   const { id, requestId } = await params;
-  const user = await requireUser();
+  const user = await requireFeatureUser("COSTFLOW");
   let printDoc;
   try { printDoc = await getCostFlowPrintDocument(id, requestId, user); }
   catch (error) {

@@ -1,11 +1,11 @@
-import { getCurrentUser } from "@/lib/auth";
+import { getFeatureUser } from "@/lib/featureAccess";
 import { getCustomerAcceptanceExport } from "@/lib/costflow/customerAcceptanceProjection";
 import { customerAcceptanceXlsx } from "@/lib/costflow/customerAcceptanceXlsx";
 
 export const runtime = "nodejs";
 
 export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }) {
-  const actor = await getCurrentUser();
+  const actor = await getFeatureUser("COSTFLOW");
   if (!actor) return new Response("Unauthorized", { status: 401 });
   const { id } = await params;
   const snapshotId = new URL(request.url).searchParams.get("snapshotId") ?? "";

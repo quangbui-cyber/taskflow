@@ -30,7 +30,7 @@ test("actual cost evidence routes recheck Project, AC linkage and return non-dis
   const supplierRoute = source("app/api/suppliers/[supplierId]/evidence/[evidenceId]/route.ts");
   const physicalScanRoute = source("app/api/workflow/physical-scans/[fileId]/route.ts");
   for (const route of [invoiceRoute, supplierRoute, physicalScanRoute]) {
-    assert.match(route, /getCurrentUser/);
+    assert.match(route, /getFeatureUser\("COSTFLOW"\)/);
     assert.match(route, /status: 404/);
     assert.match(route, /attachmentDisposition/);
     assert.match(route, /nosniff/);
@@ -53,7 +53,7 @@ test("customer acceptance exports authorize the Project and accept snapshot iden
   const pdf = source("app/api/projects/[id]/costflow/customer-acceptance/pdf/route.ts");
   const xlsx = source("app/api/projects/[id]/costflow/customer-acceptance/xlsx/route.ts");
   for (const route of [pdf, xlsx]) {
-    assert.match(route, /getCurrentUser/);
+    assert.match(route, /getFeatureUser\("COSTFLOW"\)/);
     assert.match(route, /snapshotId/);
     assert.match(route, /getCustomerAcceptanceExport/);
     assert.match(route, /status: 404/);

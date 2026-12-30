@@ -1,5 +1,5 @@
 import { notFound } from "next/navigation";
-import { requireUser } from "@/lib/auth";
+import { requireFeatureUser } from "@/lib/featureAccess";
 import { workloadPlanningEnabled } from "@/lib/features";
 import { prisma } from "@/lib/prisma";
 import { queryLevelDemand } from "@/lib/workload/levels";
@@ -8,7 +8,7 @@ import LevelsGrid from "@/components/workload/LevelsGrid";
 
 export default async function LevelsPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   if (!workloadPlanningEnabled()) notFound();
-  const user = await requireUser();
+  const user = await requireFeatureUser("WORKLOAD");
   const params = await searchParams;
   const month = typeof params.month === "string" && isISODate(params.month + "-01") ? params.month : todayVN().slice(0, 7);
   const monthTo = typeof params.monthTo === "string" && isISODate(params.monthTo + "-01") ? params.monthTo : month;

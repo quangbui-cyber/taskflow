@@ -1,11 +1,11 @@
-import { getCurrentUser } from "@/lib/auth";
+import { getFeatureUser } from "@/lib/featureAccess";
 import { IntakeMergeInputError, IntakeMergeNotFoundError, readIntakeDiff } from "@/lib/ai/intake/mergeService";
 
 export const runtime = "nodejs";
 const headers = { "Cache-Control": "private, no-store" };
 
 export async function GET(request: Request, { params }: { params: Promise<{ id: string; runId: string }> }) {
-  const actor = await getCurrentUser();
+  const actor = await getFeatureUser("COSTFLOW");
   if (!actor) return Response.json({ code: "UNAUTHENTICATED" }, { status: 401, headers });
   const { id, runId } = await params;
   const draftId = new URL(request.url).searchParams.get("draftId") ?? "";

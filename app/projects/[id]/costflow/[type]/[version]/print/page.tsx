@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { notFound } from "next/navigation";
-import { requireUser, getMembership } from "@/lib/auth";
+import { getMembership } from "@/lib/auth";
+import { requireFeatureUser } from "@/lib/featureAccess";
 import { resolveSealedExportProjection, type SettlementExportFamily } from "@/lib/costflow/export";
 import { buildSettlementPrintDocument, type SettlementPrintSigningEvent } from "@/lib/costflow/settlementSecurity";
 import { prisma } from "@/lib/prisma";
@@ -24,7 +25,7 @@ export default async function SettlementPrintPage({ params, searchParams }: {
   params: Promise<{ id: string; type: string; version: string }>;
   searchParams: Promise<{ sourceKind?: string; sourceVersion?: string }>;
 }) {
-  const actor = await requireUser();
+  const actor = await requireFeatureUser("COSTFLOW");
   const { id: projectId, type, version: sourceId } = await params;
   const query = await searchParams;
   const family = FAMILY_BY_PATH[type.toLowerCase()];

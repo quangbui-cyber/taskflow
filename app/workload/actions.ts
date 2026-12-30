@@ -3,7 +3,7 @@
 import { confirmDemandMatch, queryDemandPlan, saveDemandOverride, saveDemandPlan } from "@/lib/workload/demandPlans";
 import { addScenarioCapacityLine, queryResourceScenarios, readScenarioActualBaseline, realizeScenario, requestScenarioRealization, saveResourceScenario, setScenarioCapacityMonth } from "@/lib/workload/resourceScenarios";
 import { revalidatePath } from "next/cache";
-import { requireUser } from "@/lib/auth";
+import { requireFeatureUser } from "@/lib/featureAccess";
 import { prisma } from "@/lib/prisma";
 import { assertOwnerAccess, assertTaskAccess } from "@/lib/taskAccess";
 import { requireWorkloadPlanningActor } from "@/lib/workload/access";
@@ -19,11 +19,11 @@ import { dispatchWorkloadSettings, type WorkloadSettingsCommand } from "@/lib/wo
 import { workloadDate, workloadFailure, workloadId } from "@/lib/workload/validation";
 
 export async function previewBalanceSupportAction(input: SupportDecisionInput, month: string) {
-  return previewBalanceSupport(prisma, await requireUser(), input, month, new Date());
+  return previewBalanceSupport(prisma, await requireFeatureUser("WORKLOAD"), input, month, new Date());
 }
 
 export async function applyBalanceSupportAction(input: SupportDecisionInput, month: string) {
-  const user = await requireUser();
+  const user = await requireFeatureUser("WORKLOAD");
   if (!input) return workloadFailure.INVALID;
   const result = await commitBalanceSupport(prisma, user, input, month, new Date());
   if (result.ok) revalidatePath("/workload/balance");
@@ -31,7 +31,7 @@ export async function applyBalanceSupportAction(input: SupportDecisionInput, mon
 }
 
 export async function saveBalanceScopeAction(input: Parameters<typeof saveScope>[2]) {
-  const user = await requireUser();
+  const user = await requireFeatureUser("WORKLOAD");
   if (!input) return workloadFailure.INVALID;
   const result = await saveScope(prisma, user, input);
   if (result.ok) revalidatePath("/workload/balance");
@@ -39,7 +39,7 @@ export async function saveBalanceScopeAction(input: Parameters<typeof saveScope>
 }
 
 export async function linkBalanceScopeTasksAction(input: Parameters<typeof linkScopeTasks>[2]) {
-  const user = await requireUser();
+  const user = await requireFeatureUser("WORKLOAD");
   if (!input) return workloadFailure.INVALID;
   const result = await linkScopeTasks(prisma, user, input);
   if (result.ok) revalidatePath("/workload/balance");
@@ -47,7 +47,7 @@ export async function linkBalanceScopeTasksAction(input: Parameters<typeof linkS
 }
 
 export async function listBalanceScopeTasksAction(programId: string) {
-  const user = await requireUser();
+  const user = await requireFeatureUser("WORKLOAD");
   if (!workloadId(programId)) return workloadFailure.INVALID;
 
   return prisma.$transaction(async (tx) => {
@@ -80,19 +80,19 @@ export async function listBalanceScopeTasksAction(programId: string) {
 }
 
 export async function readWeeklyReviewAction(programId: string) {
-  return queryWeeklyReview(prisma, await requireUser(), programId, new Date());
+  return queryWeeklyReview(prisma, await requireFeatureUser("WORKLOAD"), programId, new Date());
 }
 
 export async function readBalanceRequestsAction(programId: string) {
-  return queryBalanceChangeRequests(prisma, await requireUser(), programId);
+  return queryBalanceChangeRequests(prisma, await requireFeatureUser("WORKLOAD"), programId);
 }
 
 export async function readHandoverChoicesAction(programId: string, scopeId: string) {
-  return queryBalanceHandoverChoices(prisma, await requireUser(), programId, scopeId);
+  return queryBalanceHandoverChoices(prisma, await requireFeatureUser("WORKLOAD"), programId, scopeId);
 }
 
 export async function appendWeeklyReviewAction(input: Parameters<typeof appendSupportReview>[2]) {
-  const user = await requireUser();
+  const user = await requireFeatureUser("WORKLOAD");
   if (!input) return workloadFailure.INVALID;
   const result = await appendSupportReview(prisma, user, input);
   if (result.ok) revalidatePath("/workload/balance");
@@ -100,7 +100,7 @@ export async function appendWeeklyReviewAction(input: Parameters<typeof appendSu
 }
 
 export async function addBalanceSignalAction(input: Parameters<typeof recordSupportSignal>[2]) {
-  const user = await requireUser();
+  const user = await requireFeatureUser("WORKLOAD");
   if (!input) return workloadFailure.INVALID;
   const result = await recordSupportSignal(prisma, user, input);
   if (result.ok) revalidatePath("/workload/balance");
@@ -108,7 +108,7 @@ export async function addBalanceSignalAction(input: Parameters<typeof recordSupp
 }
 
 export async function createBalanceRequestAction(input: Parameters<typeof createAssignmentRequest>[2]) {
-  const user = await requireUser();
+  const user = await requireFeatureUser("WORKLOAD");
   if (!input) return workloadFailure.INVALID;
   const result = await createAssignmentRequest(prisma, user, input);
   if (result.ok) revalidatePath("/workload/balance");
@@ -116,7 +116,7 @@ export async function createBalanceRequestAction(input: Parameters<typeof create
 }
 
 export async function cancelBalanceRequestAction(input: Parameters<typeof cancelOwnRequest>[2]) {
-  const user = await requireUser();
+  const user = await requireFeatureUser("WORKLOAD");
   if (!input) return workloadFailure.INVALID;
   const result = await cancelOwnRequest(prisma, user, input);
   if (result.ok) revalidatePath("/workload/balance");
@@ -124,7 +124,7 @@ export async function cancelBalanceRequestAction(input: Parameters<typeof cancel
 }
 
 export async function resolveBalanceRequestAction(input: Parameters<typeof resolveAssignmentRequest>[2]) {
-  const user = await requireUser();
+  const user = await requireFeatureUser("WORKLOAD");
   if (!input) return workloadFailure.INVALID;
   const result = await resolveAssignmentRequest(prisma, user, input);
   if (result.ok) revalidatePath("/workload/balance");
@@ -132,13 +132,13 @@ export async function resolveBalanceRequestAction(input: Parameters<typeof resol
 }
 
 export async function mutateWorkloadSettingsAction(command: WorkloadSettingsCommand) {
-  const result = await dispatchWorkloadSettings(prisma, await requireUser(), command);
+  const result = await dispatchWorkloadSettings(prisma, await requireFeatureUser("WORKLOAD"), command);
   if (result.ok) revalidatePath("/workload", "layout");
   return result;
 }
 
 export async function readDemandPlanAction(key: Parameters<typeof queryDemandPlan>[2]) {
-  const user = await requireUser();
+  const user = await requireFeatureUser("WORKLOAD");
   if (!key) return workloadFailure.INVALID;
   const result = await queryDemandPlan(prisma, user, key);
   if (!result.ok) return result;
@@ -159,7 +159,7 @@ export async function mutateDemandPlanAction(command:
   { kind: "confirm"; input: Parameters<typeof confirmDemandMatch>[2] } |
   { kind: "override"; input: Parameters<typeof saveDemandOverride>[2] }
 ) {
-  const user = await requireUser();
+  const user = await requireFeatureUser("WORKLOAD");
   if (!command?.input) return workloadFailure.INVALID;
   const result = command.kind === "save" ? await saveDemandPlan(prisma, user, command.input)
     : command.kind === "confirm" ? await confirmDemandMatch(prisma, user, command.input)
@@ -169,11 +169,11 @@ export async function mutateDemandPlanAction(command:
 }
 
 export async function readResourceScenariosAction(teamId: string) {
-  return queryResourceScenarios(prisma, await requireUser(), teamId);
+  return queryResourceScenarios(prisma, await requireFeatureUser("WORKLOAD"), teamId);
 }
 
 export async function readScenarioBaselineAction(input: Parameters<typeof readScenarioActualBaseline>[2]) {
-  return readScenarioActualBaseline(prisma, await requireUser(), input);
+  return readScenarioActualBaseline(prisma, await requireFeatureUser("WORKLOAD"), input);
 }
 
 export async function mutateScenarioAction(command:
@@ -183,7 +183,7 @@ export async function mutateScenarioAction(command:
   { kind: "request"; input: Parameters<typeof requestScenarioRealization>[2] } |
   { kind: "realize"; input: Parameters<typeof realizeScenario>[2] }
 ) {
-  const user = await requireUser();
+  const user = await requireFeatureUser("WORKLOAD");
   if (!command?.input) return workloadFailure.INVALID;
   let result;
   switch (command.kind) {

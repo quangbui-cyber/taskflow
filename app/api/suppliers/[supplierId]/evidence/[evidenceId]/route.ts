@@ -1,4 +1,4 @@
-import { getCurrentUser } from "@/lib/auth";
+import { getFeatureUser } from "@/lib/featureAccess";
 import { attachmentDisposition } from "@/lib/contentDisposition";
 import { extractWorkspaceAccountantId, isAssignedToWorkflowRequest } from "@/lib/costflow/evidenceAccess";
 import { prisma } from "@/lib/prisma";
@@ -16,7 +16,7 @@ export async function GET(
   _request: Request,
   { params }: { params: Promise<{ supplierId: string; evidenceId: string }> },
 ) {
-  const user = await getCurrentUser();
+  const user = await getFeatureUser("COSTFLOW");
   if (!user) return new Response("Not found", { status: 404 });
 
   const { supplierId, evidenceId } = await params;

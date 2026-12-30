@@ -1,13 +1,13 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { requireUser } from "@/lib/auth";
+import { requireFeatureUser } from "@/lib/featureAccess";
 import { proposeQuotationTemplate, reviewQuotationTemplateProposal, setQuotationTemplateArchived } from "@/lib/costflow/quotationReuse";
 
 export type QuotationTemplateActionState = { error?: string; success?: string };
 
 export async function proposeQuotationTemplateAction(_previous: QuotationTemplateActionState, form: FormData): Promise<QuotationTemplateActionState> {
-  const actor = await requireUser();
+  const actor = await requireFeatureUser("COSTFLOW");
   try {
     await proposeQuotationTemplate(actor, String(form.get("projectId") ?? ""), String(form.get("quotationId") ?? ""), String(form.get("proposedName") ?? ""), String(form.get("note") ?? ""));
     revalidatePath(`/projects/${String(form.get("projectId"))}/costflow`);
@@ -19,7 +19,7 @@ export async function proposeQuotationTemplateAction(_previous: QuotationTemplat
 }
 
 export async function quotationTemplateAdminAction(_previous: QuotationTemplateActionState, form: FormData): Promise<QuotationTemplateActionState> {
-  const actor = await requireUser();
+  const actor = await requireFeatureUser("COSTFLOW");
   try {
     const command = String(form.get("command") ?? "");
     if (command === "APPROVE" || command === "REJECT") {

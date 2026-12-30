@@ -1,4 +1,4 @@
-import { getCurrentUser } from "@/lib/auth";
+import { getFeatureUser } from "@/lib/featureAccess";
 import { ExcelIntakeSourceIssueError, previewPastedIntake, previewWorkbookIntake } from "@/lib/costflow/excelIntakeParser";
 import { createNewDraftExcelIntakePreview, reserveExcelIntakePreviewGeneration } from "@/lib/costflow/excelIntakeService";
 import { inventoryExcelWorkbook } from "@/lib/ai/excel/workbookInventory";
@@ -14,7 +14,7 @@ import type { WorkbookInventory } from "@/lib/ai/excel/workbookInventory";
 export const runtime = "nodejs";
 
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
-  const actor = await getCurrentUser();
+  const actor = await getFeatureUser("COSTFLOW");
   if (!actor) return Response.json({ error: "Unauthorized" }, { status: 401 });
   const { id } = await params;
   try {

@@ -41,7 +41,7 @@ test("editable paired worksheet alone exposes export and re-import controls", as
 test("round-trip action re-authenticates and delegates to serializable merge service", async () => {
   const action = await source("app/actions/costflowExcelIntake.ts");
   const service = await source("lib/costflow/excelIntakeService.ts");
-  assert.match(action, /requireUser/);
+  assert.match(action, /requireFeatureUser\("COSTFLOW"\)/);
   assert.match(action, /confirmRoundTripMerge/);
   assert.match(service, /TransactionIsolationLevel\.Serializable/);
   assert.match(service, /selectedDeletionIds/);

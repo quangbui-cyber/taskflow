@@ -1,9 +1,9 @@
-import { getCurrentUser } from "@/lib/auth";
+import { getFeatureUser } from "@/lib/featureAccess";
 import { getReimbursementExport } from "@/lib/costflow/exportData";
 import { reimbursementXlsx } from "@/lib/costflow/export";
 
 export async function GET(_request: Request, { params }: { params: Promise<{ id: string; requestId: string }> }) {
-  const actor = await getCurrentUser();
+  const actor = await getFeatureUser("COSTFLOW");
   if (!actor) return new Response("Unauthorized", { status: 401 });
   const { id, requestId } = await params;
   const data = await getReimbursementExport(id, requestId, actor);

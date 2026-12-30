@@ -8,7 +8,7 @@ import type { FinanceData } from "../lib/costflow/types";
 
 test("preview route persists opaque authority and returns a bounded DTO", async () => {
   const route = await readFile(path.join(process.cwd(), "app/api/projects/[id]/costflow/excel-intake/preview/route.ts"), "utf8");
-  assert.match(route, /getCurrentUser/);
+  assert.match(route, /getFeatureUser\("COSTFLOW"\)/);
   assert.match(route, /createNewDraftExcelIntakePreview/);
   assert.match(route, /previewSessionId/);
   assert.match(route, /private, no-store/);

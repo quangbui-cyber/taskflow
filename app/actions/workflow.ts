@@ -2,7 +2,7 @@
 
 import { Prisma } from "@prisma/client";
 import { revalidatePath } from "next/cache";
-import { requireUser } from "@/lib/auth";
+import { requireFeatureUser } from "@/lib/featureAccess";
 import { prisma } from "@/lib/prisma";
 import { readProjectUpload } from "@/lib/projectFiles";
 import { executeWorkflow } from "@/lib/workflow/service";
@@ -12,7 +12,7 @@ import { dispatchWorkflowNotifications } from "@/lib/workflow/notifications";
 
 export type WorkflowActionState = { error?: string; success?: string; requestId?: string; templateId?: string };
 export async function workflowAction(_previous: WorkflowActionState, form: FormData): Promise<WorkflowActionState> {
-  const user = await requireUser();
+  const user = await requireFeatureUser("COSTFLOW");
   try {
     const physicalValues = form.getAll("signedDocuments");
     if (physicalValues.length > 10) throw new Error("Mỗi batch tối đa 10 file scan.");
@@ -33,7 +33,7 @@ export async function workflowAction(_previous: WorkflowActionState, form: FormD
   }
 }
 export async function workflowQueueAction(_previous: WorkflowActionState, form: FormData): Promise<WorkflowActionState> {
-  const user = await requireUser();
+  const user = await requireFeatureUser("COSTFLOW");
   try {
     const requestModule = String(form.get("module") ?? "");
     let result: WorkflowActionState;

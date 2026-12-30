@@ -21,7 +21,8 @@ import MobileSidebarMenu from "@/components/MobileSidebarMenu";
 import RailLink from "@/components/RailLink";
 import { projectInitials } from "@/lib/pinnedProjects";
 import { canViewRevenue } from "@/lib/auth";
-import { creativeEnabled, financeEnabled, meetingsEnabled, workloadEnabled } from "@/lib/features";
+import { creativeEnabled, financeEnabled, meetingsEnabled } from "@/lib/features";
+import { viewerFeatures } from "@/lib/featureAccess";
 import { crmAllowed } from "@/lib/crm/access";
 import {
   HUBS,
@@ -110,6 +111,7 @@ export default async function Sidebar({
   activeSection?: ActiveSection;
 }) {
   const unreadCount = await countUnread(prisma, user.id);
+  const features = await viewerFeatures();
   const flags = {
     showCrm: await crmAllowed(user),
     showMeetings: meetingsEnabled(),
@@ -118,7 +120,9 @@ export default async function Sidebar({
     showDossiers: canViewDossiers(user.role ?? ""),
     showHr: canManageHr(user),
     showCreative: creativeEnabled(),
-    showWorkload: workloadEnabled(),
+    showWorkload: features.workload,
+    showCostflow: features.costflow,
+    showAi: features.ai,
     showMail: user.role === "ADMIN",
   };
   const activeHub = activeProjectId ? "projects" : hubForSection(activeSection)?.key;

@@ -1,18 +1,19 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ChevronRight, Sparkles } from "lucide-react";
-import { requireUser } from "@/lib/auth";
+import { requireFeatureUser } from "@/lib/featureAccess";
 import { prisma } from "@/lib/prisma";
 import { AiSourceNotFoundError, requireAiProjectRead } from "@/lib/ai/access/resolveAiReadScope";
 import { loadAiConfig } from "@/lib/ai/config";
 import ModuleShell from "@/components/ModuleShell";
 import ProjectTabNav from "@/components/ProjectTabNav";
-import { financeEnabled, workloadEnabled } from "@/lib/features";
+import { hasFeature } from "@/lib/accountFeatures";
+import { financeEnabled } from "@/lib/features";
 import ProjectAiWorkspace, { type AiSourceOption } from "@/components/ai/ProjectAiWorkspace";
 
 export default async function ProjectAiPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const user = await requireUser();
+  const user = await requireFeatureUser("AI");
   try { await requireAiProjectRead(user.id, id); }
   catch (error) { if (error instanceof AiSourceNotFoundError) notFound(); throw error; }
 
@@ -43,7 +44,7 @@ export default async function ProjectAiPage({ params }: { params: Promise<{ id: 
   return <ModuleShell user={user} projectId={id}>
     <div className="tf-module-page min-w-0">
       <div className="tf-module-breadcrumb"><Link href={`/projects/${id}`}>Dự án</Link><ChevronRight size={12} aria-hidden="true" /><span>AI</span></div>
-      <ProjectTabNav projectId={id} active="ai" showGantt={workloadEnabled()} showFinance={financeEnabled() && project.category === "CLIENT"} fileCount={files.length} showAi />
+      <ProjectTabNav projectId={id} active="ai" showGantt={hasFeature(user, "WORKLOAD")} showCostflow={hasFeature(user, "COSTFLOW")} showFinance={financeEnabled() && project.category === "CLIENT"} fileCount={files.length} showAi />
       <div className="tf-module-identity mt-5"><span className="tf-module-mark"><Sparkles size={24} aria-hidden="true" /></span><div>
         <h1 className="tf-module-title">AI · {project.name}</h1>
         <p className="tf-module-description">Trích xuất và rà soát chứng từ trong dự án</p>

@@ -1,6 +1,6 @@
 import { Suspense } from "react";
 import { notFound } from "next/navigation";
-import { requireUser } from "@/lib/auth";
+import { requireFeatureUser } from "@/lib/featureAccess";
 import { workloadEnabled, workloadPlanningEnabled } from "@/lib/features";
 import Sidebar from "@/components/Sidebar";
 import HubTabs from "@/components/HubTabs";
@@ -8,7 +8,7 @@ import WorkloadTabs from "@/components/workload/WorkloadTabs";
 
 export default async function WorkloadLayout({ children }: { children: React.ReactNode }) {
   if (!workloadEnabled()) notFound();
-  const user = await requireUser();
+  const user = await requireFeatureUser("WORKLOAD");
   return (
     <div className="tf-shell">
       <Sidebar user={user} activeSection="workload" />

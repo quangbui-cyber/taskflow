@@ -20,7 +20,8 @@ import ProjectStatusSelect from "@/components/ProjectStatusSelect";
 import ProjectPinButton from "@/components/ProjectPinButton";
 import ProjectTabNav, { type ProjectTabKey } from "@/components/ProjectTabNav";
 import MeetingComposer from "@/components/MeetingComposer";
-import { financeEnabled, meetingsEnabled, workloadEnabled } from "@/lib/features";
+import { hasFeature } from "@/lib/accountFeatures";
+import { financeEnabled, meetingsEnabled } from "@/lib/features";
 import ProjectTaskViews from "@/components/workload/ProjectTaskViews";
 import { stageAApi } from "@/lib/workload/stageAData";
 import { addDays, pickEventDate, todayVN } from "@/lib/workload/timelineDates";
@@ -162,6 +163,7 @@ export default async function ProjectPage({
 
   const showMeetings = meetingsEnabled();
   const showFinance = financeEnabled();
+  const workloadOn = hasFeature(user, "WORKLOAD");
   const canEditApprovers =
     showFinance &&
     (project.ownerId === user.id || user.role === "ADMIN") &&
@@ -320,11 +322,11 @@ export default async function ProjectPage({
   // Phase 18 Stage A: Gantt dùng chung task với Kanban, chỉ khi bật Điều phối.
   const timelineWindow = { from: addDays(todayVN(), -21), to: addDays(todayVN(), 69) };
   const timelineResult =
-    workloadEnabled() && activeTab === "tasks"
+    workloadOn && activeTab === "tasks"
       ? await (await stageAApi()).getProjectTimeline({ projectId: project.id, ...timelineWindow })
       : null;
   const timeline = timelineResult?.ok ? timelineResult.data : null;
-  const taskView = requestedView === "gantt" && workloadEnabled() ? "gantt" : "kanban";
+  const taskView = requestedView === "gantt" && workloadOn ? "gantt" : "kanban";
   const eventDate = timeline
     ? pickEventDate(
         timeline.asOf,
@@ -377,7 +379,7 @@ export default async function ProjectPage({
   }
 
   const activeTabKey: ProjectTabKey | null =
-    activeTab === "tasks" ? (workloadEnabled() ? taskView : "tasks") : activeTab;
+    activeTab === "tasks" ? (workloadOn ? taskView : "tasks") : activeTab;
 
   const infoRows: { label: string; value: ReactNode }[] = [
     {
@@ -553,11 +555,12 @@ export default async function ProjectPage({
             <ProjectTabNav
               projectId={project.id}
               active={activeTabKey}
-              showGantt={workloadEnabled()}
+              showGantt={workloadOn}
+              showCostflow={hasFeature(user, "COSTFLOW")}
               showFinance={hasFinanceTab}
               memberCount={members.length}
               fileCount={project.files.length}
-              showAi
+              showAi={hasFeature(user, "AI")}
               end={
                 activeTab === "tasks" && eventDate && timeline ? (
                   <span className="hidden shrink-0 text-xs text-zinc-500 sm:inline">

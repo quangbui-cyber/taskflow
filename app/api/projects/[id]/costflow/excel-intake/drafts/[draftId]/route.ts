@@ -1,4 +1,4 @@
-import { getCurrentUser } from "@/lib/auth";
+import { getFeatureUser } from "@/lib/featureAccess";
 import { attachmentDisposition } from "@/lib/contentDisposition";
 import { createRoundTripProjection } from "@/lib/costflow/excelRoundTrip";
 import { createExcelRoundTripWorkbook } from "@/lib/costflow/quotationExcel";
@@ -9,7 +9,7 @@ import { prisma } from "@/lib/prisma";
 export const runtime = "nodejs";
 
 export async function GET(_request: Request, { params }: { params: Promise<{ id: string; draftId: string }> }) {
-  const actor = await getCurrentUser();
+  const actor = await getFeatureUser("COSTFLOW");
   if (!actor) return new Response("Unauthorized", { status: 401 });
   const { id, draftId } = await params;
   const [project, membership, workspace] = await Promise.all([

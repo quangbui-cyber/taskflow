@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
-import { requireUser } from "@/lib/auth";
+import { requireFeatureUser } from "@/lib/featureAccess";
 import { loadPairedFinance } from "@/lib/costflow/pairedLoader";
 import ModuleShell, { loadSidebarProjects } from "@/components/ModuleShell";
 import CostFlowWorksheet from "@/components/CostFlowWorksheet";
@@ -14,7 +14,7 @@ export default async function QuotationPage({ params, searchParams }: {
   const [{ id }, { quotationId, draftId, start }, user] = await Promise.all([
     params,
     searchParams,
-    requireUser(),
+    requireFeatureUser("COSTFLOW"),
   ]);
   if (!draftId && (quotationId || start === "blank")) {
     redirect(`/projects/${id}/costflow/paired${quotationId ? `?quotationId=${encodeURIComponent(quotationId)}` : ""}`);

@@ -1,4 +1,4 @@
-import { getCurrentUser } from "@/lib/auth";
+import { getFeatureUser } from "@/lib/featureAccess";
 import { AiRunDisabledError, AiRunInputError, createAiRun, listAiRuns } from "@/lib/ai/runs/aiRunService";
 import { AiSourceNotFoundError } from "@/lib/ai/access/resolveAiReadScope";
 
@@ -7,7 +7,7 @@ const privateHeaders = { "Cache-Control": "private, no-store" };
 const response = (value: unknown, status = 200) => Response.json(value, { status, headers: privateHeaders });
 
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
-  const actor = await getCurrentUser();
+  const actor = await getFeatureUser("AI");
   if (!actor) return response({ code: "UNAUTHENTICATED" }, 401);
   const { id } = await params;
   let body: unknown;
@@ -24,7 +24,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
 }
 
 export async function GET(_request: Request, { params }: { params: Promise<{ id: string }> }) {
-  const actor = await getCurrentUser();
+  const actor = await getFeatureUser("AI");
   if (!actor) return response({ code: "UNAUTHENTICATED" }, 401);
   const { id } = await params;
   try { return response({ runs: await listAiRuns(actor.id, id) }); }

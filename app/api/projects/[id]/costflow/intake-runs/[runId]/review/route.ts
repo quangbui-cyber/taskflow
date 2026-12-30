@@ -1,4 +1,4 @@
-import { getCurrentUser } from "@/lib/auth";
+import { getFeatureUser } from "@/lib/featureAccess";
 import {
   IntakeReviewInputError,
   IntakeReviewNotFoundError,
@@ -22,7 +22,7 @@ export async function GET(
   _request: Request,
   { params }: { params: Promise<{ id: string; runId: string }> },
 ) {
-  const actor = await getCurrentUser();
+  const actor = await getFeatureUser("COSTFLOW");
   if (!actor) return json({ code: "UNAUTHENTICATED" }, 401);
   const { id, runId } = await params;
   try { return json(await readIntakeReview(actor.id, id, runId)); }
@@ -37,7 +37,7 @@ export async function POST(
   request: Request,
   { params }: { params: Promise<{ id: string; runId: string }> },
 ) {
-  const actor = await getCurrentUser();
+  const actor = await getFeatureUser("COSTFLOW");
   if (!actor) return json({ code: "UNAUTHENTICATED" }, 401);
   let body: unknown;
   try { body = await request.json(); }

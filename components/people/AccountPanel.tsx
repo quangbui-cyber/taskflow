@@ -9,12 +9,14 @@ import {
   resetPassword,
   setUserActive,
   setUserDuty,
+  setUserFeature,
   updateUserProfile,
   type AdminState,
 } from "@/app/actions/admin";
 import AvatarUploader from "@/components/AvatarUploader";
 import { useInteraction } from "@/components/InteractionProvider";
 import UserPicker, { type UserPickerOption } from "@/components/UserPicker";
+import type { AccountFeature } from "@/lib/accountFeatures";
 import { MIN_PASSWORD_LENGTH } from "@/lib/password";
 import { ROLE_LABELS, USER_ROLES } from "@/lib/roles";
 
@@ -32,15 +34,26 @@ export type AccountDetails = {
   openAssignedTaskCount: number;
 };
 
+export type AccountFeatureState = {
+  key: AccountFeature;
+  label: string;
+  description: string;
+  enabled: boolean;
+  /** Lý do không đổi được, ví dụ công tắc tổng đang tắt. */
+  locked: string | null;
+};
+
 /** Tài khoản đăng nhập, quyền và trạng thái của một người. Chỉ Admin mở được. */
 export default function AccountPanel({
   account,
   isSelf,
   recipients,
+  features,
 }: {
   account: AccountDetails;
   isSelf: boolean;
   recipients: UserPickerOption[];
+  features: AccountFeatureState[];
 }) {
   const router = useRouter();
   const { notify } = useInteraction();
@@ -238,6 +251,35 @@ export default function AccountPanel({
             </label>
           ))}
         </div>
+      </fieldset>
+
+      <fieldset className="tf-panel p-5 sm:p-6" disabled={pending}>
+        <legend className="sr-only">Tính năng</legend>
+        <h2 className="text-sm font-semibold">Tính năng</h2>
+        <ul className="mt-2 divide-y divide-zinc-100">
+          {features.map((feature) => (
+            <li key={feature.key}>
+              <label className="flex items-center justify-between gap-4 py-3">
+                <span className="min-w-0">
+                  <span className="block text-sm font-medium text-zinc-900">{feature.label}</span>
+                  <span className="block text-sm text-zinc-600">{feature.locked ?? feature.description}</span>
+                </span>
+                <input
+                  type="checkbox"
+                  role="switch"
+                  aria-label={feature.label}
+                  checked={feature.enabled}
+                  disabled={Boolean(feature.locked) || (!account.isActive && !feature.enabled)}
+                  onChange={(event) => {
+                    const enabled = event.target.checked;
+                    run(() => setUserFeature(account.id, feature.key, enabled));
+                  }}
+                  className="relative h-6 w-10 shrink-0 cursor-pointer appearance-none rounded-full bg-zinc-300 transition-colors before:absolute before:left-0.5 before:top-0.5 before:h-5 before:w-5 before:rounded-full before:bg-white before:shadow-sm before:transition-transform checked:bg-brand-500 checked:before:translate-x-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600 disabled:cursor-not-allowed disabled:opacity-50"
+                />
+              </label>
+            </li>
+          ))}
+        </ul>
       </fieldset>
 
       {!isSelf && (

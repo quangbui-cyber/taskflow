@@ -43,7 +43,7 @@ test("v4 workbook reopens with paired layout, three levels and preview-only form
 
 test("template route and visible action retain Project-scoped authorization and private headers", async () => {
   const route = await readFile(path.join(process.cwd(), "app/api/projects/[id]/costflow/excel-intake/template/route.ts"), "utf8");
-  assert.match(route, /getCurrentUser/);
+  assert.match(route, /getFeatureUser\("COSTFLOW"\)/);
   assert.match(route, /status:\s*401/);
   assert.match(route, /role\s*===\s*"ADMIN"/);
   assert.match(route, /role\s*===\s*"ACCOUNT"/);

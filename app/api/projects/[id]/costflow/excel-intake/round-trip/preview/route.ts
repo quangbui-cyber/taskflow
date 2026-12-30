@@ -1,10 +1,10 @@
-import { getCurrentUser } from "@/lib/auth";
+import { getFeatureUser } from "@/lib/featureAccess";
 import { createRoundTripExcelIntakePreview } from "@/lib/costflow/excelIntakeService";
 
 export const runtime = "nodejs";
 
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
-  const actor = await getCurrentUser();
+  const actor = await getFeatureUser("COSTFLOW");
   if (!actor) return Response.json({ error: "Unauthorized" }, { status: 401 });
   const { id } = await params;
   try {

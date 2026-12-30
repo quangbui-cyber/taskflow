@@ -1,6 +1,8 @@
+import { notFound } from "next/navigation";
 import { Truck } from "lucide-react";
 import { prisma } from "@/lib/prisma";
 import { requireUser } from "@/lib/auth";
+import { hasFeature } from "@/lib/accountFeatures";
 import { financeEnabled } from "@/lib/features";
 import Sidebar from "@/components/Sidebar";
 import HubTabs from "@/components/HubTabs";
@@ -16,6 +18,8 @@ import {
 export default async function SuppliersPage() {
   const user = await requireUser();
   const showFinanceDirectory = financeEnabled();
+  const showCostFlowDirectory = hasFeature(user, "COSTFLOW");
+  if (!showFinanceDirectory && !showCostFlowDirectory) notFound();
   const canManage = canManageSuppliers(user.role);
   const canDelete = canDeleteSuppliers(user.role);
 
@@ -26,7 +30,7 @@ export default async function SuppliersPage() {
           orderBy: { name: "asc" },
         })
       : Promise.resolve([]),
-    prisma.$transaction((tx) => listCompanySuppliers(tx)),
+    showCostFlowDirectory ? prisma.$transaction((tx) => listCompanySuppliers(tx)) : Promise.resolve([]),
     prisma.project.findMany({
       where: { members: { some: { userId: user.id } } },
       select: {
@@ -64,13 +68,13 @@ export default async function SuppliersPage() {
             </div>
           </div>
 
-          <section className="space-y-3">
+          {showCostFlowDirectory && <section className="space-y-3">
             <h2 className="text-lg font-semibold text-zinc-900">Danh bạ CostFlow đã xác minh</h2>
             <CostFlowSupplierDirectory
               suppliers={costFlowSuppliers}
               canEdit={user.role === "ADMIN" || user.role === "ACCOUNT"}
             />
-          </section>
+          </section>}
 
           {showFinanceDirectory && (
             <section className="space-y-3">
