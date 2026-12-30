@@ -24,7 +24,9 @@ import { formatHour, hasTime, isOverdue } from "@/lib/dates";
 import Avatar from "@/components/Avatar";
 import NewTaskInline from "@/components/NewTaskInline";
 import TaskWorkspaceModal from "@/components/TaskWorkspaceModal";
-import type { TaskPlanDTO } from "@/lib/workload/stageAContract";
+import { openStepsWarning } from "@/components/workload/stepCloseGuard";
+import { showTaskOnBoard } from "@/lib/workload/taskSteps";
+import type { TaskPlanDTO, TaskStepSummaryDTO } from "@/lib/workload/stageAContract";
 import { taskLaneStatuses, taskStatusChoices } from "@/lib/workload/taskReviewRules";
 import { formatRange, isoToDateVN } from "@/lib/workload/timelineDates";
 
@@ -54,6 +56,7 @@ export default function Board({
   reviewEnabled = false,
   initialTaskId,
   plans,
+  taskSteps,
   planSectionFor,
   stepsSectionFor,
   onOpenTaskChange,
@@ -66,8 +69,9 @@ export default function Board({
   initialTaskId?: string | null;
   /** Phase 18: lịch kế hoạch theo taskId, chỉ có khi bật Điều phối. */
   plans?: Map<string, TaskPlanDTO>;
+  taskSteps?: TaskStepSummaryDTO[];
   planSectionFor?: (task: TaskDTO) => ReactNode;
-  /** W-63: checklist và việc con; openTask mở việc khác (việc con, việc cha) trong cùng hộp thoại. */
+  /** W-63: các bước; openTask mở việc khác (việc con, việc cha) trong cùng hộp thoại. */
   stepsSectionFor?: (task: TaskDTO, openTask: (taskId: string) => void) => ReactNode;
   onOpenTaskChange?: (taskId: string | null) => void;
 }) {
@@ -97,7 +101,13 @@ export default function Board({
   const [todoComposerSignal, setTodoComposerSignal] = useState(0);
   const [partyFilter, setPartyFilter] = useState<TaskExecutionParty | undefined>();
   const showPartyFilter = reviewEnabled || serverTasks.some((task) => (task.executionParty ?? "COMPANY") !== "COMPANY");
-  const visibleTasks = partyFilter ? tasks.filter((task) => (task.executionParty ?? "COMPANY") === partyFilter) : tasks;
+  const [showSteps, setShowSteps] = useState(false);
+  const stepByTaskId = new Map(taskSteps?.map((item) => [item.taskId, item]));
+  const taskById = new Map(tasks.map((task) => [task.id, task]));
+  const hiddenStepCount = tasks.filter((task) => Boolean(stepByTaskId.get(task.id)?.parentTaskId)).length;
+  const visibleTasks = tasks.filter((task) =>
+    (!partyFilter || (task.executionParty ?? "COMPANY") === partyFilter) &&
+    showTaskOnBoard(stepByTaskId.get(task.id), showSteps));
   const boardScrollerRef = useRef<HTMLDivElement>(null);
   const [, startTransition] = useTransition();
 
@@ -120,6 +130,11 @@ export default function Board({
 
     const moving = tasks.find((task) => task.id === draggableId);
     if (!moving || !taskStatusChoices(moving, currentUserId, reviewEnabled).some(({ key }) => key === destination.droppableId)) return;
+    const summary = stepByTaskId.get(moving.id);
+    const warning = summary && openStepsWarning({
+      fromStatus: moving.status, toStatus: destination.droppableId, done: summary.stepDone, total: summary.stepTotal,
+    });
+    if (warning && !window.confirm(warning)) return;
 
     const destTasks = visibleTasks
       .filter(
@@ -202,12 +217,20 @@ export default function Board({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col bg-[#f7f8fa]">
-      {showPartyFilter && <div className="flex items-center gap-3 border-b border-zinc-200 bg-white px-4 py-2">
-        <select aria-label="Bên thực hiện" className="tf-field w-fit" value={partyFilter ?? ""}
+      {(showPartyFilter || hiddenStepCount > 0) && <div className="flex flex-wrap items-center gap-3 border-b border-zinc-200 bg-white px-4 py-2">
+        {showPartyFilter && <select aria-label="Bên thực hiện" className="tf-field w-fit" value={partyFilter ?? ""}
           onChange={(event) => selectParty(event.target.value)}>
           <option value="">Tất cả các bên</option>
           {TASK_EXECUTION_PARTIES.map(({ key, label }) => <option key={key} value={key}>{label}</option>)}
-        </select>
+        </select>}
+        {hiddenStepCount > 0 && (
+          <label className="inline-flex cursor-pointer items-center gap-2 rounded-[8px] border border-zinc-200 bg-white px-2.5 py-1 text-xs font-medium text-zinc-700 hover:border-zinc-300">
+            <input type="checkbox" checked={showSteps} onChange={(event) => setShowSteps(event.target.checked)}
+              className="h-3.5 w-3.5 accent-brand-500" />
+            Hiện cả bước
+            <span className="tabular-nums text-zinc-400">({hiddenStepCount})</span>
+          </label>
+        )}
         {partyFilter && visibleTasks.length === 0 && <p role="status" className="text-sm text-zinc-500">Không có công việc phù hợp.</p>}
       </div>}
       <nav
@@ -305,6 +328,8 @@ export default function Board({
                       );
                       const due = task.dueDate ? formatDue(task.dueDate) : null;
                       const plan = plans?.get(task.id);
+                      const step = stepByTaskId.get(task.id);
+                      const parentTask = step?.parentTaskId ? taskById.get(step.parentTaskId) : null;
                       const planOverDue = Boolean(
                         plan?.plannedEndOn && task.dueDate && plan.plannedEndOn > isoToDateVN(task.dueDate) && task.status !== "DONE"
                       );
@@ -334,6 +359,11 @@ export default function Board({
                                   : ""
                               }`}
                             >
+                              {parentTask && (
+                                <p className="mb-1 truncate pl-[23px] text-[11px] font-medium text-zinc-400" title={`Bước của ${parentTask.title}`}>
+                                  Bước của {parentTask.title}
+                                </p>
+                              )}
                               <div className="flex items-start gap-2">
                                 <GripVertical
                                   size={15}
@@ -348,6 +378,11 @@ export default function Board({
                                   }`}
                                 >
                                   {task.title}
+                                  {step && step.stepTotal > 0 && (
+                                    <span className="ml-2 text-xs font-medium tabular-nums text-zinc-500">
+                                      {step.stepDone}/{step.stepTotal}
+                                    </span>
+                                  )}
                                 </p>
                               </div>
                               <div className="mt-3 flex flex-wrap items-center gap-2">

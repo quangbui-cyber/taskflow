@@ -81,7 +81,9 @@ export type MergeMovedCounts = { projects: number; opportunities: number; expect
   /** crm53: playbook fields filled from the source because the target was empty, and section "updated by" rows moved. */
   playbookFields?: number; playbookSections?: number;
   /** crm52: present only when the source client was in a care campaign. */
-  campaignTargetsMoved?: number; campaignTargetsMerged?: number };
+  campaignTargetsMoved?: number; campaignTargetsMerged?: number;
+  /** Present only when the source client had payment dossiers. */
+  dossiers?: number };
 type MergeResult = { ok: true; movedCounts: MergeMovedCounts; sourceClientName: string; targetClientName: string } | { error: string };
 const STALE = "Dữ liệu vừa được người khác cập nhật. Tải lại trang để xem bản mới.";
 
@@ -198,6 +200,12 @@ export async function mergeClients(db: PrismaClient, actor: CrmActor & { name: s
     const campaign = await moveCampaignTargetsOnMerge(tx, source.id, target.id);
     if (campaign.moved) counts.campaignTargetsMoved = campaign.moved;
     if (campaign.merged) counts.campaignTargetsMerged = campaign.merged;
+    // Payment dossiers restrict client deletion, so they follow the kept client with their Drive folder.
+    const dossiers = await tx.dossier.updateMany({ where, data });
+    if (dossiers.count) counts.dossiers = dossiers.count;
+    if (!await tx.driveFolder.findUnique({ where: { key: `dossiers:client:${target.id}` } })) {
+      await tx.driveFolder.updateMany({ where: { key: `dossiers:client:${source.id}` }, data: { key: `dossiers:client:${target.id}` } });
+    }
     await tx.client.delete({ where: { id: source.id } });
     await tx.clientMergeLog.create({ data: { sourceClientId: source.id, sourceClientName: source.name, targetClientId: target.id, movedCounts: counts, actorId: actor.id, actorName: actor.name } });
     return { ok: true, movedCounts: counts, sourceClientName: source.name, targetClientName: target.name };

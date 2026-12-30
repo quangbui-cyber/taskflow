@@ -1,3 +1,7 @@
+import { extendParentRange, isOutsideParentRange, rollupOfSteps } from "./stepHierarchy";
+import { lockWorkloadSettingsTx } from "./settings";
+import { lockStepParentTx } from "./taskStepsService";
+import { summarizeSteps } from "./taskSteps";
 import { randomUUID } from "node:crypto";
 import { Prisma, type ProjectMilestone, type PrismaClient, type TaskDependency, type TaskTimelineGroup } from "@prisma/client";
 import { workloadPlanningEnabled } from "../features";
@@ -9,7 +13,7 @@ import type {
   ActionResult, CalendarInput, DependencyDTO, DependencyInput, GroupInput, MilestoneDTO, MilestoneInput,
   PlanPatch, PlanPreviewDTO, ProjectTimelineDTO, TimelineConflictDTO, WorkCalendarDTO,
 } from "./stageAContract";
-import { saveTaskPlanCoreTx, toTaskPlanDTO, validatePlanRange } from "./taskPlan";
+import { readTaskPlanWithParentDates, saveTaskPlanCoreTx, toTaskPlanDTO, validatePlanRange, withParentDates } from "./taskPlan";
 import { projectTaskAccess, projectTimelineAccess, stageADirectWritesEnabled, type TimelineActor, type TimelineTx } from "./timelineAccess";
 import { diffDays, isoToDateVN, isISODate, todayVN } from "./timelineDates";
 import { MAX_WORKING_LAG, normalizeCalendar, resolveCalendar, toWorkCalendar } from "./workCalendar";
@@ -40,6 +44,20 @@ function validVersion(expected?: number): expected is number {
   return typeof expected === "number" && Number.isInteger(expected) && expected >= 1 && expected < 2_147_483_647;
 }
 
+function summarizeTimelineSteps(tasks: readonly { id: string; parentTaskId: string | null; status: string; order: number }[]) {
+  const byParent = new Map<string, { status: string }[]>();
+  for (const task of tasks) {
+    if (!task.parentTaskId) continue;
+    const children = byParent.get(task.parentTaskId) ?? [];
+    children.push(task);
+    byParent.set(task.parentTaskId, children);
+  }
+  return tasks.filter((task) => task.parentTaskId || byParent.has(task.id))
+    .sort((a, b) => a.order - b.order || a.id.localeCompare(b.id)).map((task) => {
+    const summary = summarizeSteps(task.id, byParent.get(task.id) ?? []);
+    return { taskId: task.id, parentTaskId: task.parentTaskId, stepDone: summary.done, stepTotal: summary.total };
+  });
+}
 async function readGraph(tx: TimelineTx, actor: TimelineActor, projectId: string, canEdit: boolean) {
   const tasks = await tx.task.findMany({ where: { projectId }, orderBy: { id: "asc" }, take: MAX_TIMELINE_TASKS + 1 });
   if (tasks.length > MAX_TIMELINE_TASKS) return null;
@@ -54,7 +72,11 @@ async function readGraph(tx: TimelineTx, actor: TimelineActor, projectId: string
   ]);
   if (edges.length > MAX_TIMELINE_EDGES || constraints.length > MAX_TIMELINE_EDGES ||
       groups.length > MAX_TIMELINE_TASKS || milestones.length > MAX_TIMELINE_TASKS) return null;
-  return { plans: tasks.map((task) => toTaskPlanDTO(task, canEdit)), edges, groups, milestones: milestones.map(milestoneDTO), constraints };
+  const children = Map.groupBy(tasks.filter((task) => task.parentTaskId), (task) => task.parentTaskId);
+  return {
+    tasks, plans: tasks.map((task) => withParentDates(toTaskPlanDTO(task, canEdit), task, children.get(task.id) ?? [])),
+    edges, groups, milestones: milestones.map(milestoneDTO), constraints,
+  };
 }
 
 type Graph = NonNullable<Awaited<ReturnType<typeof readGraph>>>;
@@ -114,25 +136,30 @@ export async function getProjectTimeline(
       projectId: input.projectId, asOf, calendar, groups: graph.groups, milestones: graph.milestones,
       milestoneConstraints: graph.constraints, plans: graph.plans, dependencies: graph.edges.map(dependencyDTO),
       conflicts: graphConflicts(graph), canEditStructure: canEdit, canEditCalendar: canEdit && actorRow.role === "ADMIN",
-      taskSteps: [],
+      taskSteps: summarizeTimelineSteps(graph.tasks),
     } };
   });
 }
 
 export async function previewOrSaveTaskPlan(
-  db: PrismaClient, actor: TimelineActor, patch: PlanPatch, save: boolean,
+  db: WorkloadWriteDb, actor: TimelineActor, patch: PlanPatch, save: boolean,
 ): Promise<ActionResult<PlanPreviewDTO>> {
   if (workloadPlanningEnabled()) return { ok: false, code: "PLAN_APPROVAL_REQUIRED", message: "Thay đổi lịch qua đề xuất kế hoạch." };
-  if (!validatePlanRange(patch.plannedStartOn, patch.plannedEndOn)) return invalid;
-  return db.$transaction(async (tx) => {
+  if (!validatePlanRange(patch.plannedStartOn, patch.plannedEndOn) ||
+      (patch.extendParent !== undefined && typeof patch.extendParent !== "boolean")) return invalid;
+  return inWorkloadTransaction(db, async (tx) => {
     const access = await projectTaskAccess(tx, actor, patch.taskId, true);
     if (!access?.projectId) return timelineForbidden;
     const projectId = access.projectId;
+    if (save) {
+      await lockWorkloadSettingsTx(tx);
+      await lockStepParentTx(tx, access);
+    }
     if (save && !await projectTimelineAccess(tx, actor, projectId, true)) return timelineForbidden;
     if (save) await tx.$queryRaw`SELECT id FROM "Task" WHERE id = ${patch.taskId} FOR UPDATE`;
     const current = save ? await projectTaskAccess(tx, actor, patch.taskId, true) : access;
     if (!current || current.projectId !== projectId) return timelineForbidden;
-    const prior = toTaskPlanDTO(current, true);
+    const prior = await readTaskPlanWithParentDates(tx, current, true);
     if (prior.planningVersion !== patch.expectedPlanningVersion || prior.taskUpdatedAt !== patch.expectedTaskUpdatedAt) return stale;
     const graph = await readGraph(tx, actor, projectId, true);
     if (!graph) return tooLarge;
@@ -146,9 +173,45 @@ export async function previewOrSaveTaskPlan(
     if (conflicts.some((conflict) => conflict.kind === "FIXED_MILESTONE")) {
       return { ...invalid, message: "Lịch vi phạm mốc cố định", conflicts };
     }
-    const saved = await saveTaskPlanCoreTx(tx, patch);
+    const parent = current.parentTaskId ? graph.tasks.find(({ id }) => id === current.parentTaskId) : null;
+    const parentPlan = parent ? graph.plans.find(({ taskId }) => taskId === parent.id) : null;
+    let expansion: ReturnType<typeof extendParentRange> | null = null;
+    if (parent && parentPlan?.parentDatesMode === "MANUAL" && parentPlan.plannedStartOn && parentPlan.plannedEndOn &&
+        isOutsideParentRange(parentPlan, patch)) {
+      if (patch.extendParent === undefined) {
+        const rollup = rollupOfSteps(graph.tasks.filter(({ parentTaskId }) => parentTaskId === parent.id).map((step) => ({
+          status: step.status,
+          plannedStartOn: step.id === current.id ? patch.plannedStartOn : step.plannedStartOn && day(step.plannedStartOn),
+          plannedEndOn: step.id === current.id ? patch.plannedEndOn : step.plannedEndOn && day(step.plannedEndOn),
+        })));
+        return { ok: false, code: "PARENT_RANGE", message: "Lịch bước nằm ngoài khoảng ngày việc cha",
+          data: { parentTaskId: parent.id, ...rollup },
+        };
+      }
+      if (patch.extendParent) {
+        if (!await projectTaskAccess(tx, actor, parent.id, true)) return timelineForbidden;
+        expansion = extendParentRange(parentPlan, patch);
+        const parentConflicts = graphConflicts(graph, { ...parentPlan, ...expansion });
+        if (parentConflicts.some(({ kind }) => kind === "FIXED_MILESTONE")) {
+          return { ...invalid, message: "Lịch việc cha vi phạm mốc cố định", conflicts: parentConflicts };
+        }
+      }
+    }
+    const saved = await saveTaskPlanCoreTx(tx, patch, actor);
     if (!saved.ok) return saved;
-    const plan = toTaskPlanDTO(saved.data, true);
+    if (expansion && parent) {
+      // Updating the shell can advance the parent's updatedAt. Read the CAS values again under the parent lock.
+      const currentParent = await tx.task.findUniqueOrThrow({ where: { id: parent.id } });
+      const widened = await saveTaskPlanCoreTx(tx, {
+        taskId: parent.id, expectedPlanningVersion: currentParent.planningVersion,
+        expectedTaskUpdatedAt: currentParent.updatedAt.toISOString(), ...expansion,
+      }, actor);
+      if (!widened.ok) throw new Error(widened.message);
+      await timelineAudit(tx, actor, projectId, "PLAN_SAVED", parentPlan ?? null, {
+        ...await readTaskPlanWithParentDates(tx, widened.data, true), reason: "EXTEND_PARENT_FOR_STEP", stepId: current.id,
+      }, parent.id);
+    }
+    const plan = await readTaskPlanWithParentDates(tx, saved.data, true);
     await timelineAudit(tx, actor, projectId, "PLAN_SAVED", prior, plan, patch.taskId);
     return { ok: true, data: { plan, conflicts } };
   });
@@ -158,11 +221,12 @@ export function updateTaskPlanStageA(db: PrismaClient, actor: TimelineActor, pat
   return previewOrSaveTaskPlan(db, actor, patch, true);
 }
 
-export async function saveDependencyStageA(db: PrismaClient, actor: TimelineActor, input: DependencyInput): Promise<ActionResult<DependencyDTO>> {
+export async function saveDependencyStageA(db: WorkloadWriteDb, actor: TimelineActor, input: DependencyInput): Promise<ActionResult<DependencyDTO>> {
   if (workloadPlanningEnabled()) return { ok: false, code: "PLAN_APPROVAL_REQUIRED", message: "Thay đổi phụ thuộc qua đề xuất kế hoạch." };
   if (!["FS", "SS", "FF", "SF"].includes(input.type) || !Number.isInteger(input.lagWorkingDays) ||
       Math.abs(input.lagWorkingDays) > MAX_WORKING_LAG || (input.id && !validVersion(input.expectedVersion))) return invalid;
-  return db.$transaction(async (tx) => {
+  return inWorkloadTransaction(db, async (tx) => {
+    await lockWorkloadSettingsTx(tx);
     const successor = await projectTaskAccess(tx, actor, input.successorId, true);
     if (!successor?.projectId || !await projectTimelineAccess(tx, actor, successor.projectId, true)) return timelineForbidden;
     const projectId = successor.projectId;
@@ -170,6 +234,9 @@ export async function saveDependencyStageA(db: PrismaClient, actor: TimelineActo
     const beforeTask = await projectTaskAccess(tx, actor, input.predecessorId, false);
     const afterTask = await projectTaskAccess(tx, actor, input.successorId, true);
     if (beforeTask?.projectId !== projectId || afterTask?.projectId !== projectId) return timelineForbidden;
+    if (await tx.task.findFirst({ where: { parentTaskId: { in: [input.predecessorId, input.successorId] } }, select: { id: true } })) {
+      return { ...invalid, message: "Việc có bước không nối phụ thuộc được" };
+    }
     const existing = input.id ? await tx.taskDependency.findUnique({ where: { id: input.id } }) : null;
     if (input.id && (!existing || existing.predecessorId !== input.predecessorId || existing.successorId !== input.successorId)) return timelineForbidden;
     if (existing && existing.version !== input.expectedVersion) return stale;

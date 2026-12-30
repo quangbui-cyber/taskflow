@@ -110,7 +110,7 @@ async function main() {
     };
 
     seedMap.set(art.slug, record);
-    return record;
+    newRecords.push(record);
   });
 
   // Ghi lại seedData (150 Dave Trott + 150 5 tác giả = 300 bài)

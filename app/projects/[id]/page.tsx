@@ -1,3 +1,5 @@
+import ProjectRolesPanel from "@/components/workload/ProjectRolesPanel";
+import { getProjectRoles, listRoles } from "@/lib/workload/workRoles";
 import { taskReviewEntryEnabled } from "@/lib/workload/taskReview";
 import Link from "next/link";
 import { parseCommentMentions } from "@/lib/commentMentions";
@@ -333,6 +335,9 @@ export default async function ProjectPage({
         timeline.milestones.filter((milestone) => milestone.isEventDay).map((milestone) => milestone.onDate),
       )
     : null;
+  const [roleCatalog, projectRoles] = workloadOn && activeTab === "members"
+    ? await Promise.all([listRoles(prisma, user), getProjectRoles(prisma, user, project.id)])
+    : [null, null];
 
   // Tab Tài chính mở toàn màn hình (không thanh bên, đầu trang gọn) để bảng IC có đủ chỗ.
   if (activeTab === "finance") {
@@ -616,6 +621,15 @@ export default async function ProjectPage({
               ownerId={project.ownerId}
               currentUserId={user.id}
             />
+            {roleCatalog?.ok && projectRoles?.ok && (
+              <ProjectRolesPanel
+                projectId={project.id}
+                roles={roleCatalog.data}
+                initial={projectRoles.data}
+                members={members}
+                canEdit={isMember || user.role === "ADMIN"}
+              />
+            )}
           </div>
         ) : activeTab === "files" ? (
           <div className="flex-1 overflow-auto bg-[#f7f8fa] p-4 sm:p-6">

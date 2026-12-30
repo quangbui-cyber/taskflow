@@ -207,10 +207,12 @@ try {
   await page.getByText("Chưa lên kế hoạch", { exact: true }).first().waitFor();
   const quickButton = button(quickTitle);
   await quickButton.scrollIntoViewIfNeeded();
-  const leftPanel = await quickButton.locator("xpath=../..").boundingBox();
-  assert.ok(leftPanel);
-  const drawFromX = leftPanel.x + leftPanel.width + 62;
-  const drawY = leftPanel.y + leftPanel.height / 2;
+  const quickRow = quickButton.locator("xpath=ancestor::div[contains(@class,'group/row')][1]");
+  const leftPanel = await quickRow.locator(":scope > div").first().boundingBox();
+  const track = await quickRow.locator(".cursor-cell").boundingBox();
+  assert.ok(leftPanel && track);
+  const drawFromX = Math.max(track.x, leftPanel.x + leftPanel.width) + 16;
+  const drawY = track.y + track.height / 2;
   await page.mouse.move(drawFromX, drawY);
   await page.mouse.down();
   await page.mouse.move(drawFromX + 64, drawY, { steps: 4 });

@@ -1,3 +1,5 @@
+import RoleCatalogManager from "@/components/workload/RoleCatalogManager";
+import { projectRoleSettingsTab, listRoles } from "@/lib/workload/workRoles";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { BarChart3 } from "lucide-react";
@@ -26,6 +28,7 @@ import { googleAuthConfigured } from "@/lib/googleAuth";
 import { pendingDriveFileCounts } from "@/lib/driveStorage";
 
 const SETTINGS_TABS = [
+  { key: "roles", label: "Vai trò dự án" },
   { key: "client", label: "Client" },
   { key: "crm", label: "CRM" },
   { key: "account", label: "Team & Account" },
@@ -53,12 +56,18 @@ function isSettingsTab(value: string | undefined): value is SettingsTab {
 }
 
 async function SettingsContent({
+  adminId,
   activeTab,
   driveResult,
 }: {
+  adminId: string;
   activeTab: SettingsTab;
   driveResult?: string;
 }) {
+  if (activeTab === "roles" && projectRoleSettingsTab()) {
+    const result = await listRoles(prisma, { id: adminId });
+    return result.ok ? <RoleCatalogManager initial={result.data} /> : <p role="alert" className="text-sm text-zinc-500">{result.message}</p>;
+  }
   if (activeTab === "crm" && crmEnabled()) {
     const [settings, reasons, programTypes, teams, users, history, prepilotInput, clientTags, competitors, campaignTemplates] = await Promise.all([
       getCrmSettings(prisma), listReasons(prisma, { includeHidden: true }), listProgramTypesForAdmin(prisma),
@@ -262,6 +271,7 @@ export default async function AdminPage({
   const activeTab: SettingsTab =
     isSettingsTab(requestedTab) &&
     ((requestedTab !== "rooms" && requestedTab !== "glossary") || meetingsEnabled()) &&
+    (requestedTab !== "roles" || projectRoleSettingsTab()) &&
     (requestedTab !== "crm" || crmEnabled())
     ? requestedTab
     : "client";
@@ -303,6 +313,7 @@ export default async function AdminPage({
             {SETTINGS_TABS.filter(
               (tab) =>
                 !HIDDEN_TABS.includes(tab.key) &&
+                (tab.key !== "roles" || projectRoleSettingsTab()) &&
                 (tab.key !== "crm" || crmEnabled()) &&
                 ((tab.key !== "rooms" && tab.key !== "glossary") || meetingsEnabled())
             ).map((tab) => (
@@ -322,7 +333,7 @@ export default async function AdminPage({
             ))}
           </nav>
 
-          <SettingsContent activeTab={activeTab} driveResult={params.drive} />
+          <SettingsContent adminId={admin.id} activeTab={activeTab} driveResult={params.drive} />
         </div>
       </main>
     </div>

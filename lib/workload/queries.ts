@@ -25,7 +25,7 @@ function validInput(input: QueryInput) {
 async function loadPrograms(tx: TimelineTx, actor: TimelineActor, input: QueryInput) {
   const current = await currentTimelineActor(tx, actor);
   if (!current) return forbidden;
-  const sources = await readPortfolioSources(tx, current, input.status ?? "ON_PROCESS", input.includeForecast ?? false);
+  const sources = await readPortfolioSources(tx, current, input.status ?? "ON_PROCESS", input.includeForecast ?? false, input.asOf);
   if (!sources) return tooLarge;
   const q = (input.search ?? input.q ?? "").trim().toLocaleLowerCase("vi");
   const programs = buildPortfolioRows(sources, current, input.asOf)
@@ -90,13 +90,13 @@ export async function querySchedule(db: PrismaClient, actor: TimelineActor, inpu
     const noDate = programs.filter(({ workInterval, eventDate }) => !workInterval && !eventDate);
     const page = pagePrograms([...rows, ...noDate], input.cursor);
     if (!page) return invalid;
-    const assignments = await readCompanyTaskAssignments(tx, from, to);
+    const assignments = await readCompanyTaskAssignments(tx, from, to, asOf);
     if (!assignments) return tooLarge;
     return { ok: true, data: {
       asOf, range: { from, to }, teams, nextCursor: page.nextCursor,
       rows: page.rows.filter(({ workInterval, eventDate }) => workInterval || eventDate),
       noDate: page.rows.filter(({ workInterval, eventDate }) => !workInterval && !eventDate),
-      people: countOpenTasksByPersonDay(assignments, from, to),
+      people: countOpenTasksByPersonDay(assignments, from, to, asOf),
     } };
   }, { isolationLevel: "RepeatableRead" });
 }

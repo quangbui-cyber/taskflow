@@ -1,9 +1,6 @@
 import fs from "fs";
 import path from "path";
 import { prisma } from "../lib/prisma";
-import type { Prisma } from "@prisma/client";
-
-type Translation = { titleVi: string; linesVi: Prisma.InputJsonArray };
 
 const revisedDir = path.join(__dirname, "translations", "revised");
 const all150Path = path.join(revisedDir, "all-150.json");

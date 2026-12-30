@@ -20,6 +20,7 @@ export type TaskListItemData = {
   dueDate: Date | null;
   owner: TaskOwnerDisplay;
   personLabel?: string;
+  parentTitle?: string | null;
 };
 
 export default function TaskListItem({ task }: { task: TaskListItemData }) {
@@ -52,6 +53,7 @@ export default function TaskListItem({ task }: { task: TaskListItemData }) {
           <p className="mt-1 truncate text-xs text-zinc-400">
             {task.owner.kind === "OPPORTUNITY" ? "Cơ hội · " : ""}{task.owner.name}
             {task.personLabel ? ` · ${task.personLabel}` : ""}
+            {task.parentTitle ? ` · Bước của ${task.parentTitle}` : ""}
             {partyLabel ? ` · ${partyLabel}` : ""}
           </p>
           <div className="mt-1.5 flex min-w-0 items-center gap-2 xl:hidden">

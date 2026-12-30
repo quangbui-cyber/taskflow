@@ -4,7 +4,7 @@ import { addProposalToDraft, applySelectedDraft, createDraft, createTaskPlanProp
 import type { WorkloadWriteDb } from "../../lib/workload/programMutation";
 
 export async function approveActivationFixture(db: WorkloadWriteDb, input: {
-  taskId: string; authorId: string; approverId: string; on: string; end: string; participantId?: string;
+  taskId: string; authorId: string; approverId: string; on: string; end: string; participantId?: string; unschedule?: boolean;
 }) {
   const task = await db.task.findUniqueOrThrow({ where: { id: input.taskId } });
   const author = { id: input.authorId };
@@ -13,7 +13,7 @@ export async function approveActivationFixture(db: WorkloadWriteDb, input: {
   assert.ok(draft.ok);
   const proposal = await createTaskPlanProposal(db, author, {
     taskId: task.id, expectedPlanningVersion: task.planningVersion, effectiveOn: input.on, requestKey: randomUUID(),
-    patch: { plannedStartOn: input.on, plannedEndOn: input.end, workTypeCode: "STAGE",
+    patch: { plannedStartOn: input.unschedule ? null : input.on, plannedEndOn: input.unschedule ? null : input.end, workTypeCode: "STAGE",
       ...(input.participantId ? { participants: [{ userId: input.participantId, role: "SUPPORT", intensity: "LIGHT",
         templateOverrideId: null, overrideReason: null, intervals: [{ startsOn: input.on, endsOn: input.end,
           intensity: "LIGHT", overrideRate: 0, reason: "Fixture rate" }] }] } : {}),

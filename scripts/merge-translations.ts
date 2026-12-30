@@ -3,12 +3,6 @@ import { prisma } from "../lib/prisma";
 import fs from "fs";
 import path from "path";
 
-type Translation = Prisma.InputJsonArray | {
-  titleVi?: string;
-  tags?: string[];
-  linesVi?: Prisma.InputJsonArray;
-};
-
 async function main() {
   const dir = path.join(process.cwd(), "scripts", "translations");
 

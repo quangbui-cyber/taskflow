@@ -399,6 +399,8 @@ function DependenciesTab({ projectId, tasks, timeline, busy, run }: { projectId:
   const [lag, setLag] = useState(0);
   const [editing, setEditing] = useState<DependencyDTO | null>(null);
   const typeField = useRef<HTMLSelectElement>(null);
+  const parents = new Set(timeline.taskSteps.flatMap(({ parentTaskId }) => parentTaskId ? [parentTaskId] : []));
+  const choices = tasks.filter((task) => !parents.has(task.id));
   const title = (id: string) => tasks.find((task) => task.id === id)?.title ?? "Task";
 
   function resetForm() {
@@ -461,7 +463,7 @@ function DependenciesTab({ projectId, tasks, timeline, busy, run }: { projectId:
           if (event.target.value === successorId) setSuccessorId("");
         }} className="tf-field !min-h-9 text-sm" aria-label="Việc trước">
           <option value="">Việc trước</option>
-          {tasks.map((task) => <option key={task.id} value={task.id}>{task.title}</option>)}
+          {choices.map((task) => <option key={task.id} value={task.id}>{task.title}</option>)}
         </select>
         <select ref={typeField} value={type} disabled={busy} onChange={(event) => setType(event.target.value as DependencyType)} className="tf-field !min-h-9 text-sm" aria-label="Kiểu liên kết">
           {(Object.keys(DEPENDENCY_LABELS) as DependencyType[]).map((key) => (
@@ -470,7 +472,7 @@ function DependenciesTab({ projectId, tasks, timeline, busy, run }: { projectId:
         </select>
         <select value={successorId} disabled={!!editing || busy} onChange={(event) => setSuccessorId(event.target.value)} className="tf-field !min-h-9 text-sm" aria-label="Việc sau">
           <option value="">Việc sau</option>
-          {tasks.filter((task) => task.id !== predecessorId).map((task) => <option key={task.id} value={task.id}>{task.title}</option>)}
+          {choices.filter((task) => task.id !== predecessorId).map((task) => <option key={task.id} value={task.id}>{task.title}</option>)}
         </select>
         <div className="flex items-center gap-2">
           <label className="flex items-center gap-2 text-sm text-zinc-700">

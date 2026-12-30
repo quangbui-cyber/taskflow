@@ -94,6 +94,18 @@ test("client merge preserves all owners, collisions, fields, audit and recognize
       const kept = await db.client.findUniqueOrThrow({ where: { id: b.id } }); assert.equal(kept.potentialLevel, "HIGH"); assert.equal(kept.potentialScoredById, f.admin.id); assert.equal(kept.importStatus, "PENDING_CONFIRMATION"); assert.equal(kept.importConfirmedAt, null);
       assert.equal((await db.clientMergeLog.findFirstOrThrow({ where: { sourceClientId: a.id } })).actorName, steward.name);
     });
+    await t.test("payment dossiers and their Drive folder follow the kept client", async () => {
+      const a = await db.client.create({ data: { name: `${prefix} Dossier A` } }); const b = await db.client.create({ data: { name: `${prefix} Dossier B` } });
+      const dossier = await db.dossier.create({ data: { name: `${prefix} Dossier`, clientId: a.id } });
+      const folderId = `${prefix}-dossier-folder`; folderIds.push(folderId);
+      await db.driveFolder.create({ data: { key: `dossiers:client:${a.id}`, folderId, name: "Synthetic" } });
+      try {
+        const result = await mergeClients(db, actor, { sourceClientId: a.id, targetClientId: b.id, expectedSourceVersion: 0, expectedTargetVersion: 0 });
+        assert.ok("ok" in result); assert.equal(result.movedCounts.dossiers, 1);
+        assert.equal((await db.dossier.findUniqueOrThrow({ where: { id: dossier.id } })).clientId, b.id);
+        assert.equal((await db.driveFolder.findUniqueOrThrow({ where: { key: `dossiers:client:${b.id}` } })).folderId, folderId);
+      } finally { await db.dossier.deleteMany({ where: { id: dossier.id } }); }
+    });
     await t.test("opposing concurrent merges produce exactly one audited survivor", async () => {
       const a = await db.client.create({ data: { name: `${prefix} Race A` } }); const b = await db.client.create({ data: { name: `${prefix} Race B` } });
       const results = await Promise.all([[a, b], [b, a]].map(([source, target]) => mergeClients(db, actor, { sourceClientId: source.id, targetClientId: target.id, expectedSourceVersion: 0, expectedTargetVersion: 0 })));

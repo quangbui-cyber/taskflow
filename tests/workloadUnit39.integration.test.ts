@@ -27,7 +27,8 @@ test("core accepts its exact wave-ordered file set and full rejects missing late
     assert.ok(index(24) < index(42) && index(42) < index(43) && index(43) < index(44));
     assert.ok(index(44) < index(45) && index(45) < index(25));
     assert.ok(core.some((file) => file.endsWith("workloadFlow.integration.test.ts")));
-    assert.deepEqual(full.filter((file) => !core.includes(file)), [39, 40, 41].map((unit) =>
+    const fullOnly = full.filter((file) => !core.includes(file));
+    assert.deepEqual(fullOnly.slice(0, 3), [39, 40, 41].map((unit) =>
       "tests/workloadUnit" + unit + ".integration.test.ts"));
     await mkdir(join(fixture, "tests"));
     await Promise.all(core.map((file) => writeFile(join(fixture, file), "")));
@@ -39,8 +40,7 @@ test("core accepts its exact wave-ordered file set and full rejects missing late
       await assert.rejects(preflight("core", fixture), (error) => errorText(error).includes(file));
       await writeFile(join(fixture, file), "");
     }
-    for (const unit of [39, 40, 41]) {
-      const file = "tests/workloadUnit" + unit + ".integration.test.ts";
+    for (const file of fullOnly) {
       await assert.rejects(preflight("full", fixture), (error) => errorText(error).includes(file));
       await writeFile(join(fixture, file), "");
     }

@@ -26,7 +26,7 @@ export type UploadTarget =
 export type UploadTicket = UploadMeta & {
   target: UploadTarget;
   /** Null với hồ sơ thanh toán (không nằm trong thư mục dự án) và với khách/cơ hội. */
-  projectId: string | null;
+  projectId?: string | null;
   ownerKind?: WorkOwnerKind;
   ownerId?: string;
   folderId: string;

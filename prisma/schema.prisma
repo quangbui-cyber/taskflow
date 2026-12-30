@@ -8,25 +8,27 @@ datasource db {
 }
 
 model User {
-  id                       String                   @id @default(cuid())
-  email                    String                   @unique
-  googleSub                String?                  @unique
-  googleMeetToken          String? // refresh token Google (đã mã hoá) để tạo link Meet; null = chưa kết nối
-  googleToken              String? // refresh token Google Workspace (đã mã hoá): gửi email, tạo nhóm Chat; null = chưa kết nối
-  googleEmail              String? // tài khoản Google đã kết nối (trùng email đăng nhập)
-  googleScopes             String[]                 @default([]) // quyền người dùng đã cho phép
+  workRoleAssignments        ProjectWorkRole[]
+  taskStepTemplates          TaskStepTemplate[]
+  id                         String                       @id @default(cuid())
+  email                      String                       @unique
+  googleSub                  String?                      @unique
+  googleMeetToken            String? // refresh token Google (đã mã hoá) để tạo link Meet; null = chưa kết nối
+  googleToken                String? // refresh token Google Workspace (đã mã hoá): gửi email, tạo nhóm Chat; null = chưa kết nối
+  googleEmail                String? // tài khoản Google đã kết nối (trùng email đăng nhập)
+  googleScopes               String[]                     @default([]) // quyền người dùng đã cho phép
   // Dự án ghim trên thanh bên, theo thứ tự ghim; tối đa 5.
-  pinnedProjectIds         String[]                 @default([])
+  pinnedProjectIds           String[]                     @default([])
   // Tính năng mới đã bật cho tài khoản (lib/accountFeatures.ts); CRM lưu riêng ở CrmSetting access.users.
-  enabledFeatures          String[]                 @default([])
-  createdChatSpaces        Project[]                @relation("ProjectChatSpaceCreator")
-  name                     String
-  avatarUrl                String?
-  passwordHash             String
-  sessionVersion           Int                      @default(0)
-  role                     String                   @default("USER") // "ADMIN" | "ACCOUNT" | "ACCOUNTANT" | "USER"
-  isActive                 Boolean                  @default(true)
-  deactivatedAt            DateTime?
+  enabledFeatures            String[]                     @default([])
+  createdChatSpaces          Project[]                    @relation("ProjectChatSpaceCreator")
+  name                       String
+  avatarUrl                  String?
+  passwordHash               String
+  sessionVersion             Int                          @default(0)
+  role                       String                       @default("USER") // "ADMIN" | "ACCOUNT" | "ACCOUNTANT" | "USER"
+  isActive                   Boolean                      @default(true)
+  deactivatedAt              DateTime?
   sheetLinksCreated          SheetLink[]                  @relation("SheetLinkCreator")
   scenarioLines              ScenarioCapacityLine[]       @relation("ScenarioLineExisting")
   scenarioRealizations       ScenarioRealization[]        @relation("ScenarioActualUser")
@@ -96,27 +98,27 @@ model User {
   employeeRecord             EmployeeRecord?              @relation("EmployeeRecordOwner")
   updatedEmployeeRecords     EmployeeRecord[]             @relation("EmployeeRecordUpdater")
   // Quản lý nghỉ phép: duyệt đơn của người chưa có quản lý, nhận thông báo kết quả mọi đơn
-  isLeaveManager           Boolean                  @default(false)
-  leaveRequests            LeaveRequest[]           @relation("LeaveRequester")
-  leaveDecisions           LeaveRequest[]           @relation("LeaveDecider")
-  leaveAdjustments         LeaveUsageAdjustment[]
-  icApprovals              Project[]                @relation("ProjectIcApprover")
-  acApprovals              Project[]                @relation("ProjectAcApprover")
-  createdSuppliers         FinanceSupplier[]        @relation("SupplierCreator")
-  updatedSuppliers         FinanceSupplier[]        @relation("SupplierUpdater")
-  extensionTokens          ExtensionToken[]
-  createdFinanceSheets     FinanceSheet[]           @relation("FinanceSheetCreator")
-  updatedFinanceSheets     FinanceSheet[]           @relation("FinanceSheetUpdater")
-  submittedFinanceSheets   FinanceSheet[]           @relation("FinanceSheetSubmitter")
-  approvedFinanceSheets    FinanceSheet[]           @relation("FinanceSheetApprover")
-  financeApprovalEvents    FinanceApprovalEvent[]
-  creativeArticlesReviewed CreativeArticle[]        @relation("CreativeArticleReviewer")
-  articleReads             ArticleReader[]
-  mailCampaigns            MailCampaign[]           @relation("MailCampaignCreator")
-  mailCampaignEvents       MailCampaignEvent[]      @relation("MailCampaignEventUser")
-  ownedDossiers            Dossier[]                @relation("DossierOwner")
-  createdDossiers          Dossier[]                @relation("DossierCreator")
-  uploadedDossierFiles     DossierFile[]            @relation("DossierFileUploader")
+  isLeaveManager             Boolean                      @default(false)
+  leaveRequests              LeaveRequest[]               @relation("LeaveRequester")
+  leaveDecisions             LeaveRequest[]               @relation("LeaveDecider")
+  leaveAdjustments           LeaveUsageAdjustment[]
+  icApprovals                Project[]                    @relation("ProjectIcApprover")
+  acApprovals                Project[]                    @relation("ProjectAcApprover")
+  createdSuppliers           FinanceSupplier[]            @relation("SupplierCreator")
+  updatedSuppliers           FinanceSupplier[]            @relation("SupplierUpdater")
+  extensionTokens            ExtensionToken[]
+  createdFinanceSheets       FinanceSheet[]               @relation("FinanceSheetCreator")
+  updatedFinanceSheets       FinanceSheet[]               @relation("FinanceSheetUpdater")
+  submittedFinanceSheets     FinanceSheet[]               @relation("FinanceSheetSubmitter")
+  approvedFinanceSheets      FinanceSheet[]               @relation("FinanceSheetApprover")
+  financeApprovalEvents      FinanceApprovalEvent[]
+  creativeArticlesReviewed   CreativeArticle[]            @relation("CreativeArticleReviewer")
+  articleReads               ArticleReader[]
+  mailCampaigns              MailCampaign[]               @relation("MailCampaignCreator")
+  mailCampaignEvents         MailCampaignEvent[]          @relation("MailCampaignEventUser")
+  ownedDossiers              Dossier[]                    @relation("DossierOwner")
+  createdDossiers            Dossier[]                    @relation("DossierCreator")
+  uploadedDossierFiles       DossierFile[]                @relation("DossierFileUploader")
 
   isCrmDataSteward                   Boolean                        @default(false) // Phụ trách chất lượng dữ liệu CRM
   clientPotentialScorer              Client[]                       @relation("ClientPotentialScorer")
@@ -214,6 +216,7 @@ enum ProjectCategory {
 }
 
 model Project {
+  workRoleAssignments ProjectWorkRole[]
   sheetLink           SheetLink?
   timelineGroups      TaskTimelineGroup[]
   milestones          ProjectMilestone[]
@@ -723,6 +726,11 @@ model ProjectFile {
 }
 
 model Task {
+  parentTaskId          String?
+  parentTask            Task?                     @relation("TaskParent", fields: [parentTaskId], references: [id], onDelete: NoAction)
+  subtasks              Task[]                    @relation("TaskParent")
+  shellFrom             DateTime?                 @db.Date
+  parentDatesMode       ParentDatesMode?
   sheetRowLink          SheetRowLink?
   executionParty        TaskExecutionParty        @default(COMPANY)
   externalPartyName     String?
@@ -788,6 +796,7 @@ model Task {
   @@index([projectId, plannedStartOn, plannedEndOn])
   @@index([timelineGroupId])
   @@index([status, reviewStartedAt])
+  @@index([parentTaskId])
 }
 
 // Tệp đính kèm của task — BRIEF khi giao việc, RESULT khi bàn giao kết quả
@@ -3015,8 +3024,8 @@ model Meeting {
   createdAt       DateTime                @default(now())
   updatedAt       DateTime                @updatedAt
 
-  calendarEmailedAt DateTime? // người tổ chức đã nhận email lịch; null = buổi này chưa từng gửi
-  startPromptedAt   DateTime? // đã nhắc ghi biên bản lúc bắt đầu, mỗi cuộc họp một lần
+  calendarEmailedAt   DateTime? // người tổ chức đã nhận email lịch; null = buổi này chưa từng gửi
+  startPromptedAt     DateTime? // đã nhắc ghi biên bản lúc bắt đầu, mỗi cuộc họp một lần
   opportunityId       String?
   opportunity         Opportunity? @relation("MeetingOpportunity", fields: [opportunityId], references: [id], onDelete: SetNull)
   clientId            String?
@@ -5110,6 +5119,8 @@ model SheetLink {
   lastModifiedTime String?
   lastSyncedAt     DateTime?
   lastSyncError    String?
+  // Cảnh báo theo dòng của lần đồng bộ gần nhất [{ row, level, message }].
+  lastSyncIssues   Json?
   version          Int            @default(1)
   createdAt        DateTime       @default(now())
   updatedAt        DateTime       @updatedAt
@@ -5140,6 +5151,68 @@ model SheetRowLink {
   snapshot       Json?
   // Dòng không còn trong sheet (GS-02): chỉ đánh dấu, chờ người dùng xử lý.
   missingSince   DateTime?
+  // Người dùng đã chọn giữ việc dù dòng không còn trên sheet.
+  missingAckAt   DateTime?
+  // Trường đổi ở cả hai phía đã giữ bản app, chưa ai xem [{ field, sheet }].
+  conflicts      Json?
 
   @@unique([sheetLinkId, rowKey, kind])
+}
+
+enum ParentDatesMode {
+  AUTO
+  MANUAL
+}
+
+model WorkRole {
+  id                 String                 @id @default(cuid())
+  name               String
+  nameKey            String                 @unique
+  sortOrder          Int
+  active             Boolean                @default(true)
+  createdAt          DateTime               @default(now())
+  updatedAt          DateTime               @updatedAt
+  projectAssignments ProjectWorkRole[]
+  templateSteps      TaskStepTemplateStep[]
+}
+
+model ProjectWorkRole {
+  projectId String
+  project   Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  roleId    String
+  role      WorkRole @relation(fields: [roleId], references: [id], onDelete: Restrict)
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  updatedAt DateTime @updatedAt
+
+  @@id([projectId, roleId])
+  @@index([userId])
+}
+
+model TaskStepTemplate {
+  id      String                 @id @default(cuid())
+  ownerId String
+  owner   User                   @relation(fields: [ownerId], references: [id], onDelete: Restrict)
+  name    String
+  shared  Boolean                @default(false)
+  version Int                    @default(1)
+  steps   TaskStepTemplateStep[]
+
+  @@index([ownerId])
+  @@index([shared])
+}
+
+model TaskStepTemplateStep {
+  roleId     String?
+  role       WorkRole?        @relation(fields: [roleId], references: [id], onDelete: Restrict)
+  templateId String
+  template   TaskStepTemplate @relation(fields: [templateId], references: [id], onDelete: Cascade)
+  key        String
+  title      String
+  dueOffset  Int?
+  roleLabel  String?
+  sortOrder  Int              @default(0)
+
+  @@id([templateId, key])
+  @@index([roleId])
 }

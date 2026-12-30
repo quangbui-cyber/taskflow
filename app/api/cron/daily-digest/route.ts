@@ -6,7 +6,8 @@ import { hasProjectChat, sendProjectChat } from "@/lib/projectChatMessage";
 import { deadlineDigestChatMessage } from "@/lib/taskGoogleChat";
 import { emailAppUrl } from "@/lib/email";
 import { daysUntil, formatDue, isOverdue } from "@/lib/dates";
-import { crmEnabled, meetingsEnabled } from "@/lib/features";
+import { crmEnabled, meetingsEnabled, workloadEnabled } from "@/lib/features";
+import { notify } from "@/lib/notify";
 import { listCrmAllowedUserIds } from "@/lib/crm/access";
 import { cleanupMeetingRecaps } from "@/lib/meetingRecapJob";
 import { formatMeetingTime, vnDayRange } from "@/lib/meetings";
@@ -15,6 +16,7 @@ import { ARCHIVED_PROJECT_STATUS_KEYS, OPEN_TASK_STATUS_FILTER } from "@/lib/typ
 import { digestCrmTasksWhere, taskOwnerSelect, toTaskOwnerDisplay } from "@/lib/taskQueries";
 import { ownerNotificationFields } from "@/lib/workOwner";
 import { createApprovalWaitReminders, TASK_APPROVAL_WAITING } from "@/lib/workload/approvalReminders";
+import { notifyOverdueStepParents } from "@/lib/workload/stepNotifications";
 
 // Đọc/ghi database nên phải chạy trên Node runtime, không dùng edge.
 export const runtime = "nodejs";
@@ -211,6 +213,8 @@ export async function GET(request: Request) {
       else failed += 1;
     }
 
+    if (workloadEnabled()) await withDatabaseRetry(() => notifyOverdueStepParents(prisma, notify));
+
     // Việc chăm sóc chỉ nhắc đúng người được giao, cùng khóa chống lặp như task dự án.
     const crmRange = vnDayRange();
     const crmAllowedIds = crmEnabled() ? await withDatabaseRetry(() => listCrmAllowedUserIds(prisma)) : undefined;
@@ -297,7 +301,11 @@ export async function GET(request: Request) {
           createdAt: {
             lt: new Date(Date.now() - 30 * 24 * 60 * 60 * 1000),
           },
-          OR: [{ type: { not: TASK_APPROVAL_WAITING } }, { task: { is: { status: { not: "WAITING_APPROVAL" } } } }],
+          AND: [
+            { OR: [{ type: { not: TASK_APPROVAL_WAITING } }, { task: { is: { status: { not: "WAITING_APPROVAL" } } } }] },
+            // The overdue step receipt still prevents repetition after 30 days.
+            { OR: [{ dedupeKey: null }, { NOT: { dedupeKey: { startsWith: "step-late:" } } }] },
+          ],
         },
       })
     );
