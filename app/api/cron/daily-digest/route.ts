@@ -6,10 +6,17 @@ import { hasProjectChat, sendProjectChat } from "@/lib/projectChatMessage";
 import { deadlineDigestChatMessage } from "@/lib/taskGoogleChat";
 import { emailAppUrl } from "@/lib/email";
 import { daysUntil, formatDue, isOverdue } from "@/lib/dates";
-import { meetingsEnabled } from "@/lib/features";
+import { crmEnabled, meetingsEnabled, workloadEnabled } from "@/lib/features";
+import { notify } from "@/lib/notify";
+import { listCrmAllowedUserIds } from "@/lib/crm/access";
 import { cleanupMeetingRecaps } from "@/lib/meetingRecapJob";
 import { formatMeetingTime, vnDayRange } from "@/lib/meetings";
-import { ARCHIVED_PROJECT_STATUS_KEYS } from "@/lib/types";
+import { autoReadPastMeetings, dailyMeetingReminderRows } from "@/lib/notificationInbox";
+import { ARCHIVED_PROJECT_STATUS_KEYS, OPEN_TASK_STATUS_FILTER } from "@/lib/types";
+import { digestCrmTasksWhere, taskOwnerSelect, toTaskOwnerDisplay } from "@/lib/taskQueries";
+import { ownerNotificationFields } from "@/lib/workOwner";
+import { createApprovalWaitReminders, TASK_APPROVAL_WAITING } from "@/lib/workload/approvalReminders";
+import { notifyOverdueStepParents } from "@/lib/workload/stepNotifications";
 
 // Đọc/ghi database nên phải chạy trên Node runtime, không dùng edge.
 export const runtime = "nodejs";
@@ -92,7 +99,7 @@ export async function GET(request: Request) {
           name: true,
           googleChatSpaceName: true,
           tasks: {
-            where: { status: { not: "DONE" }, dueDate: { not: null } },
+            where: { status: OPEN_TASK_STATUS_FILTER, dueDate: { not: null } },
             select: {
               id: true,
               title: true,
@@ -206,6 +213,36 @@ export async function GET(request: Request) {
       else failed += 1;
     }
 
+    if (workloadEnabled()) await withDatabaseRetry(() => notifyOverdueStepParents(prisma, notify));
+
+    // Việc chăm sóc chỉ nhắc đúng người được giao, cùng khóa chống lặp như task dự án.
+    const crmRange = vnDayRange();
+    const crmAllowedIds = crmEnabled() ? await withDatabaseRetry(() => listCrmAllowedUserIds(prisma)) : undefined;
+    const crmTasks = await withDatabaseRetry(() => prisma.task.findMany({ where: digestCrmTasksWhere(crmRange, crmEnabled(), crmAllowedIds), include: { project: taskOwnerSelect.project, opportunity: taskOwnerSelect.opportunity, client: taskOwnerSelect.client } }));
+    const crmRows: Prisma.NotificationCreateManyInput[] = crmTasks.map((task) => {
+      const owner = toTaskOwnerDisplay(task);
+      return { dedupeKey: `deadline:${dateKey}:${task.id}:${task.assigneeId}`, userId: task.assigneeId!, type: "DEADLINE_REMINDER", message: `Nhắc hạn: [${owner.name}] task “${task.title}” ${formatDue(task.dueDate!)}.`, taskId: task.id, ...ownerNotificationFields(owner) };
+    });
+    if (crmRows.length) {
+      const created = await withDatabaseRetry(() => prisma.notification.createManyAndReturn({ data: crmRows, skipDuplicates: true }));
+      reminders += created.length;
+      after(async () => {
+        const results = await Promise.allSettled(created.map((row) => deliverPush([row.userId], { type: row.type, message: row.message, taskId: row.taskId ?? undefined, clientId: row.clientId ?? undefined, opportunityId: row.opportunityId ?? undefined })));
+        if (results.some((r) => r.status === "rejected")) console.warn("Some CRM deadline push notifications could not be sent.");
+      });
+    }
+
+    const approvalWaitReminders = await withDatabaseRetry(() => createApprovalWaitReminders(prisma));
+    if (approvalWaitReminders.length) {
+      after(async () => {
+        const results = await Promise.allSettled(approvalWaitReminders.map((row) => deliverPush([row.userId], {
+          type: row.type, message: row.message, taskId: row.taskId ?? undefined, projectId: row.projectId ?? undefined,
+          clientId: row.clientId ?? undefined, opportunityId: row.opportunityId ?? undefined,
+        })));
+        if (results.some((result) => result.status === "rejected")) console.warn("Some approval reminders could not be delivered.");
+      });
+    }
+
     // Nhắc mọi người về các cuộc họp diễn ra trong hôm nay (một lần mỗi ngày cho mỗi người).
     const today = vnDayRange();
     // Lịch họp đang tạm ẩn thì không nhắc họp.
@@ -219,12 +256,9 @@ export async function GET(request: Request) {
           endAt: { gt: new Date() },
         },
         select: {
-          id: true,
           title: true,
           startAt: true,
-          endAt: true,
           organizerId: true,
-          room: { select: { name: true } },
           attendees: {
             where: { response: { not: "DECLINED" } },
             select: { userId: true },
@@ -232,21 +266,7 @@ export async function GET(request: Request) {
         },
       })
     );
-    const meetingRows: Prisma.NotificationCreateManyInput[] = meetingsToday.flatMap(
-      (meeting) =>
-        [meeting.organizerId, ...meeting.attendees.map((attendee) => attendee.userId)].map(
-          (userId) => ({
-            dedupeKey: `meeting:${dateKey}:${meeting.id}:${userId}`,
-            userId,
-            type: "MEETING_REMINDER",
-            message: `Hôm nay bạn có họp “${meeting.title}” lúc ${formatMeetingTime(
-              meeting.startAt,
-              meeting.endAt
-            )}${meeting.room ? ` tại ${meeting.room.name}` : ""}.`,
-            meetingId: meeting.id,
-          })
-        )
-    );
+    const meetingRows = dailyMeetingReminderRows(meetingsToday, dateKey);
     const createdMeetingReminders =
       meetingRows.length > 0
         ? await withDatabaseRetry(() =>
@@ -263,11 +283,16 @@ export async function GET(request: Request) {
           deliverPush([notification.userId], {
             type: notification.type,
             message: notification.message,
-            meetingId: notification.meetingId ?? undefined,
           })
         ));
         if (results.some((result) => result.status === "rejected")) console.warn("Some meeting push notifications could not be sent.");
       });
+    }
+
+    try {
+      await withDatabaseRetry(() => autoReadPastMeetings(prisma));
+    } catch (error) {
+      console.warn("Auto-reading past meeting notifications failed", error);
     }
 
     await withDatabaseRetry(() =>
@@ -276,6 +301,11 @@ export async function GET(request: Request) {
           createdAt: {
             lt: new Date(Date.now() - 30 * 24 * 60 * 60 * 1000),
           },
+          AND: [
+            { OR: [{ type: { not: TASK_APPROVAL_WAITING } }, { task: { is: { status: { not: "WAITING_APPROVAL" } } } }] },
+            // The overdue step receipt still prevents repetition after 30 days.
+            { OR: [{ dedupeKey: null }, { NOT: { dedupeKey: { startsWith: "step-late:" } } }] },
+          ],
         },
       })
     );
@@ -293,6 +323,7 @@ export async function GET(request: Request) {
       projects: projects.length,
       reminders,
       meetingReminders,
+      approvalWaitReminders: approvalWaitReminders.length,
       meetingRecaps,
       chat: { sent, skipped, failed },
     });

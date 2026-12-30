@@ -1,3 +1,4 @@
+import { isTaskReviewStatus } from "./types";
 import { deadline, isOverdue } from "@/lib/dates";
 
 const VN_OFFSET_MS = 7 * 60 * 60 * 1000;
@@ -99,6 +100,7 @@ export function computePerf(
   let todo = 0;
 
   for (const t of tasks) {
+    if (t.status === "CANCELLED") continue;
     if (t.status === "DONE") {
       // Không có thời điểm hoàn thành thì không thể xếp task vào một kỳ đánh giá.
       if (!t.completedAt) continue;
@@ -111,7 +113,7 @@ export function computePerf(
       }
     } else if (t.dueDate && isOverdue(t.dueDate)) {
       overdueOpen++;
-    } else if (t.status === "IN_PROGRESS") {
+    } else if (t.status === "IN_PROGRESS" || isTaskReviewStatus(t.status)) {
       inProgress++;
     } else {
       todo++;

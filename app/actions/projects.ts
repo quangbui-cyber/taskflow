@@ -1,10 +1,12 @@
 "use server";
 
+import { externalTaskNeedsReassignment, hasOpenExternalAssignment } from "@/lib/workload/taskExecutionParty";
 import { Prisma } from "@prisma/client";
 import { revalidatePath } from "next/cache";
 import { queueChatMemberSync } from "@/lib/projectChatSync";
 import {
   driveFolderKeys,
+  pushPendingFiles,
   queueDrivePush,
   queueDriveSharingSync,
   renameDriveFolderSafe,
@@ -20,6 +22,14 @@ import { readProjectResponsibility, type ProjectResponsibility } from "@/lib/pro
 import { readProjectUpload } from "@/lib/projectFiles";
 import { parsePurchaseOrderPdf } from "@/lib/purchaseOrderPdf";
 import { projectStatusColor, type ProjectCategory } from "@/lib/types";
+import { loadProgramTypes, isActiveProgramType } from "@/lib/programTypes";
+import { loadProjectCreationContext } from "@/lib/crm/projectCreationContext";
+import { checkProjectCreation, checkProjectCategoryChange, checkProjectStatusChange } from "@/lib/crm/projectCreation";
+import { crmAllowed } from "@/lib/crm/access";
+import { loadCrmActor } from "@/lib/crm/actor";
+import { parseVnDateKey } from "@/lib/crm/opportunityInput";
+import { linkPurchaseOrderProjectTx } from "@/lib/crm/purchaseOrderLink";
+import { handOverOpportunityDrive } from "@/lib/crm/opportunityDrive";
 
 export type ActionState = { error?: string; success?: string };
 
@@ -32,14 +42,8 @@ const PROJECT_STATUS_KEYS = [
   "FAIL",
 ];
 
-const PROJECT_TYPE_KEYS = [
-  "TEAMBUILDING",
-  "MICE",
-  "ACTIVATION",
-  "EVENT",
-  "PUR",
-  "OTHER",
-];
+class PurchaseOrderLinkError extends Error {}
+
 
 /** "yyyy-MM-dd" → nửa đêm giờ VN; "" → null; sai định dạng → undefined */
 function parseExecutionDate(raw: string): Date | null | undefined {
@@ -49,12 +53,12 @@ function parseExecutionDate(raw: string): Date | null | undefined {
   return Number.isNaN(date.getTime()) ? undefined : date;
 }
 
-function parseExecutionFields(formData: FormData, category: ProjectCategory):
+async function parseExecutionFields(formData: FormData, category: ProjectCategory, existingType?: string): Promise<
   | { error: string }
-  | { type: string; executionStartAt: Date | null; executionEndAt: Date | null } {
+  | { type: string; executionStartAt: Date | null; executionEndAt: Date | null }> {
   const type = category === "INTERNAL" ? "OTHER" : String(formData.get("type") ?? "OTHER");
-  if (!PROJECT_TYPE_KEYS.includes(type)) {
-    return { error: "Loại hình dự án không hợp lệ." };
+  if (type !== existingType && !isActiveProgramType(await loadProgramTypes(prisma, { activeOnly: true }), type)) {
+    return { error: "Loại chương trình không hợp lệ." };
   }
   const executionStartAt = parseExecutionDate(
     String(formData.get("executionStartAt") ?? "")
@@ -81,7 +85,7 @@ async function findValidAccount(accountId: string | null) {
       id: accountId,
       user: { isActive: true, role: { in: ["ADMIN", "ACCOUNT"] } },
     },
-    select: { id: true, userId: true },
+    select: { id: true, userId: true, teamId: true },
   });
 }
 
@@ -137,6 +141,11 @@ export async function createProject(
   if ("error" in business) return business;
   const { category, revenue, clientId, accountId } = business;
   const projectSource = String(formData.get("projectSource") ?? "");
+  const sourceOpportunityId = (await crmAllowed(user)) ? String(formData.get("sourceOpportunityId") ?? "").trim() : "";
+  if (sourceOpportunityId.length > 40) return { error: "Thông tin Cơ hội không hợp lệ." };
+  if (sourceOpportunityId && projectSource !== "JABIL_PO") return { error: "Chỉ gắn Cơ hội nguồn khi tạo dự án từ PO." };
+  const purchaseOrderDate = sourceOpportunityId ? parseVnDateKey(formData.get("purchaseOrderDate")) : null;
+  if (sourceOpportunityId && !purchaseOrderDate) return { error: "Nhập ngày PO." };
   let purchaseOrderNumber: string | null = null;
   let projectFile: Awaited<ReturnType<typeof readProjectUpload>> = null;
 
@@ -145,7 +154,7 @@ export async function createProject(
   if ("error" in assignment) return assignment;
   const assignmentError = await validateResponsibility(assignment);
   if (assignmentError) return assignmentError;
-  const execution = parseExecutionFields(formData, category);
+  const execution = await parseExecutionFields(formData, category);
   if ("error" in execution) return execution;
   try {
     projectFile = category === "CLIENT"
@@ -202,14 +211,16 @@ export async function createProject(
   if (account?.userId && account.userId !== user.id) {
     initialMembers.push({ userId: account.userId, role: "member" });
   }
-  const initialStatus =
-    category === "INTERNAL" || (projectSource === "JABIL_PO" && projectFile?.mimeType === "application/pdf")
-      ? "ON_PROCESS"
-      : "BIDDING";
+  const creationContext = await loadProjectCreationContext(prisma, user.id);
+  const creation = checkProjectCreation(creationContext, {
+    category, accountTeamId: account?.teamId ?? null,
+    isPurchaseOrderImport: projectSource === "JABIL_PO" && projectFile?.mimeType === "application/pdf",
+  });
+  if ("error" in creation) return creation;
+  const { initialStatus } = creation;
   let project;
   try {
-    project = await prisma.project.create({
-      data: {
+    const data: Prisma.ProjectUncheckedCreateInput = {
         name,
         description: description || null,
         category,
@@ -237,13 +248,25 @@ export async function createProject(
               },
             }
           : undefined,
-      },
-    });
+    };
+    if (sourceOpportunityId && purchaseOrderDate) {
+      const actor = { ...await loadCrmActor(user), name: user.name };
+      project = await prisma.$transaction(async (tx) => {
+        const created = await tx.project.create({ data });
+        const result = await linkPurchaseOrderProjectTx(tx, actor, { opportunityId: sourceOpportunityId, projectId: created.id, contractValue: revenue, purchaseOrderNumber: purchaseOrderNumber!, wonAt: purchaseOrderDate, now: new Date() });
+        if ("error" in result) throw new PurchaseOrderLinkError(result.error);
+        return created;
+      }, { timeout: 15000 });
+    } else {
+      project = await prisma.project.create({ data });
+    }
   } catch (error) {
+    if (error instanceof PurchaseOrderLinkError) return { error: error.message };
     if (
       error instanceof Prisma.PrismaClientKnownRequestError &&
       error.code === "P2002"
     ) {
+      if (Array.isArray(error.meta?.target) && error.meta.target.includes("sourceOpportunityId")) return { error: "Cơ hội này đã có Project." };
       return {
         error: `PO ${purchaseOrderNumber} đã tồn tại. Không thể tạo thêm dự án trùng PO.`,
       };
@@ -251,7 +274,17 @@ export async function createProject(
     throw error;
   }
 
-  if (projectFile) queueDrivePush(project.id);
+  if (sourceOpportunityId) {
+    const projectId = project.id;
+    // Reuse the Opportunity folders before uploading the PO and any pending files.
+    after(async () => {
+      await handOverOpportunityDrive(sourceOpportunityId, projectId);
+      await pushPendingFiles({ projectId });
+    });
+    revalidatePath("/crm");
+    revalidatePath("/crm/opportunities");
+    revalidatePath(`/crm/opportunities/${sourceOpportunityId}`);
+  } else if (projectFile) queueDrivePush(project.id);
   revalidatePath("/", "layout");
   redirect(`/projects/${project.id}`);
 }
@@ -292,7 +325,7 @@ export async function updateProject(
   ) {
     return { error: "Người duyệt IC/AC phải là Admin hoặc Account đang hoạt động." };
   }
-  const execution = parseExecutionFields(formData, category);
+  const execution = await parseExecutionFields(formData, category, project.type);
   if ("error" in execution) return execution;
   const [account, client] = await Promise.all([
     findValidAccount(accountId),
@@ -303,6 +336,11 @@ export async function updateProject(
   }
   if (clientId && !client) {
     return { error: "Client không còn tồn tại. Vui lòng chọn lại." };
+  }
+  if (project.category === "INTERNAL" && category === "CLIENT") {
+    const creationContext = await loadProjectCreationContext(prisma, user.id);
+    const change = checkProjectCategoryChange(creationContext, { from: "INTERNAL", to: category, accountTeamId: account?.teamId ?? null });
+    if ("error" in change) return change;
   }
   await prisma.$transaction(async (tx) => {
     await tx.project.update({
@@ -362,12 +400,17 @@ export async function updateProjectStatus(
       status: true,
       onProcessAt: true,
       completedAt: true,
+      sourceOpportunityId: true,
     },
   });
   if (!project) return { error: "Project không tồn tại." };
   if (project.ownerId !== user.id && user.role !== "ADMIN") {
     return { error: "Chỉ chủ project hoặc admin mới được đổi trạng thái." };
   }
+
+  const creationContext = await loadProjectCreationContext(prisma, user.id);
+  const change = checkProjectStatusChange(creationContext, { from: project.status, to: status, hasSourceOpportunity: Boolean(project.sourceOpportunityId) });
+  if ("error" in change) return change;
 
   await prisma.project.update({
     where: { id: projectId },
@@ -402,8 +445,18 @@ export async function deleteProject(projectId: string) {
   if (!project || project.ownerId !== user.id) {
     return { error: "Chỉ chủ project mới được xoá." };
   }
+  if (await prisma.costFlowWorkspace.findUnique({ where: { projectId }, select: { projectId: true } })) {
+    return { error: "Không thể xoá project có hồ sơ hoặc lịch sử CostFlow." };
+  }
   const taskIds = (await prisma.task.findMany({ where: { projectId }, select: { id: true } })).map((task) => task.id);
-  await prisma.project.delete({ where: { id: projectId } });
+  try {
+    await prisma.project.delete({ where: { id: projectId } });
+  } catch (error) {
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2003") {
+      return { error: "Project có lịch sử được bảo vệ, không thể xoá." };
+    }
+    throw error;
+  }
   // Thư mục dự án trên Drive vào thùng rác (khôi phục được 30 ngày).
   after(() => trashProjectFolderSafe(projectId, taskIds));
   revalidatePath("/");
@@ -549,7 +602,8 @@ export async function removeMember(projectId: string, memberUserId: string) {
   if (project.ownerId !== user.id && user.id !== memberUserId) return;
   if (memberUserId === project.ownerId) return; // không xoá được chủ project
 
-  await prisma.$transaction(async (tx) => {
+  const removed = await prisma.$transaction(async (tx) => {
+    if (await hasOpenExternalAssignment(tx, memberUserId, projectId)) return false;
     const projectTasks = await tx.task.findMany({
       where: { projectId },
       select: { id: true },
@@ -557,7 +611,7 @@ export async function removeMember(projectId: string, memberUserId: string) {
     const taskIds = projectTasks.map((task) => task.id);
 
     await tx.task.updateMany({
-      where: { projectId, assigneeId: memberUserId },
+      where: { projectId, assigneeId: memberUserId, executionParty: "COMPANY" },
       data: { assigneeId: null },
     });
 
@@ -574,7 +628,9 @@ export async function removeMember(projectId: string, memberUserId: string) {
     await tx.projectMember.deleteMany({
       where: { projectId, userId: memberUserId },
     });
+    return true;
   });
+  if (!removed) return { error: externalTaskNeedsReassignment };
   queueDriveSharingSync(projectId);
 
   revalidatePath(`/projects/${projectId}`);

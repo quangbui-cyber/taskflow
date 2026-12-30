@@ -1,5 +1,6 @@
 "use server";
 
+import { externalTaskNeedsReassignment, hasOpenExternalAssignment } from "@/lib/workload/taskExecutionParty";
 import { randomBytes } from "crypto";
 import bcrypt from "bcryptjs";
 import { revalidatePath } from "next/cache";
@@ -10,46 +11,12 @@ import { Prisma } from "@prisma/client";
 import { createSession } from "@/lib/session";
 import { parseLoginEmail } from "@/lib/loginEmail";
 import { passwordLengthError } from "@/lib/password";
-import { OPEN_PROJECT_STATUSES } from "@/lib/types";
+import { OPEN_PROJECT_STATUSES, OPEN_TASK_STATUS_FILTER } from "@/lib/types";
 import { canHoldAccountProfile, isUserRole } from "@/lib/roles";
+import { featureAvailable, isAccountFeature, STORED_FEATURES, type AccountFeature } from "@/lib/accountFeatures";
+import { setCrmAccessForUser } from "@/lib/crm/accessToggle";
 
 export type AdminState = { error?: string; success?: string };
-
-export async function createUser(
-  _prev: AdminState,
-  formData: FormData
-): Promise<AdminState> {
-  await requireAdmin();
-
-  const name = String(formData.get("name") ?? "").trim();
-  const email = String(formData.get("email") ?? "")
-    .trim()
-    .toLowerCase();
-  const password = String(formData.get("password") ?? "");
-  const rawRole = String(formData.get("role") ?? "USER");
-  const role = isUserRole(rawRole) ? rawRole : "USER";
-  const avatar = parseAvatarDataUrl(formData.get("avatarUrl"));
-
-  if (!name || !email || !password) {
-    return { error: "Vui lòng điền đầy đủ thông tin." };
-  }
-  const passwordError = passwordLengthError(password);
-  if (passwordError) return { error: passwordError };
-  if (avatar.error) return { error: avatar.error };
-
-  const existing = await prisma.user.findUnique({ where: { email } });
-  if (existing) {
-    return { error: "Email này đã tồn tại." };
-  }
-
-  const passwordHash = await bcrypt.hash(password, 10);
-  await prisma.user.create({
-    data: { name, email, passwordHash, role, avatarUrl: avatar.avatarUrl },
-  });
-
-  revalidatePath("/admin");
-  return { success: `Đã tạo tài khoản cho ${name}.` };
-}
 
 export async function deleteUser(
   userId: string,
@@ -87,18 +54,18 @@ export async function deleteUser(
       select: { id: true },
     }),
     prisma.task.findMany({
-      where: { assigneeId: userId, status: { not: "DONE" }, project: openProject },
+      where: { assigneeId: userId, status: OPEN_TASK_STATUS_FILTER, OR: [{ project: openProject }, { opportunity: { outcome: null } }, { clientId: { not: null } }] },
       select: { id: true, projectId: true },
     }),
   ]);
   const ownedProjectIds = ownedProjects.map((project) => project.id);
   const openTaskIds = openTasks.map((task) => task.id);
   const handoverProjectIds = [
-    ...new Set([...ownedProjectIds, ...openTasks.map((task) => task.projectId)]),
+    ...new Set([...ownedProjectIds, ...openTasks.map((task) => task.projectId).filter((id): id is string => id !== null)]),
   ];
 
   let recipient: { id: string; name: string } | null = null;
-  if (handoverProjectIds.length > 0) {
+  if (handoverProjectIds.length > 0 || openTaskIds.length > 0) {
     if (!recipientId) {
       return { error: "Hãy chọn người nhận bàn giao dự án và task đang chạy." };
     }
@@ -183,6 +150,7 @@ export async function deleteUser(
         sessionVersion: { increment: 1 },
         managerId: null,
         isLeaveManager: false,
+        isHrManager: false,
       },
     });
   });
@@ -231,16 +199,21 @@ export async function setUserActive(
     }
   }
 
-  await prisma.user.update({
-    where: { id: userId },
-    data: {
-      isActive,
-      deactivatedAt: isActive ? null : new Date(),
-      // Vô hiệu hóa phải thu hồi hẳn cookie cũ; nếu kích hoạt lại thì các phiên
-      // trước đó vẫn không thể tự sống lại.
-      ...(!isActive ? { sessionVersion: { increment: 1 } } : {}),
-    },
+  const changed = await prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT id FROM "User" WHERE id = ${userId} FOR UPDATE`;
+    if (!isActive && await hasOpenExternalAssignment(tx, userId)) return false;
+    await tx.user.update({
+      where: { id: userId },
+      data: {
+        isActive,
+        deactivatedAt: isActive ? null : new Date(),
+        // Phiên đăng nhập cũ vẫn bị thu hồi sau khi tài khoản được kích hoạt lại.
+        ...(!isActive ? { sessionVersion: { increment: 1 } } : {}),
+      },
+    });
+    return true;
   });
+  if (!changed) return { error: externalTaskNeedsReassignment };
 
   revalidatePath("/", "layout");
   return {
@@ -314,6 +287,93 @@ export async function updateUserProfile(
   return { success: "Đã cập nhật thông tin tài khoản." };
 }
 
+const DUTY_FIELDS = { hr: "isHrManager", leave: "isLeaveManager" } as const;
+
+/** Admin giao hoặc thu hồi phụ trách nhân sự / quản lý nghỉ phép của một người. */
+export async function setUserDuty(
+  userId: string,
+  duty: keyof typeof DUTY_FIELDS,
+  enabled: boolean
+): Promise<AdminState> {
+  await requireAdmin();
+  if (!Object.hasOwn(DUTY_FIELDS, duty) || typeof enabled !== "boolean") {
+    return { error: "Quyền không hợp lệ." };
+  }
+  const updated = await prisma.user.updateMany({
+    // Người đã bị khoá chỉ được thu hồi quyền, không được giao thêm.
+    where: { id: userId, deletedAt: null, ...(enabled ? { isActive: true } : {}) },
+    data: { [DUTY_FIELDS[duty]]: enabled },
+  });
+  if (updated.count === 0) return { error: "Tài khoản không tồn tại hoặc đã bị vô hiệu hóa." };
+  revalidatePath("/", "layout");
+  return { success: enabled ? "Đã giao quyền." : "Đã thu hồi quyền." };
+}
+
+/** Bật hoặc tắt một tính năng mới cho một tài khoản. */
+export async function setUserFeature(
+  userId: string,
+  feature: AccountFeature,
+  enabled: boolean
+): Promise<AdminState> {
+  const admin = await requireAdmin();
+  if (typeof userId !== "string" || !isAccountFeature(feature) || typeof enabled !== "boolean") {
+    return { error: "Tính năng không hợp lệ." };
+  }
+  if (!featureAvailable(feature)) return { error: "Tính năng này đang tắt trên toàn hệ thống." };
+  if (feature === "CRM") {
+    const result = await setCrmAccessForUser(prisma, { userId, enabled, actor: admin });
+    if ("error" in result) return result;
+  } else {
+    const updated = await prisma.$transaction(async (tx) => {
+      // Khoá dòng để hai lần bấm liền nhau không ghi đè nhau.
+      await tx.$queryRaw`SELECT id FROM "User" WHERE id = ${userId} FOR UPDATE`;
+      const user = await tx.user.findFirst({
+        where: { id: userId, deletedAt: null, ...(enabled ? { isActive: true } : {}) },
+        select: { enabledFeatures: true },
+      });
+      if (!user) return false;
+      const next = STORED_FEATURES.filter((key) => (key === feature ? enabled : user.enabledFeatures.includes(key)));
+      await tx.user.update({ where: { id: userId }, data: { enabledFeatures: next } });
+      return true;
+    });
+    if (!updated) return { error: "Tài khoản không tồn tại hoặc đã bị vô hiệu hóa." };
+  }
+  revalidatePath("/", "layout");
+  return { success: enabled ? "Đã bật tính năng." : "Đã tắt tính năng." };
+}
+
+/** Admin thêm hoặc bớt một người khỏi phòng ban / nhóm. */
+export async function setGroupMembership(
+  userId: string,
+  groupId: string,
+  member: boolean
+): Promise<AdminState> {
+  await requireAdmin();
+  const [group, user] = await Promise.all([
+    prisma.memberGroup.findUnique({
+      where: { id: groupId },
+      select: { name: true, members: { select: { userId: true } } },
+    }),
+    prisma.user.findFirst({ where: { id: userId, deletedAt: null }, select: { isActive: true } }),
+  ]);
+  if (!group || !user) return { error: "Nhóm hoặc tài khoản không tồn tại." };
+  if (member) {
+    if (!user.isActive) return { error: "Tài khoản đã bị vô hiệu hóa." };
+    await prisma.memberGroupMember.upsert({
+      where: { groupId_userId: { groupId, userId } },
+      create: { groupId, userId },
+      update: {},
+    });
+  } else {
+    if (group.members.length === 1 && group.members[0].userId === userId) {
+      return { error: `${group.name} cần có ít nhất một thành viên.` };
+    }
+    await prisma.memberGroupMember.deleteMany({ where: { groupId, userId } });
+  }
+  revalidatePath("/", "layout");
+  return { success: member ? `Đã thêm vào ${group.name}.` : `Đã rời ${group.name}.` };
+}
+
 /** Gán quản lý trực tiếp cho một nhân viên (managerId = null để bỏ gán) */
 export async function setManager(
   userId: string,
@@ -354,7 +414,7 @@ export async function setManager(
   }
 
   await prisma.user.update({ where: { id: userId }, data: { managerId } });
-  revalidatePath("/admin");
+  revalidatePath("/hr");
   revalidatePath("/team");
   return { success: "Đã lưu thay đổi người quản lý." };
 }
@@ -380,7 +440,7 @@ export async function resetPassword(
     },
   });
 
-  revalidatePath("/admin");
+  revalidatePath("/hr");
   return { success: "Đã đổi mật khẩu." };
 }
 

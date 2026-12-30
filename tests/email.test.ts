@@ -26,7 +26,7 @@ test("SMTP handles missing configuration, TLS, calendar mail and delivery errors
         if (fail) throw Object.assign(new Error("private authentication details"), { code: "EAUTH" });
         const result = await stream.sendMail(message);
         captured.push(result.message.toString());
-        return { ...result, rejected: reject ? ["staff@example.test"] : [] };
+        return { ...result, rejected: reject ? ["staff@example.test", { name: "An", address: "an@example.test" }] : [] };
       },
     };
   });
@@ -55,9 +55,15 @@ test("SMTP handles missing configuration, TLS, calendar mail and delivery errors
     assert.match(captured[0], /Content-Type: text\/calendar;[^\r\n]*method=REQUEST/);
 
     reject = true;
-    assert.equal((await sendEmail(message)).ok, false);
+    assert.deepEqual(await sendEmail(message), {
+      ok: false,
+      error: "Có địa chỉ người nhận bị máy chủ email từ chối.",
+      rejected: ["staff@example.test", "an@example.test"],
+    });
     fail = true;
-    assert.equal((await sendEmail(message)).ok, false);
+    const failed = await sendEmail(message);
+    assert.equal(failed.ok, false);
+    assert.equal("rejected" in failed, false);
     assert.ok(warnings.mock.calls.every((call) => !JSON.stringify(call.arguments).includes("private authentication")));
   } finally {
     process.env = oldEnv;

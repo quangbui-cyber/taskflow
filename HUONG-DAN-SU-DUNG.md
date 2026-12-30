@@ -266,6 +266,19 @@ Bạn có thể nhận thông báo khi:
 - Task được theo dõi thay đổi trạng thái, người phụ trách hoặc hạn chót.
 - Task đến hạn hôm nay hoặc đã quá hạn.
 
+### Lịch họp trong trang Thông báo
+
+Thông báo về họp nằm trong khối **Lịch họp** ở đầu danh sách. Bấm vào khối để mở ra.
+
+- Mỗi cuộc họp chỉ có một mục. Khi họp đổi giờ, đổi phòng hoặc bị hủy, mục đó được cập nhật và trở lại chưa đọc. Người đã từ chối không được báo khi chỉ đổi phòng hoặc link họp.
+- Lời mời có nút **Tham dự** và **Từ chối** ngay trong khối.
+- Người tổ chức thấy số người tham dự, từ chối và chưa trả lời. Khi có người trả lời, chỉ câu từ chối mới tạo thông báo mới cho người tổ chức.
+- Sáng ngày làm việc, mỗi người nhận một lời nhắc chung cho các cuộc họp trong ngày.
+- Thông báo của họp đã kết thúc hoặc đã hủy quá một ngày tự chuyển thành đã đọc, trừ thông báo về biên bản.
+- Lưu lịch họp mà không đổi gì thì không ai nhận thông báo hay email.
+
+Email lịch họp chỉ gửi khi mời, đổi giờ, đổi phòng hoặc link, hủy họp, hoặc bỏ một người khỏi danh sách. Người đã từ chối chỉ nhận email khi đổi giờ, hủy họp hoặc bị bỏ khỏi danh sách.
+
 ## 11. Google Chat
 
 Mỗi dự án có một nhóm Chat riêng trong Google Chat. Thành viên dự án và Admin tạo được nhóm.
@@ -335,40 +348,35 @@ Riêng Admin còn thấy:
 - Nhân sự có nhiều task đang mở, quá hạn hoặc hoàn thành đúng hạn nhất.
 - Danh sách task chưa gán người làm.
 
-## 14. Cài đặt dành cho Admin
+## 14. Nhân sự
 
-Chỉ `ADMIN` truy cập được mục **Cài đặt**.
+Mở **Đội ngũ → Nhân sự**. `ADMIN` và người phụ trách nhân sự truy cập được mục này.
 
-### Tạo tài khoản
+### Thêm nhân sự
 
-1. Mở **Cài đặt → Tạo tài khoản**.
-2. Thêm ảnh đại diện nếu cần. Ảnh gốc phải dưới 5 MB.
-3. Nhập họ tên, email và mật khẩu ít nhất 10 ký tự.
-4. Chọn vai trò `User`, `Account` hoặc `Admin`.
-5. Bấm **Tạo tài khoản**.
+1. Bấm **Thêm nhân sự**.
+2. Nhập họ tên, email đăng nhập và mật khẩu tạm ít nhất 10 ký tự.
+3. Admin chọn thêm vai trò. Người phụ trách nhân sự luôn tạo tài khoản `User`.
+4. Điền hồ sơ nếu đã có thông tin, rồi bấm **Thêm nhân sự**.
 
-### Quản lý tài khoản
+### Thông tin của một người
 
-Trong tab **Quản lý tài khoản**, Admin có thể:
+Bấm vào một người trong danh sách để mở:
 
-- Lọc theo vai trò hoặc trạng thái vô hiệu hóa.
-- Sửa họ tên, ảnh đại diện và vai trò.
-- Gán hoặc bỏ người quản lý trực tiếp rồi bấm **Lưu**.
-- Đặt mật khẩu mới.
-- Vô hiệu hóa hoặc kích hoạt lại tài khoản.
-- Xóa vĩnh viễn một tài khoản không còn dữ liệu liên quan.
+- **Hồ sơ**: họ tên trên giấy tờ, ngày sinh, CCCD, số điện thoại, địa chỉ, ngày vào làm. Ngày sinh ở đây quyết định ngày báo sinh nhật.
+- **Tài khoản** (chỉ Admin): tên hiển thị, ảnh, vai trò, email, mật khẩu, quyền phụ trách nhân sự và quản lý nghỉ phép, vô hiệu hóa, xóa vĩnh viễn.
+- **Tổ chức**: quản lý trực tiếp và phòng ban. Chỉ Admin sửa được.
+- **Nghỉ phép**: quỹ phép và đơn nghỉ trong năm. Chỉ Admin sửa được quỹ phép.
 
-Nên ưu tiên **Vô hiệu hóa** thay vì xóa để giữ lịch sử công việc. Khi vô hiệu hóa, người dùng bị đăng xuất và không thể đăng nhập. Muốn xóa vĩnh viễn, tài khoản phải được vô hiệu hóa trước và không còn sở hữu/tham gia dự án, task hoặc liên kết Account.
+Nên ưu tiên **Vô hiệu hóa** thay vì xóa để giữ lịch sử công việc. Người đã khóa vẫn xem được trong bộ lọc **Đã khóa**. Muốn xóa vĩnh viễn, phải vô hiệu hóa trước, gỡ liên kết Account và chọn người nhận bàn giao nếu còn dự án hoặc task đang chạy.
 
 ### Phòng ban / Nhóm
 
-Tab **Phòng ban / Nhóm** dùng để tạo nhóm nhân sự theo phòng ban (Creative, Operations…) hoặc nhóm phối hợp:
+Admin mở **Nhân sự → Phòng ban / Nhóm** để tạo, sửa hoặc xóa nhóm nhân sự. Nhóm được dùng để thêm nhiều người vào dự án cùng lúc. Nếu xóa nhóm đang phụ trách dự án, dự án sẽ trở thành chưa gán nhóm phụ trách. Sửa nhóm không tự thay đổi thành viên các dự án trước đó.
 
-1. Đặt tên nhóm.
-2. Tìm và chọn thành viên.
-3. Lưu nhóm.
+## 15. Cài đặt dành cho Admin
 
-Nhóm có thể sửa hoặc xóa và được dùng để thêm nhiều người vào dự án cùng lúc. Nếu xóa nhóm đang phụ trách dự án, dự án sẽ trở thành chưa gán nhóm phụ trách; thành viên và dữ liệu dự án vẫn được giữ. Thành viên được thêm tại thời điểm thao tác; sửa nhóm sau đó không tự thay đổi thành viên các dự án trước đó.
+Chỉ `ADMIN` truy cập được mục **Cài đặt**.
 
 ### Client
 
@@ -388,7 +396,7 @@ Mở **Cài đặt → Team & Account** để quản lý Team kinh doanh và Acc
 
 Sau khi tạo, có thể đổi Team của Account; các dự án Khách hàng gắn với Account đó sẽ tự chuyển về Team mới. Nếu Account đang gắn với dự án, cần đổi Account của các dự án đó trước khi xóa.
 
-## 15. Biên bản họp
+## 16. Biên bản họp
 
 Sau khi cuộc họp bắt đầu, thẻ cuộc họp trong **Lịch họp** có nút **Tạo biên bản** (chỉ người tổ chức và Admin thấy).
 
@@ -445,7 +453,7 @@ File ghi âm bị xoá ngay sau khi chép lời. App giữ lại bản chép l�
 
 Cuộc họp tạo bằng nút **Tạo cuộc họp** trong trang dự án được gắn với dự án đó. Khi người tổ chức bấm **Gửi cho người tham dự**, biên bản được lưu thành file Word *"Biên bản họp - <tên cuộc họp> - <ngày>.docx"* trong tab **Tài liệu** của dự án (mọi thành viên dự án xem được). Gửi lại thì file được thay bằng bản mới, không tạo thêm file trùng.
 
-## 16. Quy trình sử dụng đề xuất
+## 17. Quy trình sử dụng đề xuất
 
 ### Nhận thông báo trên điện thoại
 
@@ -476,7 +484,7 @@ Cuộc họp tạo bằng nút **Tạo cuộc họp** trong trang dự án đư�
 3. Khi dự án được chốt, chuyển từ `Bidding` sang `On Process`.
 4. Khi hoàn tất toàn bộ, chuyển dự án sang `Done`.
 
-## 16. Xử lý sự cố thường gặp
+## 18. Xử lý sự cố thường gặp
 
 | Hiện tượng | Cách xử lý |
 | --- | --- |
@@ -494,7 +502,7 @@ Cuộc họp tạo bằng nút **Tạo cuộc họp** trong trang dự án đư�
 
 Nếu vẫn không xử lý được, gửi cho Admin: tên tài khoản, tên dự án/task, thao tác đã thực hiện và nội dung lỗi hiển thị trên màn hình. Không gửi mật khẩu qua kênh công khai.
 
-## 18. Hồ sơ thanh toán
+## 19. Hồ sơ thanh toán
 
 **Dự án → Hồ sơ** theo dõi từng hồ sơ thanh toán với khách, từ hợp đồng hoặc PO tới lúc tiền về. Admin, Account và Kế toán xem và cập nhật được; nhập từ Excel và xoá hồ sơ dành cho Admin và Kế toán.
 

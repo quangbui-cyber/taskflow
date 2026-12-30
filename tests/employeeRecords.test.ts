@@ -7,12 +7,15 @@ import {
   canManageHr,
   joinAddress,
   maskIdNumber,
+  missingRecordFields,
+  newEmployeeRole,
   normalizeIdNumber,
   normalizePersonName,
   normalizePhone,
   parseGender,
   parseHrDate,
   parseHrWorkbook,
+  resolveBirthday,
 } from "../lib/employeeRecords";
 
 // Dữ liệu giả, cùng bố cục với file xuất từ phần mềm HR.
@@ -118,4 +121,31 @@ test("a workbook without employee headers is rejected", () => {
   const workbook = new ExcelJS.Workbook();
   workbook.addWorksheet("Sheet1").addRow(["A", "B"]);
   assert.throws(() => parseHrWorkbook(workbook), HrImportError);
+});
+
+test("only an Admin can choose the role of a new employee", () => {
+  assert.equal(newEmployeeRole({ role: "ADMIN" }, "ACCOUNT"), "ACCOUNT");
+  assert.equal(newEmployeeRole({ role: "ADMIN" }, "OWNER"), "USER");
+  assert.equal(newEmployeeRole({ role: "ADMIN" }, null), "USER");
+  assert.equal(newEmployeeRole({ role: "USER" }, "ADMIN"), "USER");
+});
+
+test("the HR date of birth wins over the self-declared birthday", () => {
+  const own = new Date(Date.UTC(2000, 0, 1));
+  assert.deepEqual(resolveBirthday(new Date(Date.UTC(1996, 1, 29)), own), new Date(Date.UTC(2000, 1, 29)));
+  assert.equal(resolveBirthday(null, own), own);
+  assert.equal(resolveBirthday(undefined, null), null);
+});
+
+test("missing record fields are listed", () => {
+  const day = new Date(Date.UTC(2000, 0, 1));
+  assert.deepEqual(missingRecordFields(null), ["Hồ sơ"]);
+  assert.deepEqual(
+    missingRecordFields({ dateOfBirth: day, idNumber: "1", phone: "1", address: "a", startDate: day }),
+    []
+  );
+  assert.deepEqual(
+    missingRecordFields({ dateOfBirth: null, idNumber: "", phone: "1", address: null, startDate: day }),
+    ["Ngày sinh", "CCCD", "Địa chỉ"]
+  );
 });

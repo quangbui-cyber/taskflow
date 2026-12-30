@@ -11,6 +11,8 @@ import {
   withdrawFinanceSheet,
   type FinanceApprovalState,
 } from "@/app/actions/financeApproval";
+import { Dialog } from "@/components/ui/Dialog";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import Avatar from "@/components/Avatar";
 import { useInteraction } from "@/components/InteractionProvider";
 import type { FinanceSheetView } from "@/lib/financeSheet";
@@ -81,6 +83,7 @@ export default function FinanceApprovalBar({
   props: FinanceApprovalProps;
 }) {
   const router = useRouter();
+  const [confirmation, setConfirmation] = useState<{ title: string; lines: string[]; action: () => Promise<FinanceApprovalState> } | null>(null);
   const { notify } = useInteraction();
   const [pending, startTransition] = useTransition();
   const [dialog, setDialog] = useState<"submit" | "reject" | null>(null);
@@ -143,8 +146,7 @@ export default function FinanceApprovalBar({
                   const text = selfApproval
                     ? "Bạn cũng là người gửi IC này. Không có người thứ hai kiểm tra trước khi duyệt. Vẫn duyệt? (sẽ ghi vào lịch sử)"
                     : `Duyệt IC v${sheet.version}? Doanh thu dự án sẽ cập nhật theo IC này.`;
-                  if (!confirm(text)) return;
-                  run(() => approveFinanceSheet(props.projectId, sheet.id));
+                  setConfirmation({title: "Duyệt IC", lines: [text], action: () => approveFinanceSheet(props.projectId, sheet.id)});
                 }}
                 className="tf-button-primary"
               >
@@ -162,8 +164,7 @@ export default function FinanceApprovalBar({
               type="button"
               disabled={pending}
               onClick={() => {
-                if (!confirm("Rút lại IC về bản nháp? Người duyệt sẽ nhận email báo đã rút lại.")) return;
-                run(() => withdrawFinanceSheet(props.projectId, sheet.id));
+                setConfirmation({title: "Rút lại IC", lines: ["Rút lại IC về bản nháp; người duyệt sẽ được thông báo."], action: () => withdrawFinanceSheet(props.projectId, sheet.id)});
               }}
               className="tf-button-secondary"
             >
@@ -176,8 +177,7 @@ export default function FinanceApprovalBar({
               type="button"
               disabled={pending}
               onClick={() => {
-                if (!confirm(`Tạo IC v${sheet.version + 1} (bản nháp) từ bản đã duyệt để sửa? Bản v${sheet.version} vẫn được giữ.`)) return;
-                run(() => createNextFinanceVersion(props.projectId, sheet.id));
+                setConfirmation({title: "Tạo phiên bản mới", lines: [`Tạo IC v${sheet.version + 1} từ bản đã duyệt để sửa; bản v${sheet.version} vẫn được giữ.`], action: () => createNextFinanceVersion(props.projectId, sheet.id)});
               }}
               className="tf-button-secondary"
             >
@@ -242,27 +242,13 @@ export default function FinanceApprovalBar({
           }
         />
       )}
+      {confirmation && <ConfirmDialog open onClose={() => setConfirmation(null)} title={confirmation.title} confirmLabel={confirmation.title} consequences={confirmation.lines} pending={pending} onConfirm={() => run(confirmation.action, () => setConfirmation(null))} />}
     </section>
   );
 }
 
-function Overlay({ children, onClose, labelledBy }: { children: React.ReactNode; onClose: () => void; labelledBy: string }) {
-  return (
-    <div
-      className="tf-overlay-enter fixed inset-0 z-40 flex items-start justify-center overflow-y-auto bg-zinc-950/35 p-4 backdrop-blur-[2px] sm:p-8"
-      onClick={onClose}
-    >
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby={labelledBy}
-        onClick={(event) => event.stopPropagation()}
-        className="tf-modal-enter my-auto w-full max-w-lg space-y-4 rounded-[10px] border border-zinc-200 bg-white p-6 shadow-xl"
-      >
-        {children}
-      </div>
-    </div>
-  );
+function Overlay({ children, onClose, labelledBy, pending }: { children: React.ReactNode; onClose: () => void; labelledBy: string; pending: boolean }) {
+  return <Dialog open onClose={onClose} title={labelledBy === "submit-ic-title" ? "Gửi IC đi duyệt" : "Từ chối IC"} lockScroll closeDisabled={pending}>{children}</Dialog>;
 }
 
 function SubmitDialog({
@@ -296,10 +282,10 @@ function SubmitDialog({
   const hidesSell = chosen.some((person) => !person.seesSell) || (approverInfo ? !approverInfo.seesSell : false);
 
   return (
-    <Overlay onClose={onClose} labelledBy="submit-ic-title">
+    <Overlay pending={pending} onClose={onClose} labelledBy="submit-ic-title">
       <div className="flex items-center justify-between">
         <h2 id="submit-ic-title" className="text-lg font-semibold">Gửi IC đi duyệt</h2>
-        <button type="button" onClick={onClose} className="tf-icon-button !h-9 !min-h-9 !w-9" aria-label="Đóng">
+        <button type="button" disabled={pending} onClick={onClose} className="tf-icon-button !h-9 !min-h-9 !w-9" aria-label="Đóng">
           <X size={17} aria-hidden="true" />
         </button>
       </div>
@@ -392,7 +378,7 @@ function SubmitDialog({
       )}
 
       <div className="flex justify-end gap-2">
-        <button type="button" onClick={onClose} className="tf-button-secondary">Huỷ</button>
+        <button type="button" disabled={pending} onClick={onClose} className="tf-button-secondary">Huỷ</button>
         <button
           type="button"
           disabled={pending}
@@ -419,7 +405,7 @@ function RejectDialog({
 }) {
   const [reason, setReason] = useState("");
   return (
-    <Overlay onClose={onClose} labelledBy="reject-ic-title">
+    <Overlay pending={pending} onClose={onClose} labelledBy="reject-ic-title">
       <h2 id="reject-ic-title" className="text-lg font-semibold">Từ chối IC</h2>
       <label className="block">
         <span className="tf-label">Lý do (bắt buộc, người gửi và người được CC sẽ thấy)</span>
@@ -433,7 +419,7 @@ function RejectDialog({
         />
       </label>
       <div className="flex justify-end gap-2">
-        <button type="button" onClick={onClose} className="tf-button-secondary">Huỷ</button>
+        <button type="button" disabled={pending} onClick={onClose} className="tf-button-secondary">Huỷ</button>
         <button
           type="button"
           disabled={pending || !reason.trim()}

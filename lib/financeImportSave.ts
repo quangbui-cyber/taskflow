@@ -54,7 +54,7 @@ export async function parseFinanceUpload(
     throw new FinanceImportError("Không mở được file. File có thể bị hỏng hoặc đặt mật khẩu.");
   }
   const [suppliers, clients] = await Promise.all([
-    prisma.supplier.findMany({ select: { id: true, name: true, shortName: true } }),
+    prisma.financeSupplier.findMany({ select: { id: true, name: true, shortName: true } }),
     prisma.client.findMany({ select: { name: true } }),
   ]);
   const result = parseFinanceWorkbook(workbook, {

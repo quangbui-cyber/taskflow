@@ -1,3 +1,6 @@
+import { workloadEnabled } from "@/lib/features";
+import { parseTaskExecutionParty, TASK_EXECUTION_PARTIES } from "@/lib/types";
+import { taskReviewEntryEnabled } from "@/lib/workload/taskReview";
 import Link from "next/link";
 import {
   CheckCircle2,
@@ -12,13 +15,19 @@ import { canCreateProjects, canViewRevenue, requireUser } from "@/lib/auth";
 import { daysUntil, isOverdue } from "@/lib/dates";
 import Sidebar from "@/components/Sidebar";
 import HubTabs from "@/components/HubTabs";
+import NewTaskInline from "@/components/NewTaskInline";
+import { loadCrmOwnerTargets } from "@/lib/crm/ownerTargets";
+import { loadCrmActor } from "@/lib/crm/actor";
+import { crmAllowed, crmAllowedUserWhere, loadCrmAccessUserIds } from "@/lib/crm/access";
 import Avatar from "@/components/Avatar";
 import TaskListItem, { type TaskListItemData } from "@/components/TaskListItem";
 import DashboardSort from "@/components/DashboardSort";
 import PerformanceBar from "@/components/PerformanceBar";
 import { computePerf } from "@/lib/performance";
+import { myOpenTasksWhere, assignedByMeOpenWhere, openTaskOwnerScope, taskOwnerSelect, toTaskOwnerDisplay, type TaskOwnerRow } from "@/lib/taskQueries";
 import {
-  ARCHIVED_PROJECT_STATUS_KEYS,
+  OPEN_TASK_STATUS_FILTER,
+  isClosedTaskStatus,
   formatVND,
   isArchivedProjectStatus,
 } from "@/lib/types";
@@ -63,10 +72,14 @@ function onTimeRateClass(rate: number | null) {
 export default async function DashboardPage({
   searchParams,
 }: {
-  searchParams: Promise<{ sort?: string; view?: string }>;
+  searchParams: Promise<{ sort?: string; view?: string; party?: string }>;
 }) {
   const user = await requireUser();
+  const crmOn = await crmAllowed(user);
+  const showStepLabels = workloadEnabled();
   const params = await searchParams;
+  const party = parseTaskExecutionParty(params.party);
+  const partyWhere = party ? { executionParty: party } : {};
   const sort = params.sort === "project" ? "project" : "due";
   const requestedView: DashboardView =
     params.view === "mine" ||
@@ -77,15 +90,19 @@ export default async function DashboardPage({
       : "overview";
 
   const taskInclude = {
-    project: { select: { id: true, name: true, color: true, status: true } },
+    project: taskOwnerSelect.project,
+    opportunity: taskOwnerSelect.opportunity,
+    client: taskOwnerSelect.client,
     assignee: { select: { name: true } },
     creator: { select: { name: true } },
+    parentTask: { select: { title: true, projectId: true } },
   } as const;
 
-  const [projects, assignedToMe, delegatedByMe, followedTasks, directReports] = await Promise.all([
+  const [projects, assignedToMe, delegatedByMe, followedTasks, directReports, crmTargets, crmUsers] = await Promise.all([
     prisma.project.findMany({
       where: { members: { some: { userId: user.id } } },
       include: {
+        members: { where: { user: { isActive: true, deletedAt: null } }, select: { userId: true, role: true, user: { select: { id: true, name: true, email: true, avatarUrl: true } } } },
         _count: { select: { tasks: true, members: true } },
         tasks: { where: { status: "DONE" }, select: { id: true } },
         responsibleTeam: { select: { id: true, name: true } },
@@ -95,39 +112,21 @@ export default async function DashboardPage({
       orderBy: { createdAt: "desc" },
     }),
     prisma.task.findMany({
-      where: {
-        assigneeId: user.id,
-        status: { not: "DONE" },
-        project: {
-          status: { notIn: [...ARCHIVED_PROJECT_STATUS_KEYS] },
-          members: { some: { userId: user.id } },
-        },
-      },
+      where: { ...myOpenTasksWhere(user.id, crmOn), ...partyWhere },
       include: taskInclude,
       orderBy: [{ dueDate: { sort: "asc", nulls: "last" } }],
     }),
     prisma.task.findMany({
-      where: {
-        creatorId: user.id,
-        status: { not: "DONE" },
-        assigneeId: { not: null },
-        NOT: { assigneeId: user.id },
-        project: {
-          status: { notIn: [...ARCHIVED_PROJECT_STATUS_KEYS] },
-          members: { some: { userId: user.id } },
-        },
-      },
+      where: { ...assignedByMeOpenWhere(user.id, crmOn), ...partyWhere },
       include: taskInclude,
       orderBy: [{ dueDate: { sort: "asc", nulls: "last" } }],
     }),
     prisma.task.findMany({
       where: {
         followers: { some: { userId: user.id } },
-        status: { not: "DONE" },
-        project: {
-          status: { notIn: [...ARCHIVED_PROJECT_STATUS_KEYS] },
-          members: { some: { userId: user.id } },
-        },
+        status: OPEN_TASK_STATUS_FILTER,
+        ...partyWhere,
+        AND: [openTaskOwnerScope(user.id, crmOn)],
       },
       include: taskInclude,
       orderBy: [{ dueDate: { sort: "asc", nulls: "last" } }],
@@ -141,9 +140,9 @@ export default async function DashboardPage({
         avatarUrl: true,
         assignedTasks: {
           where: {
-            project: {
-              status: { notIn: [...ARCHIVED_PROJECT_STATUS_KEYS] },
-            },
+            AND: [openTaskOwnerScope(user.id, crmOn)],
+            status: { not: "CANCELLED" },
+            ...partyWhere,
           },
           include: taskInclude,
           orderBy: [{ dueDate: { sort: "asc", nulls: "last" } }],
@@ -151,8 +150,12 @@ export default async function DashboardPage({
       },
       orderBy: { name: "asc" },
     }),
+    crmOn ? loadCrmActor(user).then((actor) => loadCrmOwnerTargets(prisma, actor)) : Promise.resolve({ opportunities: [], clients: [] }),
+    crmOn ? loadCrmAccessUserIds(prisma).then((ids) => prisma.user.findMany({ where: crmAllowedUserWhere(ids), select: { id: true, name: true, email: true, avatarUrl: true }, orderBy: { name: "asc" } })) : Promise.resolve([]),
   ]);
 
+  const showPartyFilter = !!party || [...assignedToMe, ...delegatedByMe, ...followedTasks, ...directReports.flatMap((row) => row.assignedTasks)]
+    .some((task) => task.executionParty !== "COMPANY") || await taskReviewEntryEnabled(prisma);
   const activeView: DashboardView =
     requestedView === "team" && directReports.length === 0
       ? "overview"
@@ -169,12 +172,12 @@ export default async function DashboardPage({
         ]
       : DASHBOARD_VIEWS;
 
-  const sortTasks = <T extends { project: { name: string }; dueDate: Date | null }>(
+  const sortTasks = <T extends TaskOwnerRow & { dueDate: Date | null }>(
     tasks: T[]
   ) =>
     [...tasks].sort((a, b) => {
       if (sort === "project") {
-        return a.project.name.localeCompare(b.project.name, "vi");
+        return toTaskOwnerDisplay(a).name.localeCompare(toTaskOwnerDisplay(b).name, "vi");
       }
       if (!a.dueDate) return 1;
       if (!b.dueDate) return -1;
@@ -193,7 +196,7 @@ export default async function DashboardPage({
   const visibleReports = directReports
     .map((report) => {
       const tasks = sortTasks(report.assignedTasks);
-      const openTasks = tasks.filter((task) => task.status !== "DONE");
+      const openTasks = tasks.filter((task) => !isClosedTaskStatus(task.status));
       const completedTasks = tasks.filter((task) => task.status === "DONE");
       return {
         ...report,
@@ -254,9 +257,11 @@ export default async function DashboardPage({
     title: task.title,
     status: task.status,
     priority: task.priority,
+    executionParty: task.executionParty,
     dueDate: task.dueDate,
-    project: task.project,
+    owner: toTaskOwnerDisplay(task),
     personLabel: person,
+    parentTitle: showStepLabels && task.projectId && task.parentTask?.projectId === task.projectId ? task.parentTask.title : null,
   });
 
   const dateLabel = new Intl.DateTimeFormat("vi-VN", {
@@ -269,6 +274,7 @@ export default async function DashboardPage({
     const next = new URLSearchParams();
     if (sort !== "due") next.set("sort", sort);
     if (view !== "overview") next.set("view", view);
+    if (party) next.set("party", party);
     const qs = next.toString();
     return qs ? `/tasks?${qs}` : "/tasks";
   };
@@ -321,6 +327,10 @@ export default async function DashboardPage({
                 </div>
               </div>
 
+              <div className="mt-4">
+                <NewTaskInline status="TODO" triggerLabel="Thêm việc" currentUserId={user.id} projects={projects.map(({ id, name, status }) => ({ id, name, status }))} crmTargets={crmTargets} members={crmUsers.map((member) => ({ userId: member.id, role: "MEMBER", user: member }))} projectMembers={Object.fromEntries(projects.map((project) => [project.id, project.members]))} />
+              </div>
+
               <nav
                 className="tf-scroll-tabs mt-6 flex w-fit rounded-[8px] bg-zinc-100 p-1"
                 aria-label="Bộ lọc công việc"
@@ -369,6 +379,16 @@ export default async function DashboardPage({
                   );
                 })}
               </nav>
+
+              {showPartyFilter && <form action="/tasks" method="get" className="mt-4 flex items-center gap-2">
+                {sort !== "due" && <input type="hidden" name="sort" value={sort} />}
+                {activeView !== "overview" && <input type="hidden" name="view" value={activeView} />}
+                <select name="party" aria-label="Bên thực hiện" defaultValue={party ?? ""} className="tf-field w-fit">
+                  <option value="">Tất cả các bên</option>
+                  {TASK_EXECUTION_PARTIES.map(({ key, label }) => <option key={key} value={key}>{label}</option>)}
+                </select>
+                <button type="submit" className="tf-button-secondary">Lọc</button>
+              </form>}
 
               {activeView === "overview" && (
                 <>

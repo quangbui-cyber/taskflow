@@ -2,7 +2,10 @@ import { jwtVerify, SignJWT } from "jose";
 import { prisma } from "@/lib/prisma";
 import { MAX_DRIVE_FILE_SIZE, validateUploadMeta, type UploadMeta } from "@/lib/projectFiles";
 import { canViewDossiers, isDossierProcess, isDossierStep, type DossierStepKey } from "@/lib/dossiers";
-import { findAccessibleTask, isTaskFileKind } from "@/lib/taskFiles";
+import { isTaskFileKind } from "@/lib/taskFiles";
+import { assertTaskAccess, assertOwnerAccess } from "./taskAccess";
+import { parseOwnerInput, type WorkOwnerKind } from "./workOwner";
+import { crmAllowed } from "./crm/access";
 
 /**
  * Tải file thẳng từ trình duyệt lên Drive:
@@ -16,13 +19,16 @@ const TICKET_MAX_AGE = 2 * 60 * 60;
 
 export type UploadTarget =
   | { type: "project"; projectId: string }
+  | { type: "opportunity" | "client"; id: string }
   | { type: "task"; taskId: string; kind: "BRIEF" | "RESULT" }
   | { type: "dossier"; dossierId: string; step: DossierStepKey };
 
 export type UploadTicket = UploadMeta & {
   target: UploadTarget;
-  /** Rỗng với hồ sơ thanh toán (không nằm trong thư mục dự án). */
-  projectId: string;
+  /** Null với hồ sơ thanh toán (không nằm trong thư mục dự án) và với khách/cơ hội. */
+  projectId?: string | null;
+  ownerKind?: WorkOwnerKind;
+  ownerId?: string;
   folderId: string;
   userId: string;
 };
@@ -49,6 +55,12 @@ export async function verifyUploadTicket(token: string): Promise<UploadTicket> {
   if (!ticket || typeof ticket.folderId !== "string" || typeof ticket.userId !== "string") {
     throw new Error("Invalid upload ticket.");
   }
+  // Hồ sơ thanh toán không thuộc dự án, cơ hội hay khách nên vé không có owner.
+  if (ticket.target?.type === "dossier") return ticket;
+  const owner = parseOwnerInput(ticket.ownerKind ?? "PROJECT", ticket.ownerId ?? ticket.projectId);
+  if (!owner) throw new Error("Invalid upload owner.");
+  ticket.ownerKind = owner.kind;
+  ticket.ownerId = owner.id;
   return ticket;
 }
 
@@ -62,6 +74,11 @@ export function parseUploadRequest(body: unknown): { target: UploadTarget; meta:
   );
   if (input.target === "project" && typeof input.projectId === "string") {
     return { target: { type: "project", projectId: input.projectId }, meta };
+  }
+  const kind = input.target ?? input.kind;
+  if (kind === "opportunity" || kind === "client") {
+    const id = input.id ?? (kind === "opportunity" ? input.opportunityId : input.clientId);
+    if (parseOwnerInput(kind.toUpperCase(), id)) return { target: { type: kind, id: id as string }, meta };
   }
   if (input.target === "task" && typeof input.taskId === "string" && isTaskFileKind(input.kind)) {
     return { target: { type: "task", taskId: input.taskId, kind: input.kind }, meta };
@@ -79,7 +96,7 @@ export async function uploadAccess(target: UploadTarget, user: { id: string; rol
     if (!canViewDossiers(user.role)) return null;
     const dossier = await prisma.dossier.findUnique({ where: { id: target.dossierId }, select: { process: true } });
     return dossier && isDossierProcess(dossier.process) && isDossierStep(dossier.process, target.step)
-      ? { projectId: "", task: null }
+      ? { owner: null, projectId: "", task: null }
       : null;
   }
   if (target.type === "project") {
@@ -87,8 +104,17 @@ export async function uploadAccess(target: UploadTarget, user: { id: string; rol
       where: user.role === "ADMIN" ? { id: target.projectId } : { id: target.projectId, members: { some: { userId: user.id } } },
       select: { id: true },
     });
-    return project ? { projectId: project.id, task: null } : null;
+    const owner = project ? parseOwnerInput("PROJECT", project.id) : null;
+    return project && owner ? { owner, projectId: project.id, task: null } : null;
   }
-  const task = await findAccessibleTask(target.taskId, user);
-  return task ? { projectId: task.projectId, task } : null;
+  if (target.type === "task") {
+    const access = await assertTaskAccess(prisma, user, target.taskId, "EDIT");
+    if (!("task" in access) || (access.task.owner.kind !== "PROJECT" && !(await crmAllowed(user)))) return null;
+    return { owner: access.task.owner, projectId: access.task.projectId, task: access.task };
+  }
+  const owner = parseOwnerInput(target.type.toUpperCase(), target.id);
+  if (!owner || (owner.kind !== "PROJECT" && !(await crmAllowed(user)))) return null;
+  const access = await assertOwnerAccess(prisma, user, owner, "CREATE_TASK");
+  return "ok" in access ? { owner, projectId: null, task: null } : null;
 }
+

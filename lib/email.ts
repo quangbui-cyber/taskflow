@@ -1,6 +1,9 @@
 import nodemailer, { type Transporter } from "nodemailer";
 
-export type EmailResult = { ok: true } | { ok: false; error: string };
+export type EmailResult =
+  | { ok: true }
+  /** `rejected`: các địa chỉ bị từ chối khi thư vẫn đến những người còn lại */
+  | { ok: false; error: string; rejected?: string[] };
 
 export type EmailMessage = {
   to: string[];
@@ -112,7 +115,13 @@ export async function sendEmail(message: EmailMessage): Promise<EmailResult> {
     });
     if (delivery.rejected?.length) {
       console.warn("Email recipients rejected:", delivery.rejected.length);
-      return { ok: false, error: "Có địa chỉ người nhận bị máy chủ email từ chối." };
+      // Kiểu khai báo chỉ có string, nhưng nodemailer có thể trả cả đối tượng địa chỉ.
+      const rejected: (string | { address: string })[] = delivery.rejected;
+      return {
+        ok: false,
+        error: "Có địa chỉ người nhận bị máy chủ email từ chối.",
+        rejected: rejected.map((entry) => (typeof entry === "string" ? entry : entry.address)),
+      };
     }
     return { ok: true };
   } catch (error) {

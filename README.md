@@ -7,11 +7,12 @@ TaskFlow là ứng dụng quản lý project và task nội bộ cho nhóm. App 
 ## Mục lục
 
 - [Công nghệ sử dụng](#công-nghệ-sử-dụng)
+- [Design system](#design-system)
 - [Vai trò người dùng](#vai-trò-người-dùng)
 - [Hướng dẫn sử dụng app](#hướng-dẫn-sử-dụng-app)
 - [Chạy app trên máy cá nhân](#chạy-app-trên-máy-cá-nhân)
 - [Biến môi trường](#biến-môi-trường)
-- [Đưa app lên mạng](#đưa-app-lên-mạng)
+- [Production và triển khai](#production-và-triển-khai)
 - [Cấu trúc thư mục](#cấu-trúc-thư-mục)
 - [Luồng dữ liệu chính](#luồng-dữ-liệu-chính)
 - [Một số lưu ý vận hành](#một-số-lưu-ý-vận-hành)
@@ -24,6 +25,12 @@ TaskFlow là ứng dụng quản lý project và task nội bộ cho nhóm. App 
 - Đăng nhập bằng email/mật khẩu, mật khẩu hash bằng `bcryptjs`
 - Session cookie ký bằng JWT qua `jose`
 - Kéo thả Kanban bằng `@hello-pangea/dnd`
+
+## Design system
+
+TaskFlow dùng **myCreative UI Foundation v1** làm nền giao diện chung cho các màn mới của TaskFlow, COSTFLOW và WORKFLOW. Xem [hợp đồng sử dụng và API component](docs/DESIGN_SYSTEM.md); mở `/design-system` khi app đang chạy để thử các trạng thái form, nút, bảng và dialog bằng dữ liệu giả lập.
+
+Tokens nằm trong `app/design-system.css`, component chung trong `components/ui/`. Màn đăng nhập đã áp dụng; các màn khác chuyển dần khi triển khai tính năng liên quan. TypeScript, lint phần thay đổi, build cục bộ và browser UI đã được kiểm tra; chưa xác minh DB/nghiệp vụ hoặc triển khai production.
 
 ## Vai trò người dùng
 
@@ -139,13 +146,12 @@ Trang `/admin` chỉ dành cho `ADMIN`.
 
 Các tab được sắp theo luồng sử dụng:
 
-- **Tạo tài khoản**: tạo user với vai trò `ADMIN`, `ACCOUNT` hoặc `USER`.
-- **Quản lý tài khoản**: đổi quản lý, đổi mật khẩu hoặc xoá tài khoản.
-- **Tạo nhóm**: tạo, sửa và xoá nhóm nhân sự cố định dùng lại trong nhiều project.
 - **Client**: quản lý danh sách khách hàng.
 - **Team & Account**: quản lý Team kinh doanh và Account trong cùng một tab. Tạo Team ở phần trên, sau đó chọn user vai trò `ACCOUNT` hoặc `ADMIN` và gán vào Team ở phần dưới.
 
 Các thay đổi chỉ được xác nhận sau khi bấm **Lưu thay đổi**. Đường dẫn cũ `/admin/catalog` tự chuyển về tab Client trong Cài đặt; `/admin?tab=team` vẫn mở tab **Team & Account**.
+
+Tài khoản, hồ sơ và phòng ban nằm ở trang **Nhân sự** (`/hr`), mỗi người có trang riêng `/hr/[id]`. Các đường dẫn cũ `/admin?tab=users`, `create-user` và `groups` tự chuyển hướng sang đó.
 
 Lưu ý: trang "Toàn cảnh công việc" (`/admin/overview`) đã được gộp vào **Hiệu suất** (`/team`); đường dẫn cũ tự chuyển hướng sang trang mới.
 
@@ -225,9 +231,40 @@ Tạo `SESSION_SECRET` bằng:
 node -e "console.log(require('crypto').randomBytes(48).toString('base64url'))"
 ```
 
-## Đưa app lên mạng
+## Production và triển khai
 
-Xem hướng dẫn triển khai từng bước trong [DEPLOY.md](DEPLOY.md). Tài liệu đó đang hướng dẫn theo phương án Vercel + Neon PostgreSQL.
+Production hiện tại chạy trên **Vercel** tại [taskflow-neon-two.vercel.app](https://taskflow-neon-two.vercel.app):
+
+- **Vercel project:** `trnghueys-projects/taskflow-neon`.
+- **Runtime:** Next.js App Router trên Vercel; function region của ứng dụng là Singapore (`sin1`).
+- **Database:** Neon PostgreSQL tại region Singapore.
+- **Secrets:** `DATABASE_URL`, `SESSION_SECRET` và các biến tùy chọn được lưu trong Vercel Environment Variables; không ghi giá trị vào source, log hoặc README.
+- **Build:** Vercel chạy `npm run build`. Script generate Prisma Client, chạy production migrations có guard, rồi build Next.js.
+
+Quy trình deploy production phải dùng một checkout sạch tại đúng commit cần phát hành để tránh đưa WIP chưa commit vào bundle. Luôn ghi nhận SHA trước khi deploy:
+
+```bash
+npm ci
+git rev-parse HEAD
+npx vercel link --yes --project taskflow-neon --scope trnghueys-projects
+npx vercel deploy --prod --yes --scope trnghueys-projects
+```
+
+Khi Vercel build production, `VERCEL_ENV=production` làm `scripts/deploy-migrations.mjs` chạy `prisma migrate deploy` bằng `DATABASE_URL` production. Ngoài production, script bỏ qua migration. Không chạy `prisma migrate reset`, không seed dữ liệu mẫu và không thay thế production URL bằng connection string local.
+
+Sau deploy, xác nhận deployment ở trạng thái `Ready`, alias production trỏ đúng bản mới và chạy smoke check read-only:
+
+```bash
+npx vercel inspect https://taskflow-neon-two.vercel.app --scope trnghueys-projects
+npx vercel curl /login --deployment https://taskflow-neon-two.vercel.app --scope trnghueys-projects
+npx vercel curl /manifest.webmanifest --deployment https://taskflow-neon-two.vercel.app --scope trnghueys-projects
+```
+
+Tối thiểu `/login` và `manifest.webmanifest` phải trả HTTP 200. Các màn cần đăng nhập phải chuyển về `/login` khi chưa có session; kiểm tra luồng authenticated liên quan tới thay đổi theo một bước nghiệm thu riêng và không tạo dữ liệu production chỉ để smoke test.
+
+Production chỉ chạy trên Vercel + Neon. Cấu hình Cloudflare Workers/OpenNext đã được gỡ khỏi repo từ 13/12/2026.
+
+Deploy kỹ thuật không đồng nghĩa với business release acceptance. COSTFLOW/WORKFLOW chỉ được đánh dấu sẵn sàng phát hành khi các checkpoint human/company/native/production và sign-off tương ứng đã hoàn tất. Xem thêm các biến môi trường, bootstrap Admin và lưu ý vận hành trong [DEPLOY.md](DEPLOY.md).
 
 ## Cấu trúc thư mục
 
@@ -268,7 +305,7 @@ Xem hướng dẫn triển khai từng bước trong [DEPLOY.md](DEPLOY.md). Tà
 │   ├── Sidebar.tsx
 │   ├── TaskListItem.tsx
 │   ├── TaskModal.tsx         # Cửa sổ chi tiết task
-│   └── UserRow.tsx           # Một dòng user trong trang admin
+│   ├── people/               # Danh sách nhân sự và các mục trong trang của một người
 ├── lib/
 │   ├── auth.ts               # Kiểm tra đăng nhập, phân quyền
 │   ├── avatar.ts             # Màu avatar theo user

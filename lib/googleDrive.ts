@@ -47,7 +47,8 @@ export async function driveConnected() {
   return Boolean(row) && Boolean(googleClientCredentials());
 }
 
-async function driveAccessToken(): Promise<string> {
+/** Token của tài khoản kho lưu trữ (scope drive), dùng chung cho Sheets API. */
+export async function driveAccessToken(): Promise<string> {
   if (cached && cached.expiresAt > Date.now() + 60_000) return cached.token;
   const client = googleClientCredentials();
   const row = await prisma.googleDriveConnection.findUnique({ where: { id: "default" } });
@@ -123,6 +124,14 @@ export function driveFolderName(value: string) {
     .trim()
     .slice(0, 120);
   return name || "Không tên";
+}
+export async function moveDriveItem(fileId: string, newParentId: string, newName?: string): Promise<void> {
+  const response = await driveFetch(withAllDrives(`${API}/files/${encodeURIComponent(fileId)}`, { fields: "parents" }));
+  const item = await response.json() as { parents?: string[] };
+  const removeParents = (item.parents ?? []).filter((id) => id !== newParentId).join(",");
+  await driveFetch(withAllDrives(`${API}/files/${encodeURIComponent(fileId)}`, { addParents: newParentId, ...(removeParents ? { removeParents } : {}) }), {
+    method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(newName ? { name: driveFolderName(newName) } : {}),
+  });
 }
 
 export async function createDriveFolder(name: string, parentId: string): Promise<string> {

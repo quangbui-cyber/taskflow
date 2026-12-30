@@ -20,7 +20,7 @@ export type SupplierState = { error?: string; success?: string; savedId?: string
  */
 async function duplicateError(input: SupplierInput, excludeId?: string) {
   const keys = supplierKeys(input);
-  const sameName = await prisma.supplier.findFirst({
+  const sameName = await prisma.financeSupplier.findFirst({
     where: {
       nameKey: keys.nameKey,
       ...(excludeId ? { NOT: { id: excludeId } } : {}),
@@ -29,7 +29,7 @@ async function duplicateError(input: SupplierInput, excludeId?: string) {
   });
   if (sameName) return `Đã có nhà cung cấp tên "${input.name}".`;
   if (keys.shortNameKey) {
-    const sameShort = await prisma.supplier.findFirst({
+    const sameShort = await prisma.financeSupplier.findFirst({
       where: {
         shortNameKey: keys.shortNameKey,
         ...(excludeId ? { NOT: { id: excludeId } } : {}),
@@ -64,7 +64,7 @@ export async function createSupplier(
   if (duplicate) return { error: duplicate };
 
   try {
-    const supplier = await prisma.supplier.create({
+    const supplier = await prisma.financeSupplier.create({
       data: {
         ...input,
         ...supplierKeys(input),
@@ -92,7 +92,7 @@ export async function updateSupplier(
     return { error: "Bạn không có quyền sửa nhà cung cấp." };
   }
   const id = String(formData.get("id") ?? "");
-  const existing = await prisma.supplier.findUnique({
+  const existing = await prisma.financeSupplier.findUnique({
     where: { id },
     select: { id: true },
   });
@@ -103,7 +103,7 @@ export async function updateSupplier(
   if (duplicate) return { error: duplicate };
 
   try {
-    await prisma.supplier.update({
+    await prisma.financeSupplier.update({
       where: { id },
       data: { ...input, ...supplierKeys(input), updatedById: user.id },
     });
@@ -122,13 +122,13 @@ export async function deleteSupplier(id: string): Promise<SupplierState> {
   if (!canDeleteSuppliers(user.role)) {
     return { error: "Chỉ Admin hoặc Kế toán được xoá nhà cung cấp." };
   }
-  const supplier = await prisma.supplier.findUnique({
+  const supplier = await prisma.financeSupplier.findUnique({
     where: { id },
     select: { name: true },
   });
   if (!supplier) return { error: "Nhà cung cấp không còn tồn tại." };
   try {
-    await prisma.supplier.delete({ where: { id } });
+    await prisma.financeSupplier.delete({ where: { id } });
   } catch (error) {
     // Database chặn xoá khi nhà cung cấp đang được chọn trong IC/AC của dự án nào đó.
     if (

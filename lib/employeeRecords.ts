@@ -1,5 +1,6 @@
 import type { Workbook, Worksheet } from "exceljs";
 import { BIRTHDAY_STORAGE_YEAR } from "@/lib/birthdays";
+import { isUserRole, type UserRole } from "@/lib/roles";
 
 // Hồ sơ nhân sự: quyền xem/sửa, chuẩn hoá dữ liệu và đọc file xuất từ phần mềm HR.
 // Dữ liệu ở đây là thông tin cá nhân (CCCD, địa chỉ, số điện thoại): không ghi ra log.
@@ -19,6 +20,32 @@ export function genderLabel(key: string | null | undefined) {
 /** Admin luôn quản lý được; ngoài ra là người được Admin giao phụ trách nhân sự. */
 export function canManageHr(user: { role?: string | null; isHrManager?: boolean | null }) {
   return user.role === "ADMIN" || user.isHrManager === true;
+}
+
+/** Chỉ Admin được chọn vai trò khi tạo nhân sự; người khác luôn tạo User. */
+export function newEmployeeRole(creator: { role?: string | null }, requested: unknown): UserRole {
+  const role = String(requested ?? "");
+  return creator.role === "ADMIN" && isUserRole(role) ? role : "USER";
+}
+
+/** Các mục còn trống trong hồ sơ, theo thứ tự hiển thị. */
+export function missingRecordFields(
+  record: {
+    dateOfBirth: Date | null;
+    idNumber: string | null;
+    phone: string | null;
+    address: string | null;
+    startDate: Date | null;
+  } | null
+): string[] {
+  if (!record) return ["Hồ sơ"];
+  return [
+    record.dateOfBirth ? null : "Ngày sinh",
+    record.idNumber ? null : "CCCD",
+    record.phone ? null : "Điện thoại",
+    record.address ? null : "Địa chỉ",
+    record.startDate ? null : "Ngày vào làm",
+  ].filter((label): label is string => label !== null);
 }
 
 export const FIELD_LIMITS = {
@@ -110,6 +137,11 @@ export function birthdayFromDateOfBirth(dateOfBirth: Date) {
   return new Date(
     Date.UTC(BIRTHDAY_STORAGE_YEAR, dateOfBirth.getUTCMonth(), dateOfBirth.getUTCDate())
   );
+}
+
+/** Có ngày sinh trong hồ sơ nhân sự thì dùng ngày đó; chưa có mới dùng ngày tự khai. */
+export function resolveBirthday(dateOfBirth: Date | null | undefined, ownBirthday: Date | null) {
+  return dateOfBirth ? birthdayFromDateOfBirth(dateOfBirth) : ownBirthday;
 }
 
 export function formatHrDate(date: Date | null | undefined) {

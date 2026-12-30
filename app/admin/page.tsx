@@ -1,16 +1,26 @@
+import RoleCatalogManager from "@/components/workload/RoleCatalogManager";
+import { projectRoleSettingsTab, listRoles } from "@/lib/workload/workRoles";
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { BarChart3 } from "lucide-react";
-import { meetingsEnabled } from "@/lib/features";
-import { OPEN_PROJECT_STATUSES } from "@/lib/types";
+import { meetingsEnabled, crmEnabled } from "@/lib/features";
+import { crmLimitedAccessActive } from "@/lib/crm/access";
+import { OPEN_PROJECT_STATUSES, OPEN_TASK_STATUS_FILTER } from "@/lib/types";
+import { getCrmSettings, listReasons, listProgramTypesForAdmin, listSettingChanges, listClientTags, listCompetitors } from "@/lib/crm/settings";
+import { evaluatePrepilot, loadPrepilotInput, prepilotSectionFlags } from "@/lib/crm/prepilot";
+import CrmSettings from "@/components/crm/CrmSettings";
+import CrmAccessSettings from "@/components/crm/CrmAccessSettings";
+import CampaignSettings from "@/components/crm/CampaignSettings";
+import { parseCampaignSteps } from "@/lib/crm/campaignPlan";
 import { prisma } from "@/lib/prisma";
 import { requireAdmin } from "@/lib/auth";
 import Sidebar from "@/components/Sidebar";
-import CreateUserForm from "@/components/CreateUserForm";
-import UserAccountManager from "@/components/UserAccountManager";
-import MemberGroupManager from "@/components/MemberGroupManager";
 import SalesTeamManager from "@/components/SalesTeamManager";
 import AccountCatalogManager from "@/components/AccountCatalogManager";
 import ClientCatalogManager from "@/components/ClientCatalogManager";
+import ClientMergeManager from "@/components/crm/ClientMergeManager";
+import { listDuplicateClientPairs } from "@/lib/crm/clientMerge";
+import QuotationTemplateAdmin from "@/components/QuotationTemplateAdmin";
 import MeetingRoomManager from "@/components/MeetingRoomManager";
 import RecapGlossaryManager from "@/components/RecapGlossaryManager";
 import DriveStorageSettings from "@/components/DriveStorageSettings";
@@ -18,15 +28,22 @@ import { googleAuthConfigured } from "@/lib/googleAuth";
 import { pendingDriveFileCounts } from "@/lib/driveStorage";
 
 const SETTINGS_TABS = [
-  { key: "create-user", label: "Tạo tài khoản" },
-  { key: "users", label: "Quản lý tài khoản" },
-  { key: "groups", label: "Phòng ban / Nhóm" },
+  { key: "roles", label: "Vai trò dự án" },
   { key: "client", label: "Client" },
+  { key: "crm", label: "CRM" },
   { key: "account", label: "Team & Account" },
+  { key: "quotation-templates", label: "Mẫu báo giá" },
   { key: "rooms", label: "Phòng họp" },
   { key: "glossary", label: "Từ điển họp" },
   { key: "storage", label: "Lưu trữ" },
 ] as const;
+
+// Tài khoản và phòng ban đã chuyển sang trang Nhân sự; giữ đường dẫn cũ.
+const MOVED_TABS: Record<string, string> = {
+  "create-user": "/hr",
+  users: "/hr",
+  groups: "/hr?view=groups",
+};
 
 type SettingsTab = (typeof SETTINGS_TABS)[number]["key"];
 
@@ -39,15 +56,40 @@ function isSettingsTab(value: string | undefined): value is SettingsTab {
 }
 
 async function SettingsContent({
-  activeTab,
   adminId,
+  activeTab,
   driveResult,
 }: {
-  activeTab: SettingsTab;
   adminId: string;
+  activeTab: SettingsTab;
   driveResult?: string;
 }) {
-  if (activeTab === "create-user") return <CreateUserForm />;
+  if (activeTab === "roles" && projectRoleSettingsTab()) {
+    const result = await listRoles(prisma, { id: adminId });
+    return result.ok ? <RoleCatalogManager initial={result.data} /> : <p role="alert" className="text-sm text-zinc-500">{result.message}</p>;
+  }
+  if (activeTab === "crm" && crmEnabled()) {
+    const [settings, reasons, programTypes, teams, users, history, prepilotInput, clientTags, competitors, campaignTemplates] = await Promise.all([
+      getCrmSettings(prisma), listReasons(prisma, { includeHidden: true }), listProgramTypesForAdmin(prisma),
+      prisma.salesTeam.findMany({ include: { crmManagedTeam: { select: { userId: true } } }, orderBy: { name: "asc" } }),
+      prisma.user.findMany({ where: { isActive: true, deletedAt: null }, select: { id: true, name: true, email: true, avatarUrl: true, isCrmDataSteward: true, role: true }, orderBy: { name: "asc" } }),
+      Promise.all(["tier.", "reminder.", "reason.", "programType.", "review.", "teamManagers.", "stewards", "pipeline.mode", "persona.depth", "client.industries", "client.sources", "clientTag.", "competitor.", "access.users"].map((key) => listSettingChanges(prisma, key, 20))),
+      loadPrepilotInput(prisma, new Date()),
+      listClientTags(prisma, { includeHidden: true }), listCompetitors(prisma, { includeHidden: true }),
+      prisma.careCampaignTemplate.findMany({ orderBy: [{ order: "asc" }, { name: "asc" }] }),
+    ]);
+    const notConfigured = prepilotSectionFlags(evaluatePrepilot(prepilotInput));
+    const changes = history.flat()
+      .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime() || b.id.localeCompare(a.id))
+      .map((c) => ({ ...c, createdAt: c.createdAt.toISOString() }));
+    return <div className="space-y-6">
+      {/* crm51: Admin → CRM → Dữ liệu (tracker import and duplicate merge, moved out of the CRM tab bar). */}
+      <nav aria-label="Mục CRM" className="flex flex-wrap gap-2"><span aria-current="page" className="inline-flex min-h-9 items-center rounded-full bg-zinc-900 px-3.5 text-sm font-medium text-white">Cấu hình</span><Link href="/admin/crm-data" prefetch={false} className="inline-flex min-h-9 items-center rounded-full border border-zinc-200 bg-white px-3.5 text-sm text-zinc-600 hover:text-zinc-900">Dữ liệu</Link></nav>
+      <CrmSettings initial={settings} reasons={reasons} programTypes={programTypes} changes={changes} notConfigured={notConfigured} clientTags={clientTags.map((t) => ({ id: t.id, label: t.label, active: t.active, order: t.order }))} competitors={competitors.map((c) => ({ id: c.id, name: c.name, active: c.active }))} />
+      <CrmAccessSettings teams={teams.map((t) => ({ id: t.id, name: t.name, managerIds: t.crmManagedTeam.map((m) => m.userId) }))} users={users} stewardIds={users.filter((u) => u.isCrmDataSteward).map((u) => u.id)} pipelineMode={settings.pipelineMode} version={settings.versions["pipeline.mode"]} changes={changes} notConfigured={notConfigured} access={{ userIds: settings.accessUserIds, version: settings.versions["access.users"], adminIds: users.filter((u) => u.role === "ADMIN").map((u) => u.id), limited: crmLimitedAccessActive() }} />
+      <CampaignSettings templates={campaignTemplates.flatMap((t) => { const steps = parseCampaignSteps(t.steps); return steps ? [{ id: t.id, name: t.name, description: t.description, steps, active: t.active, order: t.order }] : []; })} weeklyLoadWarn={settings.campaignWeeklyLoadWarn} version={settings.versions["campaign.weeklyLoadWarn"]} />
+    </div>;
+  }
 
   if (activeTab === "storage") {
     const [connection, counts] = await Promise.all([
@@ -76,89 +118,8 @@ async function SettingsContent({
     );
   }
 
-  if (activeTab === "users") {
-    const users = await prisma.user.findMany({
-      where: { deletedAt: null },
-      select: {
-        id: true,
-        name: true,
-        email: true,
-        role: true,
-        isActive: true,
-        deactivatedAt: true,
-        avatarUrl: true,
-        managerId: true,
-        createdAt: true,
-        accountProfile: { select: { id: true } },
-        _count: {
-          select: {
-            ownedProjects: { where: { status: { in: OPEN_PROJECT_STATUSES } } },
-            assignedTasks: {
-              where: {
-                status: { not: "DONE" },
-                project: { status: { in: OPEN_PROJECT_STATUSES } },
-              },
-            },
-          },
-        },
-      },
-      orderBy: { createdAt: "asc" },
-    });
-    const managers = users.filter((manager) => manager.isActive).map((manager) => ({
-      id: manager.id,
-      name: manager.name,
-      email: manager.email,
-      avatarUrl: manager.avatarUrl,
-    }));
-
-    return (
-      <UserAccountManager
-        adminId={adminId}
-        managers={managers}
-        users={users.map((user) => ({
-          id: user.id,
-          name: user.name,
-          email: user.email,
-          role: user.role,
-          isActive: user.isActive,
-          deactivatedAt: user.deactivatedAt?.toISOString() ?? null,
-          avatarUrl: user.avatarUrl,
-          managerId: user.managerId,
-          createdAt: user.createdAt.toISOString(),
-          openOwnedProjectCount: user._count.ownedProjects,
-          openAssignedTaskCount: user._count.assignedTasks,
-          isAccount: Boolean(user.accountProfile),
-        }))}
-      />
-    );
-  }
-
-  if (activeTab === "groups") {
-    const [users, memberGroups] = await Promise.all([
-      prisma.user.findMany({
-        where: { isActive: true },
-        select: { id: true, name: true, email: true, avatarUrl: true },
-        orderBy: { name: "asc" },
-      }),
-      prisma.memberGroup.findMany({
-        include: { members: { select: { userId: true } } },
-        orderBy: { name: "asc" },
-      }),
-    ]);
-
-    return (
-      <MemberGroupManager
-        users={users}
-        groups={memberGroups.map((group) => ({
-          id: group.id,
-          name: group.name,
-          memberIds: group.members.map((member) => member.userId),
-        }))}
-      />
-    );
-  }
-
   if (activeTab === "client") {
+    if (crmEnabled()) return <ClientMergeManager pairs={await listDuplicateClientPairs(prisma)} />;
     const clients = await prisma.client.findMany({
       include: { _count: { select: { projects: true } } },
       orderBy: { name: "asc" },
@@ -208,6 +169,20 @@ async function SettingsContent({
       select: { id: true, kind: true, text: true, heardAs: true, useCount: true },
     });
     return <RecapGlossaryManager entries={entries} />;
+  }
+
+  if (activeTab === "quotation-templates") {
+    const [proposals, templates] = await Promise.all([
+      prisma.quotationTemplateProposal.findMany({ orderBy: { createdAt: "desc" } }),
+      prisma.quotationTemplate.findMany({ orderBy: { createdAt: "desc" } }),
+    ]);
+    const userIds = [...new Set([...proposals.map(item => item.proposedBy), ...templates.map(item => item.createdBy)])];
+    const users = await prisma.user.findMany({ where: { id: { in: userIds } }, select: { id: true, name: true } });
+    const names = new Map(users.map(user => [user.id, user.name]));
+    return <QuotationTemplateAdmin
+      proposals={proposals.map(item => ({ id: item.id, proposedName: item.proposedName, note: item.note, status: item.status, proposedByName: names.get(item.proposedBy) ?? "Tài khoản không còn hoạt động", createdAt: item.createdAt.toISOString(), rejectionReason: item.rejectionReason }))}
+      templates={templates.map(item => ({ id: item.id, name: item.name, description: item.description, status: item.status, createdByName: names.get(item.createdBy) ?? "Tài khoản không còn hoạt động", createdAt: item.createdAt.toISOString(), archivedAt: item.archivedAt?.toISOString() ?? null }))}
+    />;
   }
 
   const [accounts, salesTeams, accountUsers] = await Promise.all([
@@ -291,12 +266,15 @@ export default async function AdminPage({
   searchParams: Promise<{ tab?: string; drive?: string }>;
 }) {
   const [admin, params] = await Promise.all([requireAdmin(), searchParams]);
+  if (params.tab && Object.hasOwn(MOVED_TABS, params.tab)) redirect(MOVED_TABS[params.tab]);
   const requestedTab = params.tab === "team" ? "account" : params.tab;
   const activeTab: SettingsTab =
     isSettingsTab(requestedTab) &&
-    ((requestedTab !== "rooms" && requestedTab !== "glossary") || meetingsEnabled())
+    ((requestedTab !== "rooms" && requestedTab !== "glossary") || meetingsEnabled()) &&
+    (requestedTab !== "roles" || projectRoleSettingsTab()) &&
+    (requestedTab !== "crm" || crmEnabled())
     ? requestedTab
-    : "create-user";
+    : "client";
   const sidebarProjects = await prisma.project.findMany({
     where: { members: { some: { userId: admin.id } } },
     select: {
@@ -335,6 +313,8 @@ export default async function AdminPage({
             {SETTINGS_TABS.filter(
               (tab) =>
                 !HIDDEN_TABS.includes(tab.key) &&
+                (tab.key !== "roles" || projectRoleSettingsTab()) &&
+                (tab.key !== "crm" || crmEnabled()) &&
                 ((tab.key !== "rooms" && tab.key !== "glossary") || meetingsEnabled())
             ).map((tab) => (
               <Link
@@ -353,7 +333,7 @@ export default async function AdminPage({
             ))}
           </nav>
 
-          <SettingsContent activeTab={activeTab} adminId={admin.id} driveResult={params.drive} />
+          <SettingsContent adminId={admin.id} activeTab={activeTab} driveResult={params.drive} />
         </div>
       </main>
     </div>

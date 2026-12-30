@@ -1,14 +1,18 @@
-// Điều hướng chính: 5 khu vực trên thanh icon bên trái, mỗi khu vực có các mục
+// Điều hướng chính: 6 khu vực trên thanh icon bên trái, mỗi khu vực có các mục
 // con hiện thành tab ở đầu trang (HubTabs). Thông báo và cài đặt
 // nằm ở góc dưới thanh icon nên không thuộc khu vực nào; Hồ sơ của tôi thuộc Đội ngũ.
 
 export type ActiveSection =
   | "home"
+  | "crm" | "crmClients" | "crmOpportunities" | "crmCampaigns" | "crmPipeline" | "crmImport"
   | "tasks"
   | "meetings"
+  | "workflow"
   | "documents"
   | "projects"
   | "dossiers"
+  | "workload"
+  | "ai"
   | "suppliers"
   | "mail"
   | "team"
@@ -24,9 +28,11 @@ export type ActiveSection =
   | "hr"
   | "admin";
 
-export type HubKey = "home" | "work" | "projects" | "performance" | "people";
+export type HubKey = "home" | "work" | "crm" | "projects" | "performance" | "people";
 
 export type NavFlags = {
+  showCrm?: boolean;
+  showCrmImport?: boolean;
   showMeetings: boolean;
   showRevenue: boolean;
   showSuppliers: boolean;
@@ -35,6 +41,9 @@ export type NavFlags = {
   /** Admin hoặc người phụ trách nhân sự. */
   showHr: boolean;
   showCreative?: boolean;
+  showWorkload?: boolean;
+  showCostflow?: boolean;
+  showAi?: boolean;
   /** Gửi thư cho khách: chỉ quản trị viên. */
   showMail?: boolean;
 };
@@ -51,6 +60,7 @@ export type Hub = {
   label: string;
   href: string;
   sections: HubSection[];
+  visible?: (flags: NavFlags) => boolean;
 };
 
 export const HUBS: Hub[] = [
@@ -67,6 +77,18 @@ export const HUBS: Hub[] = [
         href: "/meetings",
         visible: (flags) => flags.showMeetings,
       },
+      { key: "workflow", label: "Hồ sơ & Trình duyệt", href: "/workflow", visible: (flags) => !!flags.showCostflow },
+    ],
+  },
+  {
+    key: "crm", label: "Khách hàng", href: "/crm", visible: (f) => !!f.showCrm,
+    sections: [
+      { key: "crm", label: "Review tuần", href: "/crm" },
+      { key: "crmClients", label: "Khách hàng", href: "/crm/clients" },
+      { key: "crmOpportunities", label: "Cơ hội", href: "/crm/opportunities" },
+      { key: "crmCampaigns", label: "Chiến dịch", href: "/crm/campaigns" },
+      { key: "crmPipeline", label: "Pipeline và hiệu quả", href: "/crm/pipeline" },
+      { key: "crmImport", label: "Nhập dữ liệu tracker", href: "/crm/import", visible: (f) => !!f.showCrmImport },
     ],
   },
   {
@@ -75,6 +97,8 @@ export const HUBS: Hub[] = [
     href: "/projects",
     sections: [
       { key: "projects", label: "Danh sách dự án", href: "/projects" },
+      { key: "workload", label: "Điều phối", href: "/workload", visible: (flags) => !!flags.showWorkload },
+      { key: "ai", label: "Tra cứu nội bộ", href: "/ai", visible: (flags) => !!flags.showAi },
       {
         key: "dossiers",
         label: "Hồ sơ",
@@ -83,9 +107,9 @@ export const HUBS: Hub[] = [
       },
       {
         key: "suppliers",
-        label: "Nhà cung cấp",
+        label: "Danh bạ NCC",
         href: "/suppliers",
-        visible: (flags) => flags.showSuppliers,
+        visible: (flags) => flags.showSuppliers || !!flags.showCostflow,
       },
       {
         key: "mail",
@@ -124,7 +148,7 @@ export const HUBS: Hub[] = [
       { key: "profile", label: "Hồ sơ của tôi", href: "/profile" },
       {
         key: "hr",
-        label: "Hồ sơ nhân sự",
+        label: "Nhân sự",
         href: "/hr",
         visible: (flags) => flags.showHr,
       },
@@ -133,10 +157,12 @@ export const HUBS: Hub[] = [
 ];
 
 export function visibleSections(hub: Hub, flags: NavFlags) {
+  if (hub.visible && !hub.visible(flags)) return [];
   return hub.sections.filter((section) => section.visible?.(flags) ?? true);
 }
 
 export function hubForSection(section: ActiveSection): Hub | null {
+  if (section.startsWith("crm")) return HUBS.find((hub) => hub.key === "crm") ?? null;
   if (section === "home") return HUBS[0];
   return HUBS.find((hub) => hub.sections.some((item) => item.key === section)) ?? null;
 }

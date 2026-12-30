@@ -1,12 +1,13 @@
 import Link from "next/link";
 import { canViewRevenue } from "@/lib/auth";
-import { creativeEnabled, financeEnabled, meetingsEnabled } from "@/lib/features";
+import { creativeEnabled, financeEnabled, meetingsEnabled, crmEnabled } from "@/lib/features";
+import { viewerFeatures } from "@/lib/featureAccess";
 import { canViewDossiers } from "@/lib/dossiers";
 import { canManageHr } from "@/lib/employeeRecords";
 import { hubForSection, visibleSections, type ActiveSection } from "@/lib/navigation";
 
 /** Tab các mục con của khu vực đang mở, đặt ở đầu vùng nội dung của trang. */
-export default function HubTabs({
+export default async function HubTabs({
   section,
   role,
   isHrManager = false,
@@ -17,13 +18,21 @@ export default function HubTabs({
 }) {
   const hub = hubForSection(section);
   if (!hub) return null;
+  // crm51: tracker import and duplicate merge live in Admin → CRM → Dữ liệu, not in the daily CRM tab bar.
+  const showCrmImport = false;
+  const features = await viewerFeatures();
   const sections = visibleSections(hub, {
+    showCrm: crmEnabled(),
+    showCrmImport,
     showMeetings: meetingsEnabled(),
     showRevenue: canViewRevenue(role ?? ""),
     showSuppliers: financeEnabled(),
     showDossiers: canViewDossiers(role ?? ""),
     showHr: canManageHr({ role, isHrManager }),
     showCreative: creativeEnabled(),
+    showWorkload: features.workload,
+    showCostflow: features.costflow,
+    showAi: features.ai,
     showMail: role === "ADMIN",
   });
   if (sections.length < 2) return null;

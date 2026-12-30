@@ -85,7 +85,7 @@
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
-  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display",
+  --font-sans: var(--font-be-vietnam), -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display",
     "Segoe UI", Arial, sans-serif;
   --font-literata: "Literata Variable", Literata, Georgia, "Times New Roman", serif;
   --font-mono: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
@@ -180,9 +180,27 @@ textarea:focus-visible {
   overflow-y: auto;
 }
 
+/* Module pages own their desktop scroll inside .tf-main. Keeping the document
+   fixed prevents browser/document overscroll from moving the full-height
+   sidebar and exposing a blank strip below the shell. */
+@media (min-width: 768px) {
+  html:has(.tf-module-main),
+  body:has(.tf-module-main) {
+    height: 100dvh;
+    overflow: hidden;
+    overscroll-behavior: none;
+  }
+
+  .tf-shell:has(.tf-module-main) {
+    height: 100dvh;
+    min-height: 0;
+    overflow: hidden;
+  }
+}
+
 .tf-page {
   width: 100%;
-  max-width: 1220px;
+  max-width: var(--page-width);
   margin: 0 auto;
   padding: 32px;
 }
@@ -196,19 +214,19 @@ textarea:focus-visible {
 
 .tf-panel {
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--radius-panel);
   background: var(--surface);
   box-shadow: var(--shadow-sm);
 }
 
 .tf-panel-flat {
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--radius-panel);
   background: var(--surface);
 }
 
 .tf-page-title {
-  font-size: 30px;
+  font-size: var(--text-title);
   font-weight: 650;
   line-height: 1.16;
   letter-spacing: 0;
@@ -456,35 +474,79 @@ select.tf-field:not(.appearance-none) {
   outline: none;
 }
 
-.tf-deadline-control {
+.tf-deadline-group {
+  min-height: 44px;
   border: 1px solid var(--border-strong);
   border-radius: 7px;
   background: #fff;
-  transition: border-color 160ms ease, box-shadow 160ms ease,
-    background-color 160ms ease;
+  transition: border-color 160ms ease, box-shadow 160ms ease;
 }
 
-.tf-deadline-control:hover {
+.tf-deadline-group:hover {
   border-color: #b7bdc7;
+  background: #fafafa;
 }
 
-.tf-deadline-control:focus-within {
-  border-color: #a1a1aa;
-  box-shadow: 0 0 0 3px rgb(168 212 49 / 0.14);
+.tf-deadline-group:focus-within {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 3px rgb(168 212 49 / 0.2);
+}
+
+.tf-deadline-control {
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  background: #ffffff;
+  box-shadow: 0 1px 2px rgb(16 24 40 / 0.05);
+  transition: border-color 150ms ease, box-shadow 150ms ease,
+    background-color 150ms ease, transform 120ms ease;
+}
+
+.tf-deadline-control:hover:not(:disabled) {
+  border-color: #b7bdc7;
+  background: #fafafa;
+}
+
+.tf-deadline-control:focus-within,
+.tf-deadline-control[aria-expanded="true"] {
+  border-color: var(--primary-hover);
+  box-shadow: 0 0 0 3px rgb(168 212 49 / 0.2), 0 1px 2px rgb(16 24 40 / 0.05);
+  outline: none;
 }
 
 .tf-scheduling-popover {
-  box-shadow: 0 14px 32px rgb(39 39 42 / 0.12),
-    0 2px 8px rgb(39 39 42 / 0.06);
-  animation: tf-calendar-enter 170ms ease-out both;
+  border-radius: 16px;
+  border: 1px solid rgb(228 228 231 / 0.9);
+  background: #ffffff;
+  box-shadow: 0 20px 24px -4px rgb(16 24 40 / 0.08),
+    0 8px 8px -4px rgb(16 24 40 / 0.03),
+    0 0 0 1px rgb(16 24 40 / 0.04);
+  animation: tf-calendar-enter 160ms cubic-bezier(0.16, 1, 0.3, 1) both;
   scrollbar-width: thin;
   scrollbar-color: #d4d4d8 transparent;
+}
+
+.tf-date-chip-input {
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  background: #ffffff;
+  box-shadow: 0 1px 2px rgb(16 24 40 / 0.05);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.25;
+  color: #18181b;
+  transition: border-color 150ms ease, box-shadow 150ms ease;
+}
+
+.tf-date-chip-input:focus {
+  border-color: var(--primary-hover);
+  box-shadow: 0 0 0 3px rgb(168 212 49 / 0.18);
+  outline: none;
 }
 
 @keyframes tf-calendar-enter {
   from {
     opacity: 0;
-    transform: translateY(-4px) scale(0.985);
+    transform: translateY(-6px) scale(0.98);
   }
   to {
     opacity: 1;
@@ -497,6 +559,7 @@ select.tf-field:not(.appearance-none) {
     animation: none;
   }
 }
+
 
 .tf-label {
   display: block;
@@ -637,6 +700,7 @@ select.tf-field:not(.appearance-none) {
     animation-iteration-count: 1 !important;
   }
 }
+
 
 /* ---- Trang chủ: hiệu ứng nhẹ, chạy một lần khi mở trang ----
    Chỉ dùng opacity/transform/clip-path để trình duyệt không phải tính lại bố cục. */
@@ -959,4 +1023,43 @@ select.tf-field:not(.appearance-none) {
   .tf-float-b {
     animation: none;
   }
+}
+
+/* Phase 18 Gantt: chiều rộng cột tên công việc, dùng cho sticky và lớp nền. */
+.tf-timeline {
+  --tl-left: 168px;
+}
+.tf-timeline-party {
+  --tl-left: 214px;
+}
+@media (min-width: 640px) {
+  .tf-timeline {
+    --tl-left: 260px;
+  }
+  .tf-timeline-party {
+    --tl-left: 344px;
+  }
+}
+@media (min-width: 1024px) {
+  .tf-timeline {
+    --tl-left: var(--tl-left-lg, 600px);
+  }
+  .tf-timeline-party {
+    --tl-left: var(--tl-left-lg, 684px);
+  }
+}
+
+@media print {
+  @page costflow { size: A4 landscape; margin: 10mm; }
+  .tf-costflow-print { page: costflow; }
+  .tf-costflow-no-print { display: none !important; }
+  .tf-costflow-print { width: 100%; max-width: none; padding: 0; font-family: "Times New Roman", serif; }
+  .tf-costflow-print table { font-size: 10pt; }
+  .tf-costflow-print .overflow-x-auto { overflow: visible; }
+  .tf-costflow-print .tf-customer-hierarchy-table { font-size: 9pt; line-height: 1.2; }
+  .tf-costflow-print .tf-customer-hierarchy-table td:nth-child(7),
+  .tf-costflow-print .tf-customer-hierarchy-table td:nth-child(8) { white-space: nowrap; }
+  .tf-costflow-print .tf-customer-hierarchy-table tfoot { display: table-row-group; }
+  .tf-costflow-print .tf-customer-hierarchy-table tr { break-inside: avoid; page-break-inside: avoid; }
+  .tf-costflow-print .tf-customer-hierarchy-table .tf-customer-group-row { break-after: avoid; page-break-after: avoid; }
 }

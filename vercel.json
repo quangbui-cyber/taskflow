@@ -11,6 +11,10 @@
   },
   "crons": [
     {
+      "path": "/api/cron/crm-reminders",
+      "schedule": "30 1 * * *"
+    },
+    {
       "path": "/api/cron/daily-digest",
       "schedule": "0 2 * * 1-5"
     },
@@ -33,6 +37,14 @@
     {
       "path": "/api/cron/customer-mail",
       "schedule": "* * * * *"
+    },
+    {
+      "path": "/api/cron/ai-intake",
+      "schedule": "*/5 * * * *"
+    },
+    {
+      "path": "/api/cron/sheet-sync",
+      "schedule": "*/10 1-11 * * 1-6"
     }
   ]
 }

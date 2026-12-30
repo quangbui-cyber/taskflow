@@ -1,6 +1,8 @@
 import { PrismaClient } from "@prisma/client";
 import bcrypt from "bcryptjs";
+import { STORED_FEATURES } from "../lib/accountFeatures";
 import { MIN_PASSWORD_LENGTH } from "../lib/password";
+import { seedQuotationTemplates } from "./quotationTemplateSeeds";
 
 const prisma = new PrismaClient();
 const DEFAULT_PASSWORD = "gasangtao1810";
@@ -214,6 +216,8 @@ function assertLocalDatabase() {
 
 async function cleanDatabase() {
   await prisma.$transaction([
+    prisma.quotationTemplateProposal.deleteMany(),
+    prisma.quotationTemplate.deleteMany(),
     prisma.notification.deleteMany(),
     prisma.recognition.deleteMany(),
     prisma.comment.deleteMany(),
@@ -244,7 +248,7 @@ async function seedAdminOnly() {
   const admin = await prisma.user.upsert({
     where: { email },
     update: { name, role: "ADMIN", passwordHash },
-    create: { name, email, role: "ADMIN", passwordHash },
+    create: { name, email, role: "ADMIN", passwordHash, enabledFeatures: [...STORED_FEATURES] },
   });
   console.log(`Tài khoản Admin đã sẵn sàng: ${admin.email}`);
 }
@@ -268,6 +272,7 @@ async function main() {
         email: definition.email,
         role: definition.role,
         passwordHash,
+        enabledFeatures: definition.role === "ADMIN" ? [...STORED_FEATURES] : [],
       },
       select: { id: true, name: true, email: true },
     });
@@ -279,6 +284,8 @@ async function main() {
     if (!user) throw new Error(`Missing seeded user: ${key}`);
     return user.id;
   };
+
+  await seedQuotationTemplates(prisma, userId("admin"));
 
   await Promise.all([
     prisma.user.update({ where: { id: userId("lan") }, data: { managerId: userId("admin") } }),
@@ -558,7 +565,7 @@ async function main() {
       role: user.role,
     }))
   );
-  console.log(`Đã tạo ${USERS.length} tài khoản và ${PROJECTS.length} dự án.`);
+  console.log(`Đã tạo ${USERS.length} tài khoản, ${PROJECTS.length} dự án và template báo giá Teambuilding.`);
 }
 
 main()

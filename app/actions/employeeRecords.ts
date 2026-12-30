@@ -2,7 +2,7 @@
 
 import bcrypt from "bcryptjs";
 import { revalidatePath } from "next/cache";
-import { requireAdmin, requireUser } from "@/lib/auth";
+import { requireUser } from "@/lib/auth";
 import { BIRTHDAY_TEST_EMAIL, buildBirthdayEmail } from "@/lib/birthdayEmail";
 import { isEmailConfigured, sendEmail } from "@/lib/email";
 import { passwordLengthError } from "@/lib/password";
@@ -12,13 +12,14 @@ import {
   GENDERS,
   birthdayFromDateOfBirth,
   canManageHr,
+  newEmployeeRole,
   normalizeIdNumber,
   normalizePersonName,
   normalizePhone,
   parseHrDate,
 } from "@/lib/employeeRecords";
 
-export type EmployeeRecordState = { error?: string; success?: string };
+export type EmployeeRecordState = { error?: string; success?: string; userId?: string };
 
 const genderKeys = new Set<string>(GENDERS.map((gender) => gender.key));
 
@@ -64,7 +65,7 @@ function parseRecordFields(formData: FormData): RecordFields | { error: string }
   };
 }
 
-/** HR/Admin lưu hồ sơ nhân sự của một tài khoản đang hoạt động. */
+/** HR/Admin lưu hồ sơ nhân sự, kể cả của người đã bị khoá tài khoản. */
 export async function saveEmployeeRecord(
   _previous: EmployeeRecordState,
   formData: FormData
@@ -78,10 +79,10 @@ export async function saveEmployeeRecord(
   const { dateOfBirth } = fields;
 
   const target = await prisma.user.findFirst({
-    where: { id: userId, isActive: true, deletedAt: null },
-    select: { id: true, birthday: true },
+    where: { id: userId, deletedAt: null },
+    select: { id: true },
   });
-  if (!target) return { error: "Không tìm thấy nhân sự đang hoạt động." };
+  if (!target) return { error: "Không tìm thấy nhân sự." };
 
   const data = { ...fields, updatedById: user.id };
   await prisma.$transaction([
@@ -90,8 +91,8 @@ export async function saveEmployeeRecord(
       create: { userId: target.id, ...data },
       update: data,
     }),
-    // Ngày sinh từ HR điền luôn sinh nhật (ngày/tháng) nếu người đó chưa tự khai.
-    ...(dateOfBirth && !target.birthday
+    // Hồ sơ nhân sự là nguồn chính của ngày sinh.
+    ...(dateOfBirth
       ? [
           prisma.user.update({
             where: { id: target.id },
@@ -131,21 +132,21 @@ export async function createEmployee(
   }
 
   const passwordHash = await bcrypt.hash(password, 10);
-  await prisma.user.create({
+  const created = await prisma.user.create({
     data: {
       name: fields.fullName,
       email,
       passwordHash,
-      role: "USER",
+      role: newEmployeeRole(user, formData.get("role")),
       birthday: fields.dateOfBirth ? birthdayFromDateOfBirth(fields.dateOfBirth) : null,
       employeeRecord: { create: { ...fields, updatedById: user.id } },
     },
+    select: { id: true },
   });
 
   revalidatePath("/hr");
-  revalidatePath("/admin");
   revalidatePath("/");
-  return { success: `Đã tạo nhân sự ${fields.fullName}.` };
+  return { success: `Đã tạo nhân sự ${fields.fullName}.`, userId: created.id };
 }
 
 /** Gửi thử thư sinh nhật về chính hộp thư của người bấm; chỉ một tài khoản được phép. */
@@ -157,33 +158,4 @@ export async function sendBirthdayTestEmail(): Promise<EmployeeRecordState> {
   if (!isEmailConfigured()) return { error: "Chưa cấu hình SMTP trên máy chủ." };
   const result = await sendEmail(buildBirthdayEmail(user.name, user.email));
   return result.ok ? { success: `Đã gửi thử về ${user.email}.` } : { error: result.error };
-}
-
-/** Admin đặt lại danh sách người phụ trách nhân sự. */
-export async function setHrManagers(userIds: string[]): Promise<EmployeeRecordState> {
-  await requireAdmin();
-  if (
-    !Array.isArray(userIds) ||
-    userIds.length > 20 ||
-    userIds.some((id) => typeof id !== "string" || !id)
-  ) {
-    return { error: "Danh sách người phụ trách không hợp lệ." };
-  }
-  const ids = [...new Set(userIds)];
-  const users = await prisma.user.findMany({
-    where: { id: { in: ids }, isActive: true, deletedAt: null },
-    select: { id: true },
-  });
-  if (users.length !== ids.length) {
-    return { error: "Có tài khoản không tồn tại hoặc đã bị vô hiệu hoá." };
-  }
-  await prisma.$transaction([
-    prisma.user.updateMany({
-      where: { isHrManager: true, id: { notIn: ids } },
-      data: { isHrManager: false },
-    }),
-    prisma.user.updateMany({ where: { id: { in: ids } }, data: { isHrManager: true } }),
-  ]);
-  revalidatePath("/hr");
-  return { success: "Đã lưu người phụ trách nhân sự." };
 }

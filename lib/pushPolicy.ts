@@ -1,4 +1,6 @@
 import { ECDH } from "node:crypto";
+import { notificationLink } from "@/lib/notificationLink";
+import { ownerHref } from "./workOwner";
 
 export type PushRegistration = {
   endpoint: string;
@@ -37,15 +39,13 @@ export function parsePushRegistration(value: unknown): PushRegistration | null {
   }
 }
 
-export function notificationDestination(data: { type?: string; projectId?: string; taskId?: string; recognitionId?: string; meetingId?: string }) {
-  if (data.type?.startsWith("LEAVE_")) return "/leave";
-  if (data.type?.startsWith("FINANCE_") && data.projectId) {
-    return `/projects/${encodeURIComponent(data.projectId)}?tab=finance`;
-  }
-  if (data.recognitionId) return `/recognition?focus=${encodeURIComponent(data.recognitionId)}#recognition-${encodeURIComponent(data.recognitionId)}`;
-  if (data.meetingId && data.type === "MEETING_RECAP_PROMPT") return `/meetings/${encodeURIComponent(data.meetingId)}/recap?record=1`;
-  if (data.meetingId && data.type?.startsWith("MEETING_RECAP_")) return `/meetings/${encodeURIComponent(data.meetingId)}/recap`;
-  if (data.meetingId) return `/meetings?focus=${encodeURIComponent(data.meetingId)}#meeting-${encodeURIComponent(data.meetingId)}`;
-  if (data.projectId) return `/projects/${encodeURIComponent(data.projectId)}${data.taskId ? `?task=${encodeURIComponent(data.taskId)}` : ""}`;
-  return "/notifications";
+export function notificationDestination(data: { type?: string; projectId?: string; taskId?: string; recognitionId?: string; meetingId?: string; clientId?: string; opportunityId?: string }) {
+  // Thông báo CRM (cơ hội / khách) mở đúng trang của đối tượng đó; còn lại dùng bảng đường dẫn chung.
+  const crmOwner = data.opportunityId
+    ? { kind: "OPPORTUNITY" as const, id: data.opportunityId }
+    : data.clientId
+      ? { kind: "CLIENT" as const, id: data.clientId }
+      : null;
+  if (crmOwner && !data.projectId) return ownerHref(crmOwner, data.taskId);
+  return notificationLink(data) ?? "/notifications";
 }

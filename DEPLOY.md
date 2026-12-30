@@ -1,6 +1,7 @@
 # Hướng dẫn đưa TaskFlow lên mạng cho cả công ty dùng
 
 Mục tiêu: 30 nhân viên truy cập app qua một địa chỉ web, dữ liệu chung một nơi.
+
 Cách làm dưới đây dùng **Vercel** (chạy app) + **Neon** (database PostgreSQL). Chi phí gói
 miễn phí là đủ cho 30 người; tổng thời gian làm khoảng 30–45 phút.
 
