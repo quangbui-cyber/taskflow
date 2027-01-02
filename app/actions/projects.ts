@@ -1,5 +1,6 @@
 "use server";
 
+import { externalTaskNeedsReassignment, hasOpenExternalAssignment } from "@/lib/workload/taskExecutionParty";
 import { Prisma } from "@prisma/client";
 import { revalidatePath } from "next/cache";
 import { queueChatMemberSync } from "@/lib/projectChatSync";
@@ -591,7 +592,8 @@ export async function removeMember(projectId: string, memberUserId: string) {
   if (project.ownerId !== user.id && user.id !== memberUserId) return;
   if (memberUserId === project.ownerId) return; // không xoá được chủ project
 
-  await prisma.$transaction(async (tx) => {
+  const removed = await prisma.$transaction(async (tx) => {
+    if (await hasOpenExternalAssignment(tx, memberUserId, projectId)) return false;
     const projectTasks = await tx.task.findMany({
       where: { projectId },
       select: { id: true },
@@ -599,7 +601,7 @@ export async function removeMember(projectId: string, memberUserId: string) {
     const taskIds = projectTasks.map((task) => task.id);
 
     await tx.task.updateMany({
-      where: { projectId, assigneeId: memberUserId },
+      where: { projectId, assigneeId: memberUserId, executionParty: "COMPANY" },
       data: { assigneeId: null },
     });
 
@@ -616,7 +618,9 @@ export async function removeMember(projectId: string, memberUserId: string) {
     await tx.projectMember.deleteMany({
       where: { projectId, userId: memberUserId },
     });
+    return true;
   });
+  if (!removed) return { error: externalTaskNeedsReassignment };
   queueDriveSharingSync(projectId);
 
   revalidatePath(`/projects/${projectId}`);

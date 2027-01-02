@@ -1,3 +1,4 @@
+import { taskReviewEntryEnabled } from "@/lib/workload/taskReview";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { notFound } from "next/navigation";
@@ -150,6 +151,7 @@ export default async function ClientProfilePage({ params, searchParams }: {
   };
   const task: TaskDTO | null = selectedTask ? {
     id: selectedTask.id, title: selectedTask.title, description: selectedTask.description, result: selectedTask.result, status: selectedTask.status, priority: selectedTask.priority,
+    executionParty: selectedTask.executionParty, externalPartyName: selectedTask.externalPartyName,
     startDate: selectedTask.startDate?.toISOString() ?? null, dueDate: selectedTask.dueDate?.toISOString() ?? null, order: selectedTask.order, assigneeId: selectedTask.assigneeId, creator: selectedTask.creator,
     completedAt: selectedTask.completedAt?.toISOString() ?? null, createdAt: selectedTask.createdAt.toISOString(), updatedAt: selectedTask.updatedAt.toISOString(),
     comments: selectedTask.comments.map((comment) => ({ id: comment.id, body: comment.body, mentions: parseCommentMentions(comment.mentions, comment.body), createdAt: comment.createdAt.toISOString(), author: comment.author })),
@@ -313,6 +315,6 @@ export default async function ClientProfilePage({ params, searchParams }: {
         </div>
       </div></ClientEditSession>
     </main>
-    {task && selectedTask && <CrmTaskDialog key={task.id} task={task} members={members} currentUserId={user.id} closeHref={closeHref} canEdit={crmCan(actor, "EDIT_TASK", { kind: "TASK", owner: resource, assigneeId: selectedTask.assigneeId, creatorId: selectedTask.creatorId })} canDelete={canAssign} canAssign={canAssign} />}
+    {task && selectedTask && <CrmTaskDialog reviewEnabled={await taskReviewEntryEnabled(prisma)} key={task.id} task={task} members={members} currentUserId={user.id} closeHref={closeHref} canEdit={crmCan(actor, "EDIT_TASK", { kind: "TASK", owner: resource, assigneeId: selectedTask.assigneeId, creatorId: selectedTask.creatorId })} canDelete={canAssign} canAssign={canAssign} />}
   </div>;
 }

@@ -18,7 +18,7 @@ import { getActiveSeason } from "@/lib/seasonServer";
 import Avatar from "@/components/Avatar";
 import MobileSidebarMenu from "@/components/MobileSidebarMenu";
 import { canViewRevenue } from "@/lib/auth";
-import { creativeEnabled, financeEnabled, meetingsEnabled } from "@/lib/features";
+import { creativeEnabled, financeEnabled, meetingsEnabled, workloadEnabled } from "@/lib/features";
 import { crmAllowed } from "@/lib/crm/access";
 import {
   HUBS,
@@ -150,6 +150,7 @@ export default async function Sidebar({
     showDossiers: canViewDossiers(user.role ?? ""),
     showHr: canManageHr(user),
     showCreative: creativeEnabled(),
+    showWorkload: workloadEnabled(),
     showMail: user.role === "ADMIN",
   };
   const activeHub = activeProjectId ? "projects" : hubForSection(activeSection)?.key;

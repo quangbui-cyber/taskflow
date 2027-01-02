@@ -8,81 +8,110 @@ datasource db {
 }
 
 model User {
-  id                       String                   @id @default(cuid())
-  email                    String                   @unique
-  googleSub                String?                  @unique
-  googleMeetToken          String? // refresh token Google (đã mã hoá) để tạo link Meet; null = chưa kết nối
-  googleToken              String? // refresh token Google Workspace (đã mã hoá): gửi email, tạo nhóm Chat; null = chưa kết nối
-  googleEmail              String? // tài khoản Google đã kết nối (trùng email đăng nhập)
-  googleScopes             String[]                 @default([]) // quyền người dùng đã cho phép
-  createdChatSpaces        Project[]                @relation("ProjectChatSpaceCreator")
-  name                     String
-  avatarUrl                String?
-  passwordHash             String
-  sessionVersion           Int                      @default(0)
-  role                     String                   @default("USER") // "ADMIN" | "ACCOUNT" | "ACCOUNTANT" | "USER"
-  isActive                 Boolean                  @default(true)
-  deactivatedAt            DateTime?
+  workRoleAssignments ProjectWorkRole[]
+  sheetLinksCreated SheetLink[] @relation("SheetLinkCreator")
+  scenarioLines              ScenarioCapacityLine[]       @relation("ScenarioLineExisting")
+  scenarioRealizations       ScenarioRealization[]        @relation("ScenarioActualUser")
+  scenarioConfirmations      ScenarioRealization[]        @relation("ScenarioActualConfirmer")
+  demandConfirmations        DemandSourceMatch[]
+  workloadPolicyDrafts       WorkloadPolicyDraft[]
+  workloadTaskPlanProposals  TaskPlanProposal[]
+  workloadPlanningDrafts     PlanningDraft[]
+  workloadDraftOrigins       DraftChange[]
+  workloadDraftApprovals     DraftApproval[]
+  workloadRevisionOrigins    TaskPlanRevision[]           @relation("WorkloadRevisionAuthor")
+  workloadRevisionApprovals  TaskPlanRevision[]           @relation("WorkloadRevisionApprover")
+  workloadSupportReviews     SupportReview[]
+  workloadSupportSignals     SupportSignal[]
+  workloadAssignmentRequests AssignmentRequest[]
+  workloadHandoversFrom      HandoverIntent[]             @relation("WorkloadHandoverFrom")
+  workloadHandoversTo        HandoverIntent[]             @relation("WorkloadHandoverTo")
+  workloadHandoversApproved  HandoverIntent[]             @relation("WorkloadHandoverApprover")
+  workloadHandoverOrigins    HandoverIntent[]             @relation("WorkloadHandoverAuthor")
+  workloadTaskParticipations TaskParticipation[]
+  workloadParticipations     WorkloadParticipation[]
+  workloadStaffLevels        WorkloadStaffLevelHistory[]
+  workloadCapacityOverrides  WorkloadCapacityOverride[]
+  workloadTeamGrants         WorkloadTeamManager[]
+  workloadProgramGrants      WorkloadProgramCoordinator[]
+  workloadAudits             WorkloadAudit[]
+  timelineTemplates          TimelineTemplate[]
+  taskStepTemplates          TaskStepTemplate[]
+  id                         String                       @id @default(cuid())
+  email                      String                       @unique
+  googleSub                  String?                      @unique
+  googleMeetToken            String? // refresh token Google (đã mã hoá) để tạo link Meet; null = chưa kết nối
+  googleToken                String? // refresh token Google Workspace (đã mã hoá): gửi email, tạo nhóm Chat; null = chưa kết nối
+  googleEmail                String? // tài khoản Google đã kết nối (trùng email đăng nhập)
+  googleScopes               String[]                     @default([]) // quyền người dùng đã cho phép
+  createdChatSpaces          Project[]                    @relation("ProjectChatSpaceCreator")
+  name                       String
+  avatarUrl                  String?
+  passwordHash               String
+  sessionVersion             Int                          @default(0)
+  role                       String                       @default("USER") // "ADMIN" | "ACCOUNT" | "ACCOUNTANT" | "USER"
+  isActive                   Boolean                      @default(true)
+  deactivatedAt              DateTime?
   // Xoá tài khoản chỉ đánh dấu dòng này để tên vẫn còn trên dự án đã đóng,
   // task đã xong và bình luận; tài khoản bị ẩn khỏi danh sách và không đăng nhập được.
-  deletedAt                DateTime?
-  managerId                String? // người quản lý trực tiếp
-  manager                  User?                    @relation("TeamManager", fields: [managerId], references: [id], onDelete: SetNull)
-  reports                  User[]                   @relation("TeamManager") // nhân viên dưới quyền
-  createdAt                DateTime                 @default(now())
-  memberships              ProjectMember[]
-  ownedProjects            Project[]                @relation("ProjectOwner")
-  assignedTasks            Task[]                   @relation("TaskAssignee")
-  createdTasks             Task[]                   @relation("TaskCreator")
-  comments                 Comment[]
-  notifications            Notification[]
-  pushSubscriptions        PushSubscription[]
-  taskFollows              TaskFollower[]
-  accountProfile           Account?
-  groupMemberships         MemberGroupMember[]
-  uploadedFiles            ProjectFile[]            @relation("ProjectFileUploader")
-  uploadedTaskFiles        TaskFile[]               @relation("TaskFileUploader")
-  recognitionsSent         Recognition[]            @relation("RecognitionSender")
-  recognitionsReceived     Recognition[]            @relation("RecognitionRecipient")
-  recognitionComments      RecognitionComment[]
-  projectWishes            ProjectWish[]
-  organizedMeetings        Meeting[]                @relation("MeetingOrganizer")
-  recordedMeetings         Meeting[]                @relation("MeetingRecorder")
-  meetingInvites           MeetingAttendee[]
-  createdMeetingRecaps     MeetingRecap[]           @relation("MeetingRecapCreator")
-  recapActionItems         MeetingRecapActionItem[] @relation("MeetingRecapActionOwner")
-  recapRecipientOf         MeetingRecapRecipient[]  @relation("MeetingRecapRecipientUser")
-  recapRecipientsAdded     MeetingRecapRecipient[]  @relation("MeetingRecapRecipientAdder")
-  recapGlossaryTerms       RecapGlossaryTerm[]      @relation("RecapGlossaryCreator")
-  kpiPlanChanges           KpiPlanChange[]
-  uploadedDocuments        DocumentFile[]           @relation("DocumentFileUploader")
-  createdDocumentLinks     DocumentLink[]           @relation("DocumentLinkCreator")
-  annualLeaveDays          Float                    @default(12) // số ngày phép năm do Admin đặt
+  deletedAt                  DateTime?
+  managerId                  String? // người quản lý trực tiếp
+  manager                    User?                        @relation("TeamManager", fields: [managerId], references: [id], onDelete: SetNull)
+  reports                    User[]                       @relation("TeamManager") // nhân viên dưới quyền
+  createdAt                  DateTime                     @default(now())
+  memberships                ProjectMember[]
+  ownedProjects              Project[]                    @relation("ProjectOwner")
+  assignedTasks              Task[]                       @relation("TaskAssignee")
+  createdTasks               Task[]                       @relation("TaskCreator")
+  comments                   Comment[]
+  notifications              Notification[]
+  pushSubscriptions          PushSubscription[]
+  taskFollows                TaskFollower[]
+  accountProfile             Account?
+  groupMemberships           MemberGroupMember[]
+  uploadedFiles              ProjectFile[]                @relation("ProjectFileUploader")
+  uploadedTaskFiles          TaskFile[]                   @relation("TaskFileUploader")
+  recognitionsSent           Recognition[]                @relation("RecognitionSender")
+  recognitionsReceived       Recognition[]                @relation("RecognitionRecipient")
+  recognitionComments        RecognitionComment[]
+  projectWishes              ProjectWish[]
+  organizedMeetings          Meeting[]                    @relation("MeetingOrganizer")
+  recordedMeetings           Meeting[]                    @relation("MeetingRecorder")
+  meetingInvites             MeetingAttendee[]
+  createdMeetingRecaps       MeetingRecap[]               @relation("MeetingRecapCreator")
+  recapActionItems           MeetingRecapActionItem[]     @relation("MeetingRecapActionOwner")
+  recapRecipientOf           MeetingRecapRecipient[]      @relation("MeetingRecapRecipientUser")
+  recapRecipientsAdded       MeetingRecapRecipient[]      @relation("MeetingRecapRecipientAdder")
+  recapGlossaryTerms         RecapGlossaryTerm[]          @relation("RecapGlossaryCreator")
+  kpiPlanChanges             KpiPlanChange[]
+  uploadedDocuments          DocumentFile[]               @relation("DocumentFileUploader")
+  createdDocumentLinks       DocumentLink[]               @relation("DocumentLinkCreator")
+  annualLeaveDays            Float                        @default(12) // số ngày phép năm do Admin đặt
   // Ngày sinh (chỉ dùng ngày/tháng để báo sinh nhật trên trang chủ); null = chưa khai.
-  birthday                 DateTime?                @db.Date
+  birthday                   DateTime?                    @db.Date
   // Phụ trách nhân sự: xem và sửa Hồ sơ nhân sự của mọi người (Admin luôn có quyền).
-  isHrManager              Boolean                  @default(false)
-  employeeRecord           EmployeeRecord?          @relation("EmployeeRecordOwner")
-  updatedEmployeeRecords   EmployeeRecord[]         @relation("EmployeeRecordUpdater")
+  isHrManager                Boolean                      @default(false)
+  employeeRecord             EmployeeRecord?              @relation("EmployeeRecordOwner")
+  updatedEmployeeRecords     EmployeeRecord[]             @relation("EmployeeRecordUpdater")
   // Quản lý nghỉ phép: duyệt đơn của người chưa có quản lý, nhận thông báo kết quả mọi đơn
-  isLeaveManager           Boolean                  @default(false)
-  leaveRequests            LeaveRequest[]           @relation("LeaveRequester")
-  leaveDecisions           LeaveRequest[]           @relation("LeaveDecider")
-  leaveAdjustments         LeaveUsageAdjustment[]
-  icApprovals              Project[]                @relation("ProjectIcApprover")
-  acApprovals              Project[]                @relation("ProjectAcApprover")
-  createdSuppliers         Supplier[]               @relation("SupplierCreator")
-  updatedSuppliers         Supplier[]               @relation("SupplierUpdater")
-  extensionTokens          ExtensionToken[]
-  createdFinanceSheets     FinanceSheet[]           @relation("FinanceSheetCreator")
-  updatedFinanceSheets     FinanceSheet[]           @relation("FinanceSheetUpdater")
-  submittedFinanceSheets   FinanceSheet[]           @relation("FinanceSheetSubmitter")
-  approvedFinanceSheets    FinanceSheet[]           @relation("FinanceSheetApprover")
-  financeApprovalEvents    FinanceApprovalEvent[]
-  creativeArticlesReviewed CreativeArticle[]        @relation("CreativeArticleReviewer")
-  articleReads             ArticleReader[]
-  mailCampaigns            MailCampaign[]           @relation("MailCampaignCreator")
-  mailCampaignEvents       MailCampaignEvent[]      @relation("MailCampaignEventUser")
+  isLeaveManager             Boolean                      @default(false)
+  leaveRequests              LeaveRequest[]               @relation("LeaveRequester")
+  leaveDecisions             LeaveRequest[]               @relation("LeaveDecider")
+  leaveAdjustments           LeaveUsageAdjustment[]
+  icApprovals                Project[]                    @relation("ProjectIcApprover")
+  acApprovals                Project[]                    @relation("ProjectAcApprover")
+  createdSuppliers           Supplier[]                   @relation("SupplierCreator")
+  updatedSuppliers           Supplier[]                   @relation("SupplierUpdater")
+  extensionTokens            ExtensionToken[]
+  createdFinanceSheets       FinanceSheet[]               @relation("FinanceSheetCreator")
+  updatedFinanceSheets       FinanceSheet[]               @relation("FinanceSheetUpdater")
+  submittedFinanceSheets     FinanceSheet[]               @relation("FinanceSheetSubmitter")
+  approvedFinanceSheets      FinanceSheet[]               @relation("FinanceSheetApprover")
+  financeApprovalEvents      FinanceApprovalEvent[]
+  creativeArticlesReviewed   CreativeArticle[]            @relation("CreativeArticleReviewer")
+  articleReads               ArticleReader[]
+  mailCampaigns              MailCampaign[]               @relation("MailCampaignCreator")
+  mailCampaignEvents         MailCampaignEvent[]          @relation("MailCampaignEventUser")
   ownedDossiers            Dossier[]                @relation("DossierOwner")
   createdDossiers          Dossier[]                @relation("DossierCreator")
   uploadedDossierFiles     DossierFile[]            @relation("DossierFileUploader")
@@ -135,36 +164,41 @@ enum ProjectCategory {
 }
 
 model Project {
-  id                  String          @id @default(cuid())
+  workRoleAssignments ProjectWorkRole[]
+  sheetLink SheetLink?
+  timelineGroups      TaskTimelineGroup[]
+  milestones          ProjectMilestone[]
+  calendarVersions    WorkCalendarVersion[]
+  id                  String                @id @default(cuid())
   name                String
   description         String?
-  category            ProjectCategory @default(CLIENT)
-  purchaseOrderNumber String?         @unique
-  color               String          @default("#6366f1")
-  status              String          @default("BIDDING") // "BIDDING" | "ON_PROCESS" | "PENDING" | "DONE" | "CANCEL" | "FAIL"
-  type                String          @default("OTHER") // "TEAMBUILDING" | "MICE" | "ACTIVATION" | "EVENT" | "PUR" | "OTHER"
+  category            ProjectCategory       @default(CLIENT)
+  purchaseOrderNumber String?               @unique
+  color               String                @default("#6366f1")
+  status              String                @default("BIDDING") // "BIDDING" | "ON_PROCESS" | "PENDING" | "DONE" | "CANCEL" | "FAIL"
+  type                String                @default("OTHER") // "TEAMBUILDING" | "MICE" | "ACTIVATION" | "EVENT" | "PUR" | "OTHER"
   executionStartAt    DateTime? // ngày bắt đầu thực hiện (chạy event)
   executionEndAt      DateTime? // ngày kết thúc — null nếu chỉ 1 ngày
-  revenue             Float           @default(0) // doanh thu dự kiến/thực tế (VND)
+  revenue             Float                 @default(0) // doanh thu dự kiến/thực tế (VND)
   googleChatSpaceName String? // "spaces/AAAA…" — nhóm Google Chat của dự án do app tạo
   googleChatSpaceUri  String? // link mở nhóm (https://chat.google.com/room/…)
   googleChatSpaceById String?
-  googleChatSpaceBy   User?           @relation("ProjectChatSpaceCreator", fields: [googleChatSpaceById], references: [id], onDelete: SetNull)
+  googleChatSpaceBy   User?                 @relation("ProjectChatSpaceCreator", fields: [googleChatSpaceById], references: [id], onDelete: SetNull)
   ownerId             String
-  owner               User            @relation("ProjectOwner", fields: [ownerId], references: [id], onDelete: Cascade)
+  owner               User                  @relation("ProjectOwner", fields: [ownerId], references: [id], onDelete: Cascade)
   clientId            String?
-  client              Client?         @relation(fields: [clientId], references: [id], onDelete: SetNull)
+  client              Client?               @relation(fields: [clientId], references: [id], onDelete: SetNull)
   accountId           String?
-  account             Account?        @relation(fields: [accountId], references: [id], onDelete: SetNull)
+  account             Account?              @relation(fields: [accountId], references: [id], onDelete: SetNull)
   responsibleTeamId   String?
-  responsibleTeam     SalesTeam?      @relation(fields: [responsibleTeamId], references: [id], onDelete: SetNull)
+  responsibleTeam     SalesTeam?            @relation(fields: [responsibleTeamId], references: [id], onDelete: SetNull)
   responsibleGroupId  String?
-  responsibleGroup    MemberGroup?    @relation(fields: [responsibleGroupId], references: [id], onDelete: SetNull)
+  responsibleGroup    MemberGroup?          @relation(fields: [responsibleGroupId], references: [id], onDelete: SetNull)
   // Người duyệt IC và AC đặt riêng cho từng dự án (có thể là hai người khác nhau).
   icApproverId        String?
-  icApprover          User?           @relation("ProjectIcApprover", fields: [icApproverId], references: [id], onDelete: SetNull)
+  icApprover          User?                 @relation("ProjectIcApprover", fields: [icApproverId], references: [id], onDelete: SetNull)
   acApproverId        String?
-  acApprover          User?           @relation("ProjectAcApprover", fields: [acApproverId], references: [id], onDelete: SetNull)
+  acApprover          User?                 @relation("ProjectAcApprover", fields: [acApproverId], references: [id], onDelete: SetNull)
   members             ProjectMember[]
   wishes              ProjectWish[]
   tasks               Task[]
@@ -174,7 +208,7 @@ model Project {
   financeSheets       FinanceSheet[]
   onProcessAt         DateTime? // thời điểm đầu tiên chuyển sang ON_PROCESS - dùng ghi nhận doanh thu
   completedAt         DateTime? // thời điểm chuyển sang DONE
-  createdAt           DateTime        @default(now())
+  createdAt           DateTime              @default(now())
 
   sourceOpportunityId String?          @unique
   sourceOpportunity   Opportunity?     @relation("ProjectSourceOpportunity", fields: [sourceOpportunityId], references: [id], onDelete: SetNull)
@@ -459,15 +493,19 @@ model Account {
 
 // Team kinh doanh — dùng nhóm các Account để theo dõi hiệu suất
 model SalesTeam {
-  id         String          @id @default(cuid())
-  name       String          @unique
-  createdAt  DateTime        @default(now())
-  accounts   Account[]
-  projects   Project[]
+  resourceScenarios ResourceScenario[]
+  demandPlans       DemandPlanRow[]
+  workloadPrograms  WorkloadProgram[]
+  workloadManagers  WorkloadTeamManager[]
+  id                String                @id @default(cuid())
+  name              String                @unique
+  createdAt         DateTime              @default(now())
+  accounts          Account[]
+  projects          Project[]
   // Trưởng team: Account được quyền chia KPI team xuống từng Account
-  leaderId   String?         @unique
-  leader     Account?        @relation("SalesTeamLeader", fields: [leaderId], references: [id], onDelete: SetNull)
-  kpiTargets KpiTeamTarget[]
+  leaderId          String?               @unique
+  leader            Account?              @relation("SalesTeamLeader", fields: [leaderId], references: [id], onDelete: SetNull)
+  kpiTargets        KpiTeamTarget[]
 
   clientTeam       Client[]         @relation("ClientTeam")
   crmManagedTeam   CrmTeamManager[] @relation("CrmManagedTeam")
@@ -591,29 +629,56 @@ model ProjectFile {
 }
 
 model Task {
-  id              String                  @id @default(cuid())
-  title           String
-  description     String?
-  result          String? // kết quả/bàn giao sau khi hoàn thành công việc
-  status          String                  @default("TODO") // "TODO" | "IN_PROGRESS" | "DONE" | "CANCELLED"
-  priority        String                  @default("MEDIUM") // "LOW" | "MEDIUM" | "HIGH"
-  startDate       DateTime? // thời gian bắt đầu dự kiến; cùng ngày và trước dueDate
-  dueDate         DateTime?
-  completedAt     DateTime? // thời điểm chuyển sang DONE — dùng tính đúng hạn/trễ hạn
-  order           Float                   @default(0)
-  projectId       String?
-  project         Project?                @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  assigneeId      String?
-  assignee        User?                   @relation("TaskAssignee", fields: [assigneeId], references: [id], onDelete: SetNull)
-  creatorId       String
-  creator         User                    @relation("TaskCreator", fields: [creatorId], references: [id], onDelete: Cascade)
-  comments        Comment[]
-  followers       TaskFollower[]
-  notifications   Notification[]
-  files           TaskFile[]
-  recapActionItem MeetingRecapActionItem? // việc cần làm trong biên bản họp đã tạo ra task này
-  createdAt       DateTime                @default(now())
-  updatedAt       DateTime                @updatedAt
+  sheetRowLink SheetRowLink?
+  executionParty        TaskExecutionParty        @default(COMPANY)
+  externalPartyName     String?
+  reviewApproverName    String?
+  reviewCycleId         String?
+  reviewStartedAt       DateTime?
+  reviewTransitions     TaskReviewTransition[]
+  workloadPlanProposals TaskPlanProposal[]
+  workloadDraftChanges  DraftChange[]
+  workloadPlanRevisions TaskPlanRevision[]
+  workloadHandovers     HandoverIntent[]
+  workTypeCode          String?
+  workloadParticipants  TaskParticipation[]
+  workloadScopeLinks    ScopeTask[]
+  milestoneConstraints  MilestoneTaskConstraint[]
+  plannedStartOn        DateTime?                 @db.Date
+  plannedEndOn          DateTime?                 @db.Date
+  planningVersion       Int                       @default(0)
+  parentTaskId          String?
+  parentTask            Task?                     @relation("TaskParent", fields: [parentTaskId], references: [id], onDelete: NoAction)
+  subtasks              Task[]                    @relation("TaskParent")
+  shellFrom             DateTime?                 @db.Date
+  parentDatesMode       ParentDatesMode?
+  timelineGroupId       String?
+  timelineGroup         TaskTimelineGroup?        @relation(fields: [timelineGroupId], references: [id], onDelete: SetNull)
+  timelineSuccessors    TaskDependency[]          @relation("TimelinePredecessor")
+  timelinePredecessors  TaskDependency[]          @relation("TimelineSuccessor")
+  id                    String                    @id @default(cuid())
+  title                 String
+  description           String?
+  result                String? // kết quả/bàn giao sau khi hoàn thành công việc
+  status                String                    @default("TODO") // includes optional Workload review states
+  priority              String                    @default("MEDIUM") // "LOW" | "MEDIUM" | "HIGH"
+  startDate             DateTime? // thời gian bắt đầu dự kiến; cùng ngày và trước dueDate
+  dueDate               DateTime?
+  completedAt           DateTime? // thời điểm chuyển sang DONE — dùng tính đúng hạn/trễ hạn
+  order                 Float                     @default(0)
+  projectId             String?
+  project               Project?                  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  assigneeId            String?
+  assignee              User?                     @relation("TaskAssignee", fields: [assigneeId], references: [id], onDelete: SetNull)
+  creatorId             String
+  creator               User                      @relation("TaskCreator", fields: [creatorId], references: [id], onDelete: Cascade)
+  comments              Comment[]
+  followers             TaskFollower[]
+  notifications         Notification[]
+  files                 TaskFile[]
+  recapActionItem       MeetingRecapActionItem? // việc cần làm trong biên bản họp đã tạo ra task này
+  createdAt             DateTime                  @default(now())
+  updatedAt             DateTime                  @updatedAt
 
   opportunityId       String?
   opportunity         Opportunity?      @relation("TaskOpportunity", fields: [opportunityId], references: [id], onDelete: Cascade)
@@ -631,6 +696,10 @@ model Task {
 
   @@index([opportunityId, status])
   @@index([clientId, status])
+  @@index([projectId, plannedStartOn, plannedEndOn])
+  @@index([timelineGroupId])
+  @@index([status, reviewStartedAt])
+  @@index([parentTaskId])
 }
 
 // Tệp đính kèm của task — BRIEF khi giao việc, RESULT khi bàn giao kết quả
@@ -1777,6 +1846,1039 @@ model CareCampaignTask {
   @@index([touchpointId])
 }
 
+enum TimelineGroupKind {
+  PHASE
+  SCOPE
+}
+
+enum TimelineDependencyType {
+  FS
+  SS
+  FF
+  SF
+}
+
+enum EventTemplateKind {
+  CONFERENCE
+  LAUNCH
+  ROADSHOW
+  GALA
+  ACTIVATION
+  OTHER
+}
+
+model TaskTimelineGroup {
+  sheetRowLink SheetRowLink?
+  id        String              @id @default(cuid())
+  projectId String
+  project   Project             @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  parentId  String?
+  parent    TaskTimelineGroup?  @relation("TimelineGroupParent", fields: [parentId], references: [id], onDelete: NoAction)
+  children  TaskTimelineGroup[] @relation("TimelineGroupParent")
+  kind      TimelineGroupKind
+  name      String
+  sortOrder Int                 @default(0)
+  version   Int                 @default(1)
+  tasks     Task[]
+
+  @@index([projectId, parentId, sortOrder])
+}
+
+model ProjectMilestone {
+  taskConstraints MilestoneTaskConstraint[]
+  id              String                    @id @default(cuid())
+  projectId       String
+  project         Project                   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  title           String
+  onDate          DateTime                  @db.Date
+  isFixed         Boolean                   @default(false)
+  isEventDay      Boolean                   @default(false)
+  version         Int                       @default(1)
+
+  @@index([projectId, onDate])
+}
+
+model WorkCalendarVersion {
+  milestoneConstraints MilestoneTaskConstraint[]
+  id                   String                    @id @default(cuid())
+  projectId            String
+  project              Project                   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  effectiveFrom        DateTime                  @db.Date
+  publishedAt          DateTime                  @default(now())
+  weekdays             Json
+  exceptions           Json
+  version              Int
+  dependencies         TaskDependency[]
+
+  @@unique([projectId, version])
+  @@index([projectId, effectiveFrom])
+}
+
+model TaskDependency {
+  id                String                 @id @default(cuid())
+  predecessorId     String
+  successorId       String
+  predecessor       Task                   @relation("TimelinePredecessor", fields: [predecessorId], references: [id], onDelete: Cascade)
+  successor         Task                   @relation("TimelineSuccessor", fields: [successorId], references: [id], onDelete: Cascade)
+  type              TimelineDependencyType
+  lagWorkingDays    Int                    @default(0)
+  calendarVersionId String
+  calendarVersion   WorkCalendarVersion    @relation(fields: [calendarVersionId], references: [id], onDelete: NoAction)
+  version           Int                    @default(1)
+
+  @@unique([predecessorId, successorId, type])
+  @@index([successorId])
+  @@index([calendarVersionId])
+}
+
+model TimelineAudit {
+  id             String   @id @default(cuid())
+  actorId        String
+  sourceTaskId   String?
+  projectId      String?
+  kind           String
+  before         Json?
+  after          Json?
+  createdAt      DateTime @default(now())
+  idempotencyKey String   @unique
+
+  @@index([projectId, createdAt])
+  @@index([sourceTaskId, createdAt])
+}
+
+enum ParentDatesMode {
+  AUTO
+  MANUAL
+}
+
+model WorkRole {
+  id                 String                 @id @default(cuid())
+  name               String
+  nameKey            String                 @unique
+  sortOrder          Int
+  active             Boolean                @default(true)
+  createdAt          DateTime               @default(now())
+  updatedAt          DateTime               @updatedAt
+  projectAssignments ProjectWorkRole[]
+  templateSteps      TaskStepTemplateStep[]
+}
+
+model ProjectWorkRole {
+  projectId String
+  project   Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  roleId    String
+  role      WorkRole @relation(fields: [roleId], references: [id], onDelete: Restrict)
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  updatedAt DateTime @updatedAt
+
+  @@id([projectId, roleId])
+  @@index([userId])
+}
+
+model TaskStepTemplate {
+  id      String                 @id @default(cuid())
+  ownerId String
+  owner   User                   @relation(fields: [ownerId], references: [id], onDelete: Restrict)
+  name    String
+  shared  Boolean                @default(false)
+  version Int                    @default(1)
+  steps   TaskStepTemplateStep[]
+
+  @@index([ownerId])
+  @@index([shared])
+}
+
+model TaskStepTemplateStep {
+  roleId     String?
+  role       WorkRole? @relation(fields: [roleId], references: [id], onDelete: Restrict)
+  templateId String
+  template   TaskStepTemplate @relation(fields: [templateId], references: [id], onDelete: Cascade)
+  key        String
+  title      String
+  dueOffset  Int?
+  roleLabel  String?
+  sortOrder  Int              @default(0)
+
+  @@id([templateId, key])
+  @@index([roleId])
+}
+
+model TimelineTemplate {
+  id           String               @id @default(cuid())
+  ownerId      String
+  owner        User                 @relation(fields: [ownerId], references: [id], onDelete: Restrict)
+  name         String
+  kind         EventTemplateKind
+  shared       Boolean              @default(false)
+  version      Int                  @default(1)
+  groups       TemplateGroup[]
+  tasks        TemplateTask[]
+  milestones   TemplateMilestone[]
+  dependencies TemplateDependency[]
+
+  @@index([ownerId])
+  @@index([shared])
+}
+
+model TemplateGroup {
+  templateId String
+  template   TimelineTemplate @relation(fields: [templateId], references: [id], onDelete: Cascade)
+  key        String
+  parentKey  String?
+  parent     TemplateGroup?   @relation("TemplateGroupParent", fields: [templateId, parentKey], references: [templateId, key], onDelete: NoAction)
+  children   TemplateGroup[]  @relation("TemplateGroupParent")
+  name       String
+  sortOrder  Int              @default(0)
+  tasks      TemplateTask[]
+
+  @@id([templateId, key])
+  @@index([templateId, parentKey])
+}
+
+model TemplateTask {
+  templateId  String
+  template    TimelineTemplate     @relation(fields: [templateId], references: [id], onDelete: Cascade)
+  key         String
+  groupKey    String?
+  group       TemplateGroup?       @relation(fields: [templateId, groupKey], references: [templateId, key], onDelete: NoAction)
+  title       String
+  startOffset Int
+  endOffset   Int
+  sortOrder   Int                  @default(0)
+  precedes    TemplateDependency[] @relation("TemplatePredecessor")
+  follows     TemplateDependency[] @relation("TemplateSuccessor")
+
+  @@id([templateId, key])
+  @@index([templateId, groupKey])
+}
+
+model TemplateMilestone {
+  templateId String
+  template   TimelineTemplate @relation(fields: [templateId], references: [id], onDelete: Cascade)
+  key        String
+  title      String
+  offset     Int
+  isFixed    Boolean          @default(false)
+  isEventDay Boolean          @default(false)
+
+  @@id([templateId, key])
+}
+
+model TemplateDependency {
+  templateId     String
+  template       TimelineTemplate       @relation(fields: [templateId], references: [id], onDelete: Cascade)
+  predecessorKey String
+  successorKey   String
+  predecessor    TemplateTask           @relation("TemplatePredecessor", fields: [templateId, predecessorKey], references: [templateId, key], onDelete: NoAction)
+  successor      TemplateTask           @relation("TemplateSuccessor", fields: [templateId, successorKey], references: [templateId, key], onDelete: NoAction)
+  type           TimelineDependencyType
+  lagWorkingDays Int                    @default(0)
+
+  @@id([templateId, predecessorKey, successorKey, type])
+  @@index([templateId, successorKey])
+}
+
+enum MilestoneTaskBoundary {
+  START
+  FINISH
+}
+
+enum MilestoneTaskRelation {
+  ON_OR_BEFORE
+  ON_OR_AFTER
+}
+
+model MilestoneTaskConstraint {
+  id                String                @id @default(cuid())
+  milestoneId       String
+  milestone         ProjectMilestone      @relation(fields: [milestoneId], references: [id], onDelete: Cascade)
+  taskId            String
+  task              Task                  @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  boundary          MilestoneTaskBoundary
+  relation          MilestoneTaskRelation
+  calendarVersionId String?
+  calendarVersion   WorkCalendarVersion?  @relation(fields: [calendarVersionId], references: [id], onDelete: SetNull)
+  version           Int                   @default(1)
+
+  @@unique([milestoneId, taskId, boundary, relation], map: "MilestoneTaskConstraint_target_key")
+  @@index([taskId])
+  @@index([calendarVersionId])
+}
+
+enum WorkloadSourceKind {
+  PROJECT
+  OPPORTUNITY
+  EXPECTED_EVENT
+}
+
+enum WorkloadPlanningPhase {
+  BIDDING
+  DELIVERY
+}
+
+enum WorkloadLoadLayer {
+  CONFIRMED
+  BIDDING
+  FORECAST
+}
+
+enum WorkloadStaffLevel {
+  AD
+  AM
+  AS
+  AE
+  AI
+  OPS
+}
+
+model WorkloadProgram {
+  demandMatches    DemandSourceMatch[]
+  supportDecisions SupportDecision[]
+  supportSignals   SupportSignal[]
+  id               String                       @id @default(cuid())
+  canonicalKey     String                       @unique
+  teamId           String?
+  team             SalesTeam?                   @relation(fields: [teamId], references: [id], onDelete: Restrict)
+  tier             String?
+  version          Int                          @default(1)
+  bindings         SourceBinding[]
+  coordinators     WorkloadProgramCoordinator[]
+  participations   WorkloadParticipation[]
+  scopes           WorkloadScope[]
+
+  @@index([teamId])
+}
+
+model SourceBinding {
+  id            String                @id @default(cuid())
+  kind          WorkloadSourceKind
+  sourceId      String
+  programId     String
+  program       WorkloadProgram       @relation(fields: [programId], references: [id], onDelete: Restrict)
+  phase         WorkloadPlanningPhase
+  layer         WorkloadLoadLayer
+  effectiveFrom DateTime              @db.Date
+  effectiveTo   DateTime?             @db.Date
+  version       Int                   @default(1)
+
+  @@index([kind, sourceId, effectiveFrom])
+  @@index([programId, effectiveFrom])
+}
+
+model WorkloadStaffLevelHistory {
+  version  Int                @default(1)
+  id       String             @id @default(cuid())
+  userId   String
+  user     User               @relation(fields: [userId], references: [id], onDelete: Restrict)
+  level    WorkloadStaffLevel
+  startsOn DateTime           @db.Date
+  endsOn   DateTime?          @db.Date
+
+  @@unique([userId, startsOn])
+}
+
+model WorkloadPolicyVersion {
+  scenarioTemplateLines ScenarioCapacityLine[]
+  demandOverrides       DemandLevelOverride[]
+  currentDrafts         WorkloadPolicyDraft[]
+  id                    String                 @id @default(cuid())
+  version               Int                    @unique
+  effectiveFrom         DateTime               @db.Date
+  publishedAt           DateTime               @default(now())
+  payload               Json
+
+  @@index([effectiveFrom, version])
+}
+
+model WorkloadCapacityOverride {
+  scenarioRealizations ScenarioRealization[]
+  version              Int                   @default(1)
+  id                   String                @id @default(cuid())
+  userId               String
+  user                 User                  @relation(fields: [userId], references: [id], onDelete: Restrict)
+  points               Decimal?              @db.Decimal(12, 4)
+  startsOn             DateTime              @db.Date
+  endsOn               DateTime?             @db.Date
+  reason               String
+
+  @@unique([userId, startsOn])
+}
+
+model WorkloadPeriodLock {
+  month         DateTime      @id @db.Date
+  reason        String
+  openedAuditId String        @unique
+  openedAudit   WorkloadAudit @relation(fields: [openedAuditId], references: [id], onDelete: Restrict)
+}
+
+model WorkloadTeamManager {
+  teamId String
+  userId String
+  team   SalesTeam @relation(fields: [teamId], references: [id], onDelete: Restrict)
+  user   User      @relation(fields: [userId], references: [id], onDelete: Restrict)
+
+  @@id([teamId, userId])
+  @@index([userId])
+}
+
+model WorkloadProgramCoordinator {
+  programId String
+  userId    String
+  program   WorkloadProgram @relation(fields: [programId], references: [id], onDelete: Restrict)
+  user      User            @relation(fields: [userId], references: [id], onDelete: Restrict)
+
+  @@id([programId, userId])
+  @@index([userId])
+}
+
+model WorkloadAudit {
+  id             String              @id @default(cuid())
+  actorId        String
+  actor          User                @relation(fields: [actorId], references: [id], onDelete: Restrict)
+  kind           String
+  entityType     String
+  entityId       String
+  before         Json?
+  after          Json?
+  createdAt      DateTime            @default(now())
+  idempotencyKey String              @unique
+  openedPeriod   WorkloadPeriodLock?
+
+  @@index([entityType, entityId, createdAt])
+  @@index([actorId, createdAt])
+}
+
+enum WorkloadSizingRole {
+  LEAD
+  SUPPORT
+  SUPERVISE
+}
+
+enum WorkloadIntensity {
+  LIGHT
+  MEDIUM
+  HEAVY
+}
+
+enum WorkloadAccountingSource {
+  TOTAL
+  TASK
+}
+
+enum WorkloadResponsibilityKind {
+  EXECUTE
+  COORDINATE
+  REVIEW
+}
+
+model WorkloadParticipation {
+  assignmentRequests AssignmentRequest[]
+  id                 String                     @id @default(cuid())
+  programId          String
+  program            WorkloadProgram            @relation(fields: [programId], references: [id], onDelete: Restrict)
+  phase              WorkloadPlanningPhase
+  assigneeKey        String
+  userId             String?
+  user               User?                      @relation(fields: [userId], references: [id], onDelete: Restrict)
+  slotId             String?
+  requiredLevel      WorkloadStaffLevel
+  version            Int                        @default(1)
+  segments           ParticipationSegment[]
+  sourceIntervals    AccountingSourceInterval[]
+  responsibilities   ScopeResponsibility[]
+  taskParticipations TaskParticipation[]
+
+  @@unique([programId, phase, assigneeKey])
+  @@index([userId])
+}
+
+model ParticipationSegment {
+  id               String                @id @default(cuid())
+  participationId  String
+  participation    WorkloadParticipation @relation(fields: [participationId], references: [id], onDelete: Restrict)
+  startsOn         DateTime              @db.Date
+  endsOn           DateTime              @db.Date
+  sizingRole       WorkloadSizingRole
+  intensity        WorkloadIntensity
+  adjustmentFactor Decimal               @default(1) @db.Decimal(12, 4)
+  adjustmentReason String?
+  version          Int                   @default(1)
+
+  @@index([participationId, startsOn])
+}
+
+model AccountingSourceInterval {
+  id              String                   @id @default(cuid())
+  participationId String
+  participation   WorkloadParticipation    @relation(fields: [participationId], references: [id], onDelete: Restrict)
+  source          WorkloadAccountingSource
+  startsOn        DateTime                 @db.Date
+  endsOn          DateTime                 @db.Date
+  version         Int                      @default(1)
+
+  @@index([participationId, startsOn])
+}
+
+model WorkloadScope {
+  id               String                @id @default(cuid())
+  programId        String
+  program          WorkloadProgram       @relation(fields: [programId], references: [id], onDelete: Restrict)
+  title            String
+  version          Int                   @default(1)
+  responsibilities ScopeResponsibility[]
+  tasks            ScopeTask[]
+
+  @@index([programId])
+}
+
+model ScopeResponsibility {
+  id              String                     @id @default(cuid())
+  scopeId         String
+  scope           WorkloadScope              @relation(fields: [scopeId], references: [id], onDelete: Restrict)
+  participationId String
+  participation   WorkloadParticipation      @relation(fields: [participationId], references: [id], onDelete: Restrict)
+  kind            WorkloadResponsibilityKind
+  startsOn        DateTime                   @db.Date
+  endsOn          DateTime                   @db.Date
+  description     String?
+  version         Int                        @default(1)
+
+  @@index([scopeId, startsOn])
+  @@index([participationId])
+}
+
+model ScopeTask {
+  id             String        @id @default(cuid())
+  scopeId        String
+  scope          WorkloadScope @relation(fields: [scopeId], references: [id], onDelete: Restrict)
+  taskId         String?
+  task           Task?         @relation(fields: [taskId], references: [id], onDelete: SetNull)
+  sourceSnapshot Json
+  version        Int           @default(1)
+
+  @@unique([scopeId, taskId])
+  @@index([taskId])
+}
+
+model TaskParticipation {
+  id                 String                      @id @default(cuid())
+  taskId             String
+  liveTaskId         String?
+  task               Task?                       @relation(fields: [liveTaskId], references: [id], onDelete: SetNull, onUpdate: Restrict)
+  userId             String
+  user               User                        @relation(fields: [userId], references: [id], onDelete: Restrict)
+  participationId    String?
+  participation      WorkloadParticipation?      @relation(fields: [participationId], references: [id], onDelete: Restrict)
+  role               WorkloadSizingRole
+  intensity          WorkloadIntensity
+  templateOverrideId String?
+  templateOverride   EffortTemplateVersion?      @relation(fields: [templateOverrideId], references: [id], onDelete: Restrict)
+  overrideReason     String?
+  version            Int                         @default(1)
+  intensityIntervals TaskWorkIntensityInterval[]
+
+  @@unique([taskId, userId])
+  @@index([userId])
+  @@index([participationId])
+  @@index([templateOverrideId])
+  @@index([liveTaskId])
+}
+
+model EffortTemplateVersion {
+  id                 String              @id @default(cuid())
+  programTypeCode    String
+  workTypeCode       String
+  role               WorkloadSizingRole
+  intensity          WorkloadIntensity
+  tier               String
+  startsOn           DateTime            @db.Date
+  endsOn             DateTime?           @db.Date
+  hoursPerWorkingDay Decimal?            @db.Decimal(12, 4)
+  version            Int                 @default(1)
+  publishedAt        DateTime            @default(now())
+  explicitOverrides  TaskParticipation[]
+
+  @@index([workTypeCode, role, intensity, startsOn])
+}
+
+model TaskWorkIntensityInterval {
+  id                  String            @id @default(cuid())
+  taskParticipationId String
+  taskParticipation   TaskParticipation @relation(fields: [taskParticipationId], references: [id], onDelete: Restrict)
+  startsOn            DateTime          @db.Date
+  endsOn              DateTime          @db.Date
+  intensity           WorkloadIntensity
+  overrideRate        Decimal?          @db.Decimal(12, 4)
+  reason              String?
+  version             Int               @default(1)
+
+  @@index([taskParticipationId, startsOn])
+}
+
+enum WorkloadSupportFollowUp {
+  OPEN
+  CLOSED
+}
+
+enum WorkloadSupportReviewKind {
+  NOTE
+  UNCHANGED
+  CLOSE
+}
+
+enum WorkloadAssignmentRequestStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  CANCELLED
+  CONFLICT
+}
+
+enum WorkloadHandoverStatus {
+  PLANNED
+  APPLIED
+  NEEDS_REVIEW
+  CANCELLED
+}
+
+model SupportDecision {
+  id                String                  @id @default(cuid())
+  programId         String
+  program           WorkloadProgram         @relation(fields: [programId], references: [id], onDelete: Restrict)
+  beforeRevisionIds String[]
+  afterRevisionIds  String[]
+  effectiveOn       DateTime                @db.Date
+  followUp          WorkloadSupportFollowUp @default(OPEN)
+  version           Int                     @default(1)
+  reviews           SupportReview[]
+
+  @@index([programId, effectiveOn])
+}
+
+model SupportReview {
+  id             String                    @id @default(cuid())
+  decisionId     String
+  decision       SupportDecision           @relation(fields: [decisionId], references: [id], onDelete: Restrict)
+  kind           WorkloadSupportReviewKind
+  actorId        String
+  actor          User                      @relation(fields: [actorId], references: [id], onDelete: Restrict)
+  reviewedAt     DateTime                  @default(now())
+  note           String?
+  evidenceRef    String
+  idempotencyKey String                    @unique
+
+  @@index([decisionId, reviewedAt])
+  @@index([actorId])
+}
+
+model SupportSignal {
+  id        String          @id @default(cuid())
+  programId String
+  program   WorkloadProgram @relation(fields: [programId], references: [id], onDelete: Restrict)
+  authorId  String
+  author    User            @relation(fields: [authorId], references: [id], onDelete: Restrict)
+  reason    String
+  createdAt DateTime        @default(now())
+
+  @@index([programId, createdAt])
+  @@index([authorId])
+}
+
+model AssignmentRequest {
+  id              String                          @id @default(cuid())
+  authorId        String
+  author          User                            @relation(fields: [authorId], references: [id], onDelete: Restrict)
+  participationId String
+  participation   WorkloadParticipation           @relation(fields: [participationId], references: [id], onDelete: Restrict)
+  effectiveOn     DateTime                        @db.Date
+  baseVersion     Int
+  payload         Json
+  status          WorkloadAssignmentRequestStatus @default(PENDING)
+  version         Int                             @default(1)
+
+  @@index([participationId, status])
+  @@index([authorId, status])
+}
+
+model HandoverIntent {
+  id                 String                 @id @default(cuid())
+  taskId             String
+  liveTaskId         String?
+  task               Task?                  @relation(fields: [liveTaskId], references: [id], onDelete: SetNull, onUpdate: Restrict)
+  fromUserId         String?
+  fromUser           User?                  @relation("WorkloadHandoverFrom", fields: [fromUserId], references: [id], onDelete: Restrict)
+  toUserId           String
+  toUser             User                   @relation("WorkloadHandoverTo", fields: [toUserId], references: [id], onDelete: Restrict)
+  expectedOwner      Json
+  expectedAssigneeId String?
+  expectedUpdatedAt  DateTime
+  effectiveOn        DateTime               @db.Date
+  approvedBy         String
+  approver           User                   @relation("WorkloadHandoverApprover", fields: [approvedBy], references: [id], onDelete: Restrict)
+  originProposalId   String?
+  originProposal     TaskPlanProposal?      @relation(fields: [originProposalId], references: [id], onDelete: Restrict)
+  originAuthorId     String?
+  originAuthor       User?                  @relation("WorkloadHandoverAuthor", fields: [originAuthorId], references: [id], onDelete: Restrict)
+  predecessorId      String?
+  predecessor        HandoverIntent?        @relation("WorkloadHandoverChain", fields: [predecessorId], references: [id], onDelete: Restrict)
+  successors         HandoverIntent[]       @relation("WorkloadHandoverChain")
+  status             WorkloadHandoverStatus @default(PLANNED)
+  version            Int                    @default(1)
+  idempotencyKey     String                 @unique
+
+  @@index([taskId, effectiveOn])
+  @@index([status, effectiveOn])
+  @@index([predecessorId])
+  @@index([originProposalId])
+  @@index([liveTaskId])
+}
+
+enum WorkloadPlanProposalStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  CANCELLED
+  CONFLICT
+}
+
+enum WorkloadDraftStatus {
+  DRAFT
+  PARTIALLY_APPLIED
+  APPLIED
+  CANCELLED
+}
+
+enum WorkloadDraftChangeKind {
+  EXECUTION_PARTY
+  PLAN
+  DEPENDENCY
+}
+
+enum WorkloadDraftChangeStatus {
+  PENDING
+  APPLIED
+  CANCELLED
+  CONFLICT
+}
+
+enum WorkloadPlanRevisionStatus {
+  APPROVED_FUTURE
+  APPLIED
+  NEEDS_REVIEW
+  CANCELLED
+}
+
+enum WorkloadRevisionProvenance {
+  BOOTSTRAP
+  PROPOSAL
+  NEW_TASK
+}
+
+enum WorkloadRevisionBootstrapStatus {
+  RUNNING
+  COMPLETE
+  FAILED
+}
+
+model TaskPlanProposal {
+  id                   String                     @id @default(cuid())
+  taskId               String
+  liveTaskId           String?
+  task                 Task?                      @relation(fields: [liveTaskId], references: [id], onDelete: SetNull, onUpdate: Restrict)
+  authorId             String
+  author               User                       @relation(fields: [authorId], references: [id], onDelete: Restrict)
+  basePlanningVersion  Int
+  baseTaskUpdatedAt    DateTime
+  baseRelevantSnapshot Json
+  patch                Json
+  effectiveOn          DateTime                   @db.Date
+  status               WorkloadPlanProposalStatus @default(PENDING)
+  version              Int                        @default(1)
+  idempotencyKey       String?                    @unique
+  draftChanges         DraftChange[]
+  revisions            TaskPlanRevision[]
+  handovers            HandoverIntent[]
+
+  @@index([taskId, status])
+  @@index([authorId, status])
+  @@index([liveTaskId])
+}
+
+model PlanningDraft {
+  id             String              @id @default(cuid())
+  ownerId        String
+  owner          User                @relation(fields: [ownerId], references: [id], onDelete: Restrict)
+  status         WorkloadDraftStatus @default(DRAFT)
+  version        Int                 @default(1)
+  idempotencyKey String?             @unique
+  changes        DraftChange[]
+
+  @@index([ownerId, status])
+}
+
+model DraftChange {
+  id                   String                    @id @default(cuid())
+  draftId              String
+  draft                PlanningDraft             @relation(fields: [draftId], references: [id], onDelete: Restrict)
+  taskId               String
+  liveTaskId           String?
+  task                 Task?                     @relation(fields: [liveTaskId], references: [id], onDelete: SetNull, onUpdate: Restrict)
+  kind                 WorkloadDraftChangeKind
+  originProposalId     String?
+  originProposal       TaskPlanProposal?         @relation(fields: [originProposalId], references: [id], onDelete: Restrict)
+  originAuthorId       String
+  originAuthor         User                      @relation(fields: [originAuthorId], references: [id], onDelete: Restrict)
+  basePlanningVersion  Int
+  baseTaskUpdatedAt    DateTime
+  baseRelevantSnapshot Json
+  patch                Json
+  effectiveOn          DateTime                  @db.Date
+  status               WorkloadDraftChangeStatus @default(PENDING)
+  version              Int                       @default(1)
+  idempotencyKey       String?                   @unique
+  approvals            DraftApproval[]
+
+  @@index([draftId, status])
+  @@index([taskId, status])
+  @@index([originProposalId])
+  @@index([originAuthorId])
+  @@index([liveTaskId])
+}
+
+model DraftApproval {
+  id             String      @id @default(cuid())
+  changeId       String
+  change         DraftChange @relation(fields: [changeId], references: [id], onDelete: Restrict)
+  actorId        String
+  actor          User        @relation(fields: [actorId], references: [id], onDelete: Restrict)
+  grantSnapshot  Json
+  createdAt      DateTime    @default(now())
+  idempotencyKey String?     @unique
+
+  @@index([changeId, createdAt])
+  @@index([actorId])
+}
+
+model TaskPlanRevision {
+  executionParty       TaskExecutionParty?
+  externalPartyName    String?
+  id                   String                     @id @default(cuid())
+  taskId               String
+  liveTaskId           String?
+  task                 Task?                      @relation(fields: [liveTaskId], references: [id], onDelete: SetNull, onUpdate: Restrict)
+  proposedFrom         DateTime                   @db.Date
+  activatedOn          DateTime?                  @db.Date
+  validFrom            DateTime?                  @db.Date
+  validTo              DateTime?                  @db.Date
+  plannedStartOn       DateTime?                  @db.Date
+  plannedEndOn         DateTime?                  @db.Date
+  participantsSnapshot Json
+  workTypeCode         String?
+  sourceProposalId     String?
+  sourceProposal       TaskPlanProposal?          @relation(fields: [sourceProposalId], references: [id], onDelete: Restrict)
+  originAuthorId       String?
+  originAuthor         User?                      @relation("WorkloadRevisionAuthor", fields: [originAuthorId], references: [id], onDelete: Restrict)
+  approvedBy           String?
+  approver             User?                      @relation("WorkloadRevisionApprover", fields: [approvedBy], references: [id], onDelete: Restrict)
+  basePlanningVersion  Int
+  baseRelevantSnapshot Json
+  status               WorkloadPlanRevisionStatus
+  version              Int                        @default(1)
+  createdAt            DateTime                   @default(now())
+  activationKey        String?                    @unique
+  provenance           WorkloadRevisionProvenance
+  bootstrapRunId       String?
+  bootstrapRun         RevisionBootstrapRun?      @relation(fields: [bootstrapRunId], references: [id], onDelete: Restrict)
+  evidenceHash         String?
+  evidenceFrom         DateTime?                  @db.Date
+  evidenceTo           DateTime?                  @db.Date
+
+  @@unique([taskId, bootstrapRunId, evidenceHash])
+  @@index([taskId, status, validFrom])
+  @@index([status, proposedFrom])
+  @@index([sourceProposalId])
+  @@index([originAuthorId])
+  @@index([approvedBy])
+  @@index([bootstrapRunId])
+  @@index([liveTaskId])
+}
+
+model RevisionBootstrapRun {
+  id           String                          @id @default(cuid())
+  cutoverAt    DateTime
+  sourceCommit String
+  auditCursor  String?
+  status       WorkloadRevisionBootstrapStatus @default(RUNNING)
+  counts       Json?
+  checksum     String?
+  version      Int                             @default(1)
+  revisions    TaskPlanRevision[]
+
+  @@unique([cutoverAt, sourceCommit])
+  @@index([status, cutoverAt])
+}
+
+model WorkloadPolicyDraft {
+  id                String                 @id
+  effectiveFrom     DateTime               @db.Date
+  payload           Json
+  version           Int                    @default(1)
+  updatedById       String
+  updatedBy         User                   @relation(fields: [updatedById], references: [id], onDelete: Restrict)
+  publishedPolicyId String?
+  publishedPolicy   WorkloadPolicyVersion? @relation(fields: [publishedPolicyId], references: [id], onDelete: Restrict)
+  updatedAt         DateTime               @updatedAt
+
+  @@index([updatedById])
+  @@index([publishedPolicyId])
+}
+
+model TaskReviewTransition {
+  id                 String   @id @default(cuid())
+  taskId             String
+  liveTaskId         String?
+  task               Task?    @relation(fields: [liveTaskId], references: [id], onDelete: SetNull, onUpdate: Restrict)
+  actorId            String?
+  reviewCycleId      String
+  reviewStartedAt    DateTime
+  reviewApproverName String?
+  fromStatus         String
+  toStatus           String
+  reason             String?
+  recordedAt         DateTime @default(now())
+  taskUpdatedAt      DateTime
+  idempotencyKey     String   @unique
+
+  @@index([taskId, recordedAt])
+  @@index([liveTaskId])
+}
+
+enum TaskExecutionParty {
+  COMPANY
+  CLIENT
+  SUPPLIER
+}
+
+model DemandPlanRow {
+  id              String                @id @default(cuid())
+  teamId          String
+  month           DateTime              @db.Date
+  programTypeCode String
+  tier            String
+  phase           WorkloadPlanningPhase
+  goalCount       Int
+  version         Int                   @default(1)
+  team            SalesTeam             @relation(fields: [teamId], references: [id], onDelete: Restrict)
+  matches         DemandSourceMatch[]
+  overrides       DemandLevelOverride[]
+
+  @@unique([teamId, month, programTypeCode, tier, phase])
+  @@unique([id, teamId, month, phase])
+}
+
+model DemandSourceMatch {
+  id                 String                @id @default(cuid())
+  rowId              String
+  teamId             String
+  workMonth          DateTime              @db.Date
+  phase              WorkloadPlanningPhase
+  canonicalProgramId String
+  confirmedById      String
+  confirmedAt        DateTime              @default(now())
+  version            Int                   @default(1)
+  row                DemandPlanRow         @relation(fields: [rowId, teamId, workMonth, phase], references: [id, teamId, month, phase], onDelete: Cascade)
+  canonicalProgram   WorkloadProgram       @relation(fields: [canonicalProgramId], references: [id], onDelete: Restrict)
+  confirmedBy        User                  @relation(fields: [confirmedById], references: [id], onDelete: Restrict)
+
+  @@unique([rowId, canonicalProgramId, workMonth])
+  @@unique([teamId, workMonth, phase, canonicalProgramId])
+}
+
+model DemandLevelOverride {
+  id             String                 @id @default(cuid())
+  rowId          String
+  level          WorkloadStaffLevel
+  points         Decimal?               @db.Decimal(12, 4)
+  reason         String
+  baselinePoints Decimal?               @db.Decimal(12, 4)
+  policyVersion  Int?
+  version        Int                    @default(1)
+  row            DemandPlanRow          @relation(fields: [rowId], references: [id], onDelete: Cascade)
+  policy         WorkloadPolicyVersion? @relation(fields: [policyVersion], references: [version], onDelete: Restrict)
+
+  @@unique([rowId, level])
+}
+
+enum ScenarioCapacityKind {
+  REALLOCATION
+  ADDITION
+  HIRE
+}
+
+model ResourceScenario {
+  id      String                 @id @default(cuid())
+  teamId  String
+  name    String
+  version Int                    @default(1)
+  team    SalesTeam              @relation(fields: [teamId], references: [id], onDelete: Restrict)
+  lines   ScenarioCapacityLine[]
+
+  @@index([teamId, name])
+}
+
+model ScenarioCapacityLine {
+  id                          String                  @id @default(cuid())
+  scenarioId                  String
+  level                       WorkloadStaffLevel
+  readyMonth                  DateTime                @db.Date
+  kind                        ScenarioCapacityKind
+  existingUserId              String?
+  onboardingTemplateVersionId String?
+  templateKey                 String?
+  assumptions                 String
+  pendingRealization          Json?
+  scenario                    ResourceScenario        @relation(fields: [scenarioId], references: [id], onDelete: Cascade)
+  existingUser                User?                   @relation("ScenarioLineExisting", fields: [existingUserId], references: [id], onDelete: Restrict)
+  onboardingTemplateVersion   WorkloadPolicyVersion?  @relation(fields: [onboardingTemplateVersionId], references: [id], onDelete: Restrict)
+  months                      ScenarioCapacityMonth[]
+  realizations                ScenarioRealization[]
+
+  @@index([scenarioId])
+}
+
+model ScenarioCapacityMonth {
+  id             String               @id @default(cuid())
+  lineId         String
+  month          DateTime             @db.Date
+  points         Decimal?             @db.Decimal(12, 4)
+  templatePoints Decimal?             @db.Decimal(12, 4)
+  reason         String?
+  version        Int                  @default(1)
+  line           ScenarioCapacityLine @relation(fields: [lineId], references: [id], onDelete: Cascade)
+
+  @@unique([lineId, month])
+}
+
+model ScenarioRealization {
+  id                String                   @id @default(cuid())
+  lineId            String
+  userId            String
+  effectiveOn       DateTime                 @db.Date
+  month             DateTime                 @db.Date
+  actualCapacity    Decimal                  @db.Decimal(12, 4)
+  confirmedById     String
+  capacityVersionId String
+  version           Int                      @default(1)
+  line              ScenarioCapacityLine     @relation(fields: [lineId], references: [id], onDelete: Restrict)
+  user              User                     @relation("ScenarioActualUser", fields: [userId], references: [id], onDelete: Restrict)
+  confirmedBy       User                     @relation("ScenarioActualConfirmer", fields: [confirmedById], references: [id], onDelete: Restrict)
+  capacityVersion   WorkloadCapacityOverride @relation(fields: [capacityVersionId], references: [id], onDelete: Restrict)
+
+  @@unique([lineId, month])
+  @@unique([userId, month])
+}
+
 // ---------- Gửi thư cho khách (cảm ơn / thông báo sau chương trình) ----------
 
 // Thương hiệu đứng tên gửi thư (Ga, hoặc thương hiệu của khách hàng khác).
@@ -1872,6 +2974,62 @@ model MailCampaignEvent {
   createdAt  DateTime     @default(now())
 
   @@index([campaignId, createdAt])
+}
+
+model SheetLink {
+  id               String         @id @default(cuid())
+  projectId        String         @unique
+  project          Project        @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  spreadsheetId    String
+  sheetGid         Int
+  spreadsheetTitle String
+  sheetTitle       String
+  columnMap        Json
+  createdById      String?
+  createdBy        User?          @relation("SheetLinkCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  lastImportedAt   DateTime?
+  // Đồng bộ sheet → app (GS-08): modifiedTime Drive đã xử lý, lần chạy cuối và lỗi gần nhất.
+  lastModifiedTime String?
+  lastSyncedAt     DateTime?
+  lastSyncError    String?
+  // Cảnh báo theo dòng của lần đồng bộ gần nhất [{ row, level, message }].
+  lastSyncIssues   Json?
+  version          Int            @default(1)
+  createdAt        DateTime       @default(now())
+  updatedAt        DateTime       @updatedAt
+  rows             SheetRowLink[]
+
+  @@index([spreadsheetId, sheetGid])
+}
+
+enum SheetRowKind {
+  GROUP
+  TASK
+}
+
+// Một dòng sheet (mã ở cột khóa) gắn với một nhóm hoặc một việc. Dòng nhóm kèm việc có hai bản ghi cùng rowKey.
+model SheetRowLink {
+  id             String             @id @default(cuid())
+  sheetLinkId    String
+  sheetLink      SheetLink          @relation(fields: [sheetLinkId], references: [id], onDelete: Cascade)
+  rowKey         String
+  kind           SheetRowKind
+  taskId         String?            @unique
+  task           Task?              @relation(fields: [taskId], references: [id], onDelete: SetNull)
+  groupId        String?            @unique
+  group          TaskTimelineGroup? @relation(fields: [groupId], references: [id], onDelete: SetNull)
+  lastSyncedHash String
+  lastSyncedAt   DateTime           @default(now())
+  // Giá trị lúc đồng bộ gần nhất ở hai phía { sheet, app }, để biết bên nào đã đổi.
+  snapshot       Json?
+  // Dòng không còn trong sheet (GS-02): chỉ đánh dấu, chờ người dùng xử lý.
+  missingSince   DateTime?
+  // Người dùng đã chọn giữ việc dù dòng không còn trên sheet.
+  missingAckAt   DateTime?
+  // Trường đổi ở cả hai phía đã giữ bản app, chưa ai xem [{ field, sheet }].
+  conflicts      Json?
+
+  @@unique([sheetLinkId, rowKey, kind])
 }
 
 // Hồ sơ thanh toán với khách: từ hợp đồng hoặc PO tới lúc tiền về.

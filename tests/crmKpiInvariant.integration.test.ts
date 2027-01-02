@@ -5,6 +5,8 @@ import type { PrismaClient } from "@prisma/client";
 import { emptyMonths, KPI_RECOGNIZED_STATUSES, kpiYearRange, vietnamYearMonth } from "../lib/kpi";
 import { advanceStage, openOpportunity } from "../lib/crm/opportunityWorkflow";
 import { winOpportunity } from "../lib/crm/opportunityWin";
+import { workloadEnabled } from "../lib/features";
+import { cleanupIsolatedCrmWinProjection } from "./helpers/workloadCrmFixture";
 import { cleanupCrmFixture, createCrmTestDb, crmTestDatabaseUrl, seedCrmFixture } from "./helpers/crmTestDb";
 
 async function monthlyRevenue(db: PrismaClient, clientId: string) {
@@ -19,6 +21,7 @@ async function monthlyRevenue(db: PrismaClient, clientId: string) {
 
 test("creating and editing Opportunity budgets preserves monthly KPI; only a won contract adds revenue in its VN month", { skip: !crmTestDatabaseUrl() }, async () => {
   const db = createCrmTestDb(); const prefix = `kpi-win-${randomUUID()}`;
+  let projection: Parameters<typeof cleanupIsolatedCrmWinProjection>[1] | undefined;
   try {
     const f = await seedCrmFixture(db, prefix);
     await db.client.update({ where: { id: f.client.id }, data: { picAccountId: f.picAccount.id } });
@@ -37,10 +40,18 @@ test("creating and editing Opportunity budgets preserves monthly KPI; only a won
     assert.ok("ok" in brief);
     assert.deepEqual(await monthlyRevenue(db, f.client.id), before);
     assert.ok("ok" in await advanceStage(db, actor, { opportunityId: opened.opportunityId, expectedVersion: 1, to: "BIDDING" }, { notify: async () => {} }));
+    if (workloadEnabled()) projection = { opportunityId: opened.opportunityId, teamId: f.team.id, actorId: actor.id };
     const result = await winOpportunity(db, actor, { opportunityId: opened.opportunityId, expectedVersion: 2, contractValue: 1_200_000_000, wonAt: new Date("2026-10-01T00:01:00+07:00"), projectName: `${prefix} Won` });
     assert.ok("ok" in result);
     const expected = [...before]; expected[9] += 1_200_000_000;
     assert.deepEqual(await monthlyRevenue(db, f.client.id), expected);
     assert.equal((await db.project.findUniqueOrThrow({ where: { id: result.projectId } })).onProcessAt?.toISOString(), "2026-09-30T17:00:00.000Z");
-  } finally { await cleanupCrmFixture(db, prefix); await db.$disconnect(); }
+  } finally {
+    try {
+      if (projection) await cleanupIsolatedCrmWinProjection(db, projection);
+      await cleanupCrmFixture(db, prefix);
+    } finally {
+      await db.$disconnect();
+    }
+  }
 });

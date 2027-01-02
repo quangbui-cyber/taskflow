@@ -1,10 +1,14 @@
+import { reconcileWorkloadLineageTx, workloadLineageAvailable } from "../workload/lineage";
 import { Prisma, type PrismaClient } from "@prisma/client";
-import { projectStatusColor } from "../types";
+import { OPEN_TASK_STATUS_FILTER, projectStatusColor } from "../types";
 import { loadOpportunityResource } from "./actor";
 import { vnDateKey, vnDayStart } from "./dates";
 import { canClose } from "./opportunityStage";
 import { lockOpportunity } from "./opportunityWorkflow";
 import { crmCan, type CrmActor } from "./policy";
+import { externalTaskNeedsReassignment, hasExternalTaskAssigneeIssue } from "../workload/taskExecutionParty";
+
+class ExternalTaskAssigneeError extends Error {}
 
 type Actor = CrmActor & { name: string };
 export type WinOpportunityInput = {
@@ -43,6 +47,16 @@ export async function opportunityProjectMemberIds(tx: Prisma.TransactionClient, 
 }
 
 export async function moveOpportunityWorkToProjectTx(tx: Prisma.TransactionClient, opportunityId: string, projectId: string): Promise<{ tasks: number; files: number; meetings: number }> {
+  await tx.$queryRaw`SELECT id FROM "Task" WHERE "opportunityId" = ${opportunityId} AND "executionParty" <> 'COMPANY' ORDER BY id FOR UPDATE`;
+  const externalTasks = await tx.task.findMany({
+    where: { opportunityId, executionParty: { not: "COMPANY" }, status: OPEN_TASK_STATUS_FILTER },
+    select: { executionParty: true, assigneeId: true },
+  });
+  for (const task of externalTasks) {
+    if (await hasExternalTaskAssigneeIssue(tx, { kind: "PROJECT", id: projectId }, task.executionParty, task.assigneeId)) {
+      throw new ExternalTaskAssigneeError(externalTaskNeedsReassignment);
+    }
+  }
   const owner = { opportunityId: null, projectId, sourceOpportunityId: opportunityId };
   const tasks = await tx.task.updateMany({ where: { opportunityId }, data: owner });
   const files = await tx.projectFile.updateMany({ where: { opportunityId }, data: owner });
@@ -95,7 +109,13 @@ export async function winOpportunity(db: PrismaClient, actor: Actor, input: WinO
         revenue: input.contractValue, onProcessAt: vnDayStart(input.wonAt), ownerId: actor.id, sourceOpportunityId: opportunity.id,
         members: { create: [...memberIds].map((userId) => ({ userId, role: userId === actor.id ? "owner" : "member" })) },
       }, select: { id: true, name: true } });
+      const workloadTasks = await workloadLineageAvailable(tx)
+        ? await tx.task.findMany({ where: { opportunityId: opportunity.id }, select: { id: true } }) : null;
       await moveOpportunityWorkToProjectTx(tx, opportunity.id, project.id);
+      if (workloadTasks) await reconcileWorkloadLineageTx(tx, {
+        transition: "WIN", opportunityId: opportunity.id, projectId: project.id, eventId: opportunity.expectedEventId,
+        taskIds: workloadTasks.map(({ id }) => id), at: input.wonAt, actorId: actor.id,
+      });
       await tx.opportunityStageEvent.create({ data: {
         opportunityId: opportunity.id, fromStage: "BIDDING", toStage: "WON", outcome: "WON", actorId: actor.id, actorName: actor.name,
       } });
@@ -103,6 +123,7 @@ export async function winOpportunity(db: PrismaClient, actor: Actor, input: WinO
       return { ok: true, projectId: project.id, projectName: project.name, alreadyWon: false };
     }, { timeout: 15_000 });
   } catch (error) {
+    if (error instanceof ExternalTaskAssigneeError) return { error: error.message };
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002" &&
       Array.isArray(error.meta?.target) && error.meta.target.includes("sourceOpportunityId")) {
       try {

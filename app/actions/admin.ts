@@ -1,5 +1,6 @@
 "use server";
 
+import { externalTaskNeedsReassignment, hasOpenExternalAssignment } from "@/lib/workload/taskExecutionParty";
 import { randomBytes } from "crypto";
 import bcrypt from "bcryptjs";
 import { revalidatePath } from "next/cache";
@@ -231,16 +232,21 @@ export async function setUserActive(
     }
   }
 
-  await prisma.user.update({
-    where: { id: userId },
-    data: {
-      isActive,
-      deactivatedAt: isActive ? null : new Date(),
-      // Vô hiệu hóa phải thu hồi hẳn cookie cũ; nếu kích hoạt lại thì các phiên
-      // trước đó vẫn không thể tự sống lại.
-      ...(!isActive ? { sessionVersion: { increment: 1 } } : {}),
-    },
+  const changed = await prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT id FROM "User" WHERE id = ${userId} FOR UPDATE`;
+    if (!isActive && await hasOpenExternalAssignment(tx, userId)) return false;
+    await tx.user.update({
+      where: { id: userId },
+      data: {
+        isActive,
+        deactivatedAt: isActive ? null : new Date(),
+        // Phiên đăng nhập cũ vẫn bị thu hồi sau khi tài khoản được kích hoạt lại.
+        ...(!isActive ? { sessionVersion: { increment: 1 } } : {}),
+      },
+    });
+    return true;
   });
+  if (!changed) return { error: externalTaskNeedsReassignment };
 
   revalidatePath("/", "layout");
   return {
