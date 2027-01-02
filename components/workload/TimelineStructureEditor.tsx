@@ -60,7 +60,7 @@ export default function TimelineStructureEditor({
   initialTab?: Tab;
 }) {
   const { notify } = useInteraction();
-  const [tab, setTab] = useState<Tab>(initialTab ?? (timeline.canEditStructure ? "groups" : "calendar"));
+  const [tab, setTab] = useState<Tab>(initialTab ?? "groups");
   const [busy, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
@@ -91,7 +91,8 @@ export default function TimelineStructureEditor({
     });
   }
 
-  const visibleTabs = TABS.filter((item) => item.key === "calendar" || timeline.canEditStructure);
+  const parents = new Set(timeline.taskSteps.map(({ parentTaskId }) => parentTaskId));
+  const visibleTabs = TABS.filter((item) => item.key === "groups" || timeline.canEditStructure);
 
   return (
     <div className="fixed inset-0 z-[70] flex justify-end bg-zinc-950/20" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
@@ -109,7 +110,7 @@ export default function TimelineStructureEditor({
             <X size={16} aria-hidden="true" />
           </button>
         </header>
-        <nav className="tf-scroll-tabs flex gap-1 border-b border-zinc-200 px-4 py-2" aria-label="Phần cấu trúc">
+        {visibleTabs.length > 1 && <nav className="tf-scroll-tabs flex gap-1 border-b border-zinc-200 px-4 py-2" aria-label="Phần cấu trúc">
           {visibleTabs.map((item) => (
             <button
               key={item.key}
@@ -126,11 +127,11 @@ export default function TimelineStructureEditor({
               {item.label}
             </button>
           ))}
-        </nav>
+        </nav>}
         <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4" aria-busy={busy}>
           {error && <p className="mb-3 rounded-[8px] bg-red-50 px-3 py-2 text-sm text-red-700" role="alert">{error}</p>}
-          {tab === "groups" && <GroupsTab projectId={projectId} groups={timeline.groups} busy={busy} run={run} />}
-          {tab === "milestones" && <MilestonesTab projectId={projectId} milestones={timeline.milestones} tasks={tasks} constraints={timeline.milestoneConstraints} busy={busy} run={run} />}
+          {tab === "groups" && <GroupsTab projectId={projectId} groups={timeline.groups} canDelete={timeline.canEditStructure} busy={busy} run={run} />}
+          {tab === "milestones" && <MilestonesTab projectId={projectId} milestones={timeline.milestones} tasks={tasks.filter((task) => !parents.has(task.id))} constraints={timeline.milestoneConstraints} busy={busy} run={run} />}
           {tab === "dependencies" && <DependenciesTab projectId={projectId} tasks={tasks} timeline={timeline} busy={busy} run={run} />}
           {tab === "calendar" && <CalendarTab projectId={projectId} timeline={timeline} busy={busy} run={run} />}
         </div>
@@ -141,7 +142,7 @@ export default function TimelineStructureEditor({
 
 type Runner = <T>(call: () => Promise<ActionResult<T>>, success: string, after?: () => void) => void;
 
-function GroupsTab({ projectId, groups, busy, run }: { projectId: string; groups: TimelineGroupDTO[]; busy: boolean; run: Runner }) {
+function GroupsTab({ projectId, groups, canDelete, busy, run }: { projectId: string; groups: TimelineGroupDTO[]; canDelete: boolean; busy: boolean; run: Runner }) {
   const [name, setName] = useState("");
   const [parentId, setParentId] = useState("");
   const roots = groups.filter((group) => !group.parentId).sort((a, b) => a.sortOrder - b.sortOrder);
@@ -151,7 +152,7 @@ function GroupsTab({ projectId, groups, busy, run }: { projectId: string; groups
     <div className="space-y-4">
       <ul className="space-y-1.5">
         {ordered.map((group) => (
-          <GroupRow key={`${group.id}-${group.version}`} group={group} projectId={projectId} roots={roots} busy={busy} run={run} />
+          <GroupRow key={`${group.id}-${group.version}`} group={group} projectId={projectId} roots={roots} canDelete={canDelete} busy={busy} run={run} />
         ))}
         {groups.length === 0 && <li className="py-6 text-center text-sm text-zinc-400">Chưa có giai đoạn nào</li>}
       </ul>
@@ -185,7 +186,7 @@ function GroupsTab({ projectId, groups, busy, run }: { projectId: string; groups
   );
 }
 
-function GroupRow({ group, projectId, roots, busy, run }: { group: TimelineGroupDTO; projectId: string; roots: TimelineGroupDTO[]; busy: boolean; run: Runner }) {
+function GroupRow({ group, projectId, roots, canDelete, busy, run }: { group: TimelineGroupDTO; projectId: string; roots: TimelineGroupDTO[]; canDelete: boolean; busy: boolean; run: Runner }) {
   const [name, setName] = useState(group.name);
   return (
     <li className={`flex items-center gap-2 ${group.parentId ? "pl-5" : ""}`}>
@@ -212,7 +213,7 @@ function GroupRow({ group, projectId, roots, busy, run }: { group: TimelineGroup
           ))}
         </select>
       )}
-      <button
+      {canDelete && <button
         type="button"
         disabled={busy}
         onClick={() => run(() => deleteGroupAction(projectId, group.id, group.version), "Đã xoá, task trong nhóm chuyển sang Chưa xếp nhóm")}
@@ -220,7 +221,7 @@ function GroupRow({ group, projectId, roots, busy, run }: { group: TimelineGroup
         aria-label={`Xoá ${group.name}`}
       >
         <Trash2 size={15} aria-hidden="true" />
-      </button>
+      </button>}
     </li>
   );
 }
@@ -575,7 +576,7 @@ function CalendarTab({ projectId, timeline, busy, run }: { projectId: string; ti
           </button>
         </div>
       ) : (
-        <p className="text-sm text-zinc-500">Chỉ Admin hoặc chủ dự án sửa lịch làm việc</p>
+        <p className="text-sm text-zinc-500">Chỉ Admin sửa lịch làm việc</p>
       )}
     </form>
   );

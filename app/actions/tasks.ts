@@ -127,6 +127,7 @@ export async function createTask(
   const execution = normalizeTaskExecutionParty(formData.get("executionParty") ?? "COMPANY", formData.get("externalPartyName"));
   if (!execution || execution.executionParty !== "COMPANY") return { error: executionPartyProposalRequired };
   const assigneeId = String(formData.get("assigneeId") ?? "") || null;
+  const timelineGroupId = String(formData.get("timelineGroupId") ?? "") || null;
   const startDateRaw = String(formData.get("startDate") ?? "").trim();
   const dueDateRaw = String(formData.get("dueDate") ?? "").trim();
   const startDate = startDateRaw ? parseDueDate(startDateRaw) : null;
@@ -149,6 +150,10 @@ export async function createTask(
   if ("error" in access) return access;
   if (assigneeId && !(await isValidAssignee(prisma, owner, assigneeId))) {
     return { error: "Người được giao không thuộc project này." };
+  }
+  if (timelineGroupId && (!workloadEnabled() || owner.kind !== "PROJECT" ||
+      !await prisma.taskTimelineGroup.findFirst({ where: { id: timelineGroupId, projectId: owner.id }, select: { id: true } }))) {
+    return { error: "Giai đoạn không còn trong dự án này." };
   }
 
   let attachments: Awaited<ReturnType<typeof readTaskCreationFiles>>;
@@ -182,6 +187,7 @@ export async function createTask(
         dueDate,
         assigneeId,
         creatorId: user.id,
+        timelineGroupId,
         order: (last?.order ?? 0) + 1,
         completedAt: status === "DONE" ? new Date() : null,
         // Nested writes commit the task and every attachment together.

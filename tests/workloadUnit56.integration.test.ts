@@ -196,3 +196,45 @@ test("bell notifications dedupe concurrent inserts and follow real task actions 
     }
   }
 });
+
+test("a task created inside a Gantt phase lands there at once, also when plans need approval", async () => {
+  const db = await createWorkloadTestDb();
+  const [admin, projectId, otherProjectId] = Array.from({ length: 3 }, () => randomUUID());
+  const keys = ["WORKLOAD_ENABLED", "WORKLOAD_PLANNING_ENABLED"];
+  const previous = new Map(keys.map((key) => [key, process.env[key]]));
+  for (const key of keys) process.env[key] = "true";
+  const h = notificationHarness(db);
+  const actions = loadModule<typeof import("../app/actions/tasks")>("app/actions/tasks.ts", {
+    "@/lib/prisma": { prisma: db }, "@/lib/auth": { requireUser: async () => ({ id: admin, role: "ADMIN", name: "phase" }) },
+    "@/lib/notify": h.notifications, "next/cache": { revalidatePath: () => undefined }, "next/headers": {},
+    "next/server": { after: h.after }, "@/lib/driveStorage": {},
+    "@/lib/taskCreationUploads": { readStagedTaskFiles: async () => ({ uploads: [], paths: [] }) },
+    "@/lib/projectChatMessage": { hasProjectChat: () => false, sendProjectChat: () => assert.fail("Unexpected Google Chat") },
+  });
+  const create = (title: string, timelineGroupId: string) => {
+    const form = new FormData();
+    for (const [key, value] of Object.entries({ projectId, title, timelineGroupId })) form.set(key, value);
+    return actions.createTask({}, form);
+  };
+  try {
+    await db.user.create({ data: { id: admin, email: admin + "@test.invalid", passwordHash: "unused", name: "phase", role: "ADMIN" } });
+    await db.project.createMany({ data: [projectId, otherProjectId].map((id) => ({ id, ownerId: admin, name: "phase fixture" })) });
+    const [group, foreign] = await Promise.all([projectId, otherProjectId].map((id) =>
+      db.taskTimelineGroup.create({ data: { projectId: id, kind: "PHASE", name: "Phase", sortOrder: 1 } })));
+    const made = await create("In phase", group.id);
+    assert.equal(made.error, undefined);
+    assert.equal((await db.task.findUniqueOrThrow({ where: { id: made.taskId } })).timelineGroupId, group.id);
+    assert.ok((await create("Foreign phase", foreign.id)).error);
+    assert.equal(await db.task.count({ where: { projectId } }), 1);
+  } finally {
+    await db.taskPlanRevision.deleteMany({ where: { task: { projectId } } });
+    await db.task.deleteMany({ where: { projectId } });
+    await db.project.deleteMany({ where: { id: { in: [projectId, otherProjectId] } } });
+    await db.user.deleteMany({ where: { id: admin } });
+    await db.$disconnect();
+    for (const [key, value] of previous) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  }
+});

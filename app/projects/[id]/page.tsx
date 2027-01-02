@@ -593,19 +593,18 @@ export default async function ProjectPage({
                     .filter((group) => group.members.length > 0)}
                   ownerId={project.ownerId}
                   currentUserId={user.id}
+                  roles={roleCatalog?.ok && projectRoles?.ok && projectRoles.data.length > 0 ? (
+                    <ProjectRolesPanel
+                      projectId={project.id}
+                      roles={roleCatalog.data}
+                      initial={projectRoles.data}
+                      members={members}
+                      canEdit={isMember || user.role === "ADMIN"}
+                    />
+                  ) : undefined}
                 />
               </div>
             </div>
-
-            {roleCatalog?.ok && projectRoles?.ok && (
-              <ProjectRolesPanel
-                projectId={project.id}
-                roles={roleCatalog.data}
-                initial={projectRoles.data}
-                members={members}
-                canEdit={isMember || user.role === "ADMIN"}
-              />
-            )}
 
             {project.description && (
               <ProjectDescriptionDisclosure

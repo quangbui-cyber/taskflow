@@ -47,14 +47,13 @@ export default function ProjectRolesPanel({
   if (rows.length === 0) return null;
 
   return (
-    <section className="mx-auto mt-8 w-full max-w-3xl" aria-labelledby={`project-roles-${projectId}`} aria-busy={pending}>
-      <h2 id={`project-roles-${projectId}`} className="mb-3 text-sm font-semibold text-zinc-900">Vai trò</h2>
-      <ul className="overflow-hidden rounded-[14px] border border-zinc-200 bg-white shadow-sm">
+    <section aria-label="Vai trò" aria-busy={pending}>
+      <ul>
         {rows.map(({ roleId, role }) => {
           const userId = assigned.get(roleId) ?? null;
           const member = userId ? members.find((item) => item.userId === userId) : null;
           return (
-            <li key={roleId} className="flex min-h-12 items-center gap-3 border-b border-zinc-100 px-4 py-2 last:border-b-0">
+            <li key={roleId} className="flex min-h-12 items-center gap-3 border-b border-zinc-100 py-2 last:border-b-0">
               <span className="w-28 shrink-0 truncate text-sm font-medium text-zinc-700 sm:w-36">{role!.name}</span>
               <span
                 className={`relative flex min-h-9 min-w-0 flex-1 items-center gap-2 rounded-[8px] px-2 transition-colors duration-150 focus-within:ring-1 focus-within:ring-brand-300 ${

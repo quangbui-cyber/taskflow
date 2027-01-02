@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useTransition } from "react";
+import { useEffect, useState, useTransition, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { CheckCircle2, Plus, UserPlus, UsersRound, X } from "lucide-react";
 import { addMembers, removeMember } from "@/app/actions/projects";
@@ -35,6 +35,7 @@ export default function ProjectMembersPanel({
   memberGroups,
   ownerId,
   currentUserId,
+  roles,
 }: {
   projectId: string;
   members: MemberDTO[];
@@ -42,10 +43,12 @@ export default function ProjectMembersPanel({
   memberGroups: MemberGroupOption[];
   ownerId: string;
   currentUserId: string;
+  /** Bảng vai trò của dự án, chỉ có khi bật Điều phối. */
+  roles?: ReactNode;
 }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
-  const [tab, setTab] = useState<"add" | "current">("add");
+  const [tab, setTab] = useState<"add" | "current" | "roles">("add");
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [message, setMessage] = useState("");
   const [messageIsError, setMessageIsError] = useState(false);
@@ -145,7 +148,7 @@ export default function ProjectMembersPanel({
               </button>
             </header>
 
-            <div className="flex shrink-0 border-b border-zinc-200 px-5 sm:px-6" role="tablist">
+            <div className="flex shrink-0 overflow-x-auto whitespace-nowrap border-b border-zinc-200 px-5 sm:px-6" role="tablist">
               <button
                 type="button"
                 role="tab"
@@ -164,7 +167,7 @@ export default function ProjectMembersPanel({
                 role="tab"
                 aria-selected={tab === "current"}
                 onClick={() => setTab("current")}
-                className={`ml-6 min-h-12 border-b-2 px-1 text-sm font-medium ${
+                className={`ml-4 min-h-12 sm:ml-6 border-b-2 px-1 text-sm font-medium ${
                   tab === "current"
                     ? "border-brand-500 text-zinc-900"
                     : "border-transparent text-zinc-500 hover:text-zinc-800"
@@ -172,9 +175,26 @@ export default function ProjectMembersPanel({
               >
                 Đang trong project ({members.length})
               </button>
+              {roles && (
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={tab === "roles"}
+                  onClick={() => setTab("roles")}
+                  className={`ml-4 min-h-12 sm:ml-6 border-b-2 px-1 text-sm font-medium ${
+                    tab === "roles"
+                      ? "border-brand-500 text-zinc-900"
+                      : "border-transparent text-zinc-500 hover:text-zinc-800"
+                  }`}
+                >
+                  Vai trò
+                </button>
+              )}
             </div>
 
-            {tab === "add" ? (
+            {tab === "roles" ? (
+              <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4 sm:px-6">{roles}</div>
+            ) : tab === "add" ? (
               <>
                 <PeoplePicker
                   people={availableUsers.map((user) => ({ ...user, meta: user.role }))}

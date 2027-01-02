@@ -139,6 +139,9 @@ export type ProjectTimelineDTO = {
   conflicts: TimelineConflictDTO[];
   /** W-63: tóm tắt việc cha và các bước. Gantt xếp việc con ngay dưới việc cha. */
   taskSteps: TaskStepSummaryDTO[];
+  /** Thêm, đổi tên, chuyển giai đoạn. Không đổi lịch nên mở cả khi kế hoạch phải qua duyệt. */
+  canEditGroups: boolean;
+  /** Xoá giai đoạn, sửa mốc, phụ thuộc, template. */
   canEditStructure: boolean;
   canEditCalendar: boolean;
 };
@@ -528,6 +531,8 @@ export type StepShiftPreviewDTO = {
   deltaDays: number;
   /** Chỉ bước đang mở và có lịch hoặc hạn. */
   moves: StepShiftDTO[];
+  /** Lần dời đổi lịch kế hoạch trong lúc lịch phải qua duyệt: chỉ xem, không xác nhận được. */
+  requiresApproval?: boolean;
 };
 
 export type ShiftStepsInput = {
@@ -610,9 +615,10 @@ export interface WorkloadStageAApi {
    * W-64: gắn việc làm bước của parentTaskId, hoặc gỡ bước ra thành việc thường khi parentTaskId null.
    * Từ chối INVALID khi việc đích là bước, việc đang gắn đã có bước, khác dự án.
    * Từ chối HAS_DEPENDENCIES kèm blockers khi một trong hai bên có phụ thuộc hoặc ràng buộc mốc.
+   * Khi gỡ, groupId là giai đoạn mới (null là chưa xếp nhóm), bỏ trống thì giữ giai đoạn cũ.
    * Trả các bước của taskId sau khi đổi.
    */
-  setStepParent(input: { taskId: string; parentTaskId: string | null }): Promise<ActionResult<TaskStepsDTO>>;
+  setStepParent(input: { taskId: string; parentTaskId: string | null; groupId?: string | null }): Promise<ActionResult<TaskStepsDTO>>;
   /** W-64: danh mục vai trò, gồm cả vai trò đã tắt, theo sortOrder. */
   listRoles(): Promise<ActionResult<RoleDTO[]>>;
   /** W-64: chỉ Admin. */

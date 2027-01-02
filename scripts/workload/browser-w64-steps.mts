@@ -22,7 +22,7 @@ import {
 
 type BrowserDialog = { message(): string; accept(): Promise<void>; dismiss(): Promise<void> };
 
-const output = resolve(".codex-tmp/wl57-evidence");
+const output = resolve(process.env.WORKLOAD_W64_EVIDENCE_DIR ?? ".codex-tmp/w64-browser");
 await mkdir(output, { recursive: true });
 const modulePath = process.env.WORKLOAD_PLAYWRIGHT_MODULE ?? ".codex-tmp/wl-browser-tools/node_modules/playwright/index.mjs";
 const { chromium } = await import(pathToFileURL(resolve(modulePath)).href);
@@ -120,6 +120,7 @@ async function seedFixture(f: typeof fixtures[number], passwordHash: string) {
       startsOn: new Date(previousDay), publishedAt: new Date(previousDay), hoursPerWorkingDay: 2,
     } });
     const group = await tx.taskTimelineGroup.create({ data: { projectId: f.project, kind: "PHASE", name: "Giai đoạn WL57", sortOrder: 1 } });
+    await tx.taskTimelineGroup.create({ data: { projectId: f.project, kind: "PHASE", name: "Giai đoạn kế tiếp", sortOrder: 2 } });
     const task = (title: string, order: number, extra = {}) => tx.task.create({ data: {
       id: randomUUID(), projectId: f.project, creatorId: f.admin, assigneeId: f.admin, title, order, ...extra,
     } });
@@ -145,15 +146,17 @@ async function seedFixture(f: typeof fixtures[number], passwordHash: string) {
     const closeChild = await task("Bước còn mở", 1, { parentTaskId: close.id, assigneeId: f.lead });
     const doneParent = await task("Cha nhắc đóng", 14, { assigneeId: f.other });
     const doneChild = await task("Bước đóng cuối", 1, { parentTaskId: doneParent.id, assigneeId: f.lead });
+    const lastParent = await task("Cha xong trên Gantt", 15);
+    const lastChild = await task("Bước xong trên Gantt", 1, { parentTaskId: lastParent.id });
     const calendar = await tx.workCalendarVersion.findFirstOrThrow({ where: { projectId: f.project } });
     await tx.taskDependency.create({ data: { predecessorId: blocked.id, successorId: after.id, type: "FS",
       lagWorkingDays: 0, calendarVersionId: calendar.id } });
-    const tasks = [main, mine, second, template, blocked, after, attach, same1, same2, move, target, targetChild, shift, shifting, close, closeChild, doneParent, doneChild];
+    const tasks = [main, mine, second, template, blocked, after, attach, same1, same2, move, target, targetChild, shift, shifting, close, closeChild, doneParent, doneChild, lastParent, lastChild];
     await recordNewTaskRevisionsTx(tx, tasks);
     await tx.taskPlanRevision.updateMany({ where: { taskId: main.id }, data: { participantsSnapshot: [{
       userId: f.admin, role: "LEAD", intensity: "HEAVY", templateOverrideId: null, overrideReason: null, intervals: [],
     }] } });
-    const links = [[main, [mine, second]], [target, [targetChild]], [shift, [shifting]], [close, [closeChild]], [doneParent, [doneChild]]] as const;
+    const links = [[main, [mine, second]], [target, [targetChild]], [shift, [shifting]], [close, [closeChild]], [doneParent, [doneChild]], [lastParent, [lastChild]]] as const;
     for (const [parent, children] of links) {
       await tx.workloadAudit.create({ data: {
         actorId: f.admin, kind: "TASK_STEP_ADDED", entityType: "TASK_STEPS", entityId: parent.id, idempotencyKey: randomUUID(),
@@ -167,7 +170,7 @@ async function seedFixture(f: typeof fixtures[number], passwordHash: string) {
       after: { eventType: "STEP_SCHEDULED", projectId: f.project, parentTaskId: shift.id, stepIds: [shifting.id],
         effectiveOn: previousDay, sequence: 2, shellFromBefore: null, shellFromAfter: previousDay, openLockIds: [] },
     } });
-    return { main, mine, second, template, blocked, after, attach, same1, same2, move, target, targetChild, shift, shifting, close, closeChild, doneParent, doneChild };
+    return { main, mine, second, template, blocked, after, attach, same1, same2, move, target, targetChild, shift, shifting, close, closeChild, doneParent, doneChild, lastParent, lastChild };
   }, { timeout: 30_000 });
 }
 
@@ -274,6 +277,10 @@ try {
     const rowCell = (title: string) => row(title).locator("[draggable]").first();
     const ganttBar = (title: string) => row(title).getByRole("button", { name: new RegExp("^" + title + ", ") });
     const roleSelector = (name: string) => page.getByLabel("Người giữ vai trò " + name, { exact: true });
+    const openRoles = async () => {
+      await button("Thêm hoặc quản lý thành viên").click();
+      await page.getByRole("tab", { name: "Vai trò", exact: true }).click();
+    };
     const extendStep = async (nextEnd: string, decision: "Không" | "Nới") => {
       if (f.width !== 1280) {
         await plan(s.mine, activeStart, nextEnd, decision);
@@ -320,6 +327,8 @@ try {
 
       for (const [id, userId] of [[f.project, f.lead], [f.secondProject, f.other]]) {
         await goto(base + "/projects/" + id);
+        assert.equal(await roleSelector(f.role).count(), 0);
+        await openRoles();
         await roleSelector(f.role).selectOption(userId);
         await eventually(() => db.projectWorkRole.findFirst({ where: { projectId: id, roleId } }),
           (assignment) => assignment?.userId === userId, "role assignment");
@@ -358,6 +367,7 @@ try {
         (rows) => rows.length === 3, "apply role template");
       assert.deepEqual(applied.map(({ assigneeId }) => assigneeId), [f.lead, f.other, f.lead]);
       await goto(project);
+      await openRoles();
       assert.equal(await roleSelector(f.role).inputValue(), f.lead);
       assert.equal(await roleSelector(f.unassignedRole).inputValue(), "");
       caseDone("role-template-overrides");
@@ -404,6 +414,14 @@ try {
       await eventually(() => dbTask(s.main.id), ({ parentDatesMode }) => parentDatesMode === "AUTO", "rollup reset");
       await goto(gantt);
       await capture("parent-auto-rollup");
+      // Kéo việc cha đang theo bước về đúng lịch lưu cũ vẫn phải hỏi lưu.
+      await db.task.update({ where: { id: s.main.id }, data: { plannedStartOn: new Date(addDays(activeStart, 1)) } });
+      await goto(gantt);
+      await ganttBar(s.main.title).focus();
+      await page.keyboard.press("Alt+ArrowRight");
+      await button("Lưu lịch mới").waitFor();
+      await page.keyboard.press("Escape");
+      await button("Lưu lịch mới").waitFor({ state: "hidden" });
       caseDone("manual-parent-range-and-reset");
 
       const stt = async (title: string) => (await row(title).locator("div[draggable] > span").first().innerText()).trim();
@@ -509,9 +527,11 @@ try {
         await dragRow(s.move.title, rowCell(s.main.title));
         await eventually(() => dbTask(s.move.id), ({ parentTaskId }) => parentTaskId === s.main.id, "attach by drag");
         await reload();
-        const groupCell = page.getByText("Giai đoạn WL57", { exact: true }).locator("xpath=ancestor::div[contains(@class,'sticky')][1]");
+        const groupCell = page.getByText("Giai đoạn kế tiếp", { exact: true }).locator("xpath=ancestor::div[contains(@class,'sticky')][1]");
         await dragRow(s.move.title, groupCell);
         await eventually(() => dbTask(s.move.id), ({ parentTaskId }) => parentTaskId === null, "detach by drag");
+        const nextGroup = await db.taskTimelineGroup.findFirstOrThrow({ where: { projectId: f.project, name: "Giai đoạn kế tiếp" } });
+        assert.equal((await dbTask(s.move.id)).timelineGroupId, nextGroup.id);
         await reload();
         await dragRow(s.second.title, rowCell(s.mine.title), 3);
         await eventually(() => dbTask(s.second.id), ({ order }) => order === 1, "reorder by drag");
@@ -532,6 +552,7 @@ try {
       await dialog().getByRole("button", { name: "Hạn cam kết", exact: true }).click();
       const picker = page.getByRole("dialog", { name: "Chọn hạn chót" });
       const newDue = addDays(activeEnd, 3);
+      await picker.locator("[data-date]").first().waitFor();
       if (await picker.locator('[data-date="' + newDue + '"]').count() === 0) {
         await picker.getByRole("button", { name: "Tháng sau", exact: true }).click();
       }
@@ -558,6 +579,26 @@ try {
       await capture("close-parent");
       await closePrompt.getByRole("button", { name: "Để sau", exact: true }).click();
       await closePrompt.waitFor({ state: "hidden" });
+      if (f.width === 1280) {
+        await goto(gantt);
+        // Menu đóng khi khung cuộn, nên cuộn tới dòng xong mới bấm.
+        await button("Đổi trạng thái cho " + s.lastChild.title).scrollIntoViewIfNeeded();
+        await delay(300);
+        await button("Đổi trạng thái cho " + s.lastChild.title).click();
+        await page.getByRole("option", { name: "Hoàn thành", exact: true }).click();
+        const ganttPrompt = page.getByRole("group", { name: "Đóng việc cha", exact: true });
+        await ganttPrompt.getByText(s.lastParent.title).waitFor();
+        await eventually(() => dbTask(s.lastChild.id), (task) => task.status === "DONE", "last step done on Gantt");
+        assert.notEqual((await dbTask(s.lastParent.id)).status, "DONE");
+        await capture("gantt-close-parent");
+        await ganttPrompt.getByRole("button", { name: "Đóng", exact: true }).click();
+        await eventually(() => dbTask(s.lastParent.id), (task) => task.status === "DONE", "close parent on Gantt");
+        await page.getByLabel("Lọc theo trạng thái").selectOption("OPEN");
+        await reload();
+        await eventually(() => page.getByLabel("Lọc theo trạng thái").inputValue(), (value) => value === "OPEN", "saved status filter");
+        await page.getByLabel("Lọc theo trạng thái").selectOption("ALL");
+        caseDone("gantt-close-prompt-and-saved-filter");
+      }
       const warnText = "Còn 1 bước chưa xong. Vẫn đóng việc này?";
       if (f.width === 1280) {
         await goto(project);
@@ -599,6 +640,71 @@ try {
       await eventually(() => dbTask(s.close.id), (task) => task.status === "DONE", "parent close accepted");
       assert.notEqual((await dbTask(s.closeChild.id)).status, "DONE");
       caseDone("parent-close-warning-and-prompt");
+
+      if (f.width === 1280) {
+        const approval = await login(f.admin, f.width, planningBase);
+        try {
+          const p = approval.page;
+          const named = (name: string) => p.getByRole("button", { name, exact: true });
+          const cell = (title: string) => named(title).locator("xpath=ancestor::div[@draggable][1]");
+          const stageB = planningBase + "/projects/" + f.project + "?view=gantt";
+          await goto(stageB, p);
+          await named("Cấu trúc kế hoạch").click();
+          const structure = p.getByRole("dialog", { name: "Cấu trúc kế hoạch", exact: true });
+          await structure.getByLabel("Tên giai đoạn hoặc mảng mới").fill("Giai đoạn khi cần duyệt");
+          await structure.getByRole("button", { name: "Thêm", exact: true }).click();
+          const phaseName = structure.getByLabel("Tên giai đoạn Giai đoạn khi cần duyệt", { exact: true });
+          await phaseName.fill("Giai đoạn đã đổi tên");
+          await phaseName.press("Tab");
+          await eventually(() => db.taskTimelineGroup.count({ where: { projectId: f.project, name: "Giai đoạn đã đổi tên" } }), (count) => count === 1, "add and rename phase with approval on");
+          assert.equal(await structure.getByRole("button", { name: /^Xoá / }).count(), 0);
+          assert.equal(await structure.getByRole("button", { name: "Mốc", exact: true }).count(), 0);
+          await capture("approval-phases", p);
+          await structure.getByRole("button", { name: "Đóng", exact: true }).click();
+          await cell(s.template.title).hover();
+          await named("Thêm bước cho " + s.template.title).click();
+          const stepInput = p.getByRole("textbox", { name: "Tên bước mới" });
+          await stepInput.fill("Bước khi cần duyệt");
+          await stepInput.press("Enter");
+          await eventually(() => db.task.count({ where: { parentTaskId: s.template.id, title: "Bước khi cần duyệt" } }), (count) => count === 1, "add step with approval on");
+          await eventually(() => stepInput.inputValue(), (value) => value === "", "step input cleared");
+          await stepInput.blur();
+          await stepInput.waitFor({ state: "hidden" });
+          await named("Thêm việc vào Giai đoạn WL57").click();
+          await p.getByLabel("Tên việc mới").fill("Việc trong giai đoạn");
+          await p.getByLabel("Tên việc mới").press("Enter");
+          const added = await eventually(() => db.task.findFirst({ where: { projectId: f.project, title: "Việc trong giai đoạn" } }), Boolean, "add task with approval on");
+          assert.equal(added!.timelineGroupId, (await dbTask(s.blocked.id)).timelineGroupId);
+          await goto(stageB, p);
+          assert.equal((await dbTask(s.same1.id)).parentTaskId, null);
+          await cell("Việc trong giai đoạn").dragTo(cell(s.main.title), { sourcePosition: { x: 12, y: 16 }, targetPosition: { x: 38, y: 12 } });
+          await eventually(() => dbTask(added!.id), ({ parentTaskId }) => parentTaskId === s.main.id, "attach by drag with approval on");
+          await capture("approval-gantt-steps", p);
+
+          await goto(stageB + "&task=" + s.shift.id, p);
+          const box = p.getByRole("dialog").first();
+          await box.getByRole("heading", { name: "Các bước" }).waitFor();
+          await box.getByRole("button", { name: "Hạn cam kết", exact: true }).click();
+          const calendar = p.getByRole("dialog", { name: "Chọn hạn chót" });
+          const later = addDays(newDue, 1);
+          await calendar.locator("[data-date]").first().waitFor();
+          if (await calendar.locator('[data-date="' + later + '"]').count() === 0) {
+            await calendar.getByRole("button", { name: "Tháng sau", exact: true }).click();
+          }
+          await calendar.locator('[data-date="' + later + '"]').click();
+          await calendar.getByRole("button", { name: "Áp dụng", exact: true }).click();
+          await box.getByRole("button", { name: "Lưu thay đổi", exact: true }).click();
+          await p.getByRole("group", { name: "Dời các bước theo hạn mới" }).getByRole("button", { name: "Dời bước", exact: true }).click();
+          const gated = p.getByRole("dialog", { name: "Dời các bước", exact: true });
+          await gated.getByText("Lịch các bước cần đổi qua đề xuất kế hoạch", { exact: true }).waitFor();
+          assert.ok(await gated.getByRole("button", { name: "Xác nhận dời", exact: true }).isDisabled());
+          await capture("approval-shift-preview", p);
+          assert.equal(on((await dbTask(s.shift.id)).dueDate), newDue);
+        } finally {
+          await approval.context.close();
+        }
+        caseDone("steps-stay-editable-when-plans-need-approval");
+      }
 
       const balance = await login(f.admin, f.width, planningBase);
       try {

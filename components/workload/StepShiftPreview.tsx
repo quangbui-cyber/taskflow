@@ -139,11 +139,12 @@ export default function StepShiftPreview({
             </ul>
           )}
         </div>
+        {preview?.requiresApproval && <p className="px-5 pb-2 text-xs font-medium text-amber-700" role="alert">Lịch các bước cần đổi qua đề xuất kế hoạch</p>}
         {error && <p className="px-5 pb-2 text-xs font-medium text-red-600" role="alert">{error}</p>}
         <div className="flex items-center justify-end gap-2 border-t border-zinc-100 px-5 py-3">
           {conflictCount > 0 && <span className="mr-auto text-xs font-medium text-amber-700">{conflictCount} bước xung đột</span>}
           <button ref={cancelRef} type="button" onClick={onCancel} disabled={pending} className="tf-button-secondary !min-h-8 !px-3 !py-1 text-xs">Huỷ</button>
-          <button ref={confirmRef} type="button" onClick={confirm} disabled={!preview || pending} className="tf-button-primary !min-h-8 !px-3 !py-1 text-xs" aria-busy={pending}>
+          <button ref={confirmRef} type="button" onClick={confirm} disabled={!preview || preview.requiresApproval || pending} className="tf-button-primary !min-h-8 !px-3 !py-1 text-xs" aria-busy={pending}>
             Xác nhận dời
           </button>
         </div>

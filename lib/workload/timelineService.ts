@@ -135,7 +135,7 @@ export async function getProjectTimeline(
     return { ok: true, data: {
       projectId: input.projectId, asOf, calendar, groups: graph.groups, milestones: graph.milestones,
       milestoneConstraints: graph.constraints, plans: graph.plans, dependencies: graph.edges.map(dependencyDTO),
-      conflicts: graphConflicts(graph), canEditStructure: canEdit, canEditCalendar: canEdit && actorRow.role === "ADMIN",
+      conflicts: graphConflicts(graph), canEditGroups: true, canEditStructure: canEdit, canEditCalendar: canEdit && actorRow.role === "ADMIN",
       taskSteps: summarizeTimelineSteps(graph.tasks),
     } };
   });
@@ -309,7 +309,7 @@ export async function saveGroupStageA(db: PrismaClient, actor: TimelineActor, in
   const name = typeof input.name === "string" ? input.name.trim() : "";
   if (!name || name.length > 120 || !["PHASE", "SCOPE"].includes(input.kind) || (input.id && !validVersion(input.expectedVersion))) return invalid;
   return db.$transaction(async (tx) => {
-    if (!await projectTimelineAccess(tx, actor, input.projectId, true)) return timelineForbidden;
+    if (!await projectTimelineAccess(tx, actor, input.projectId, "GROUPS")) return timelineForbidden;
     const groups = await tx.taskTimelineGroup.findMany({ where: { projectId: input.projectId }, take: MAX_TIMELINE_TASKS + 1 });
     if (groups.length > MAX_TIMELINE_TASKS || (!input.id && groups.length === MAX_TIMELINE_TASKS)) return tooLarge;
     const byId = new Map(groups.map((group) => [group.id, group]));

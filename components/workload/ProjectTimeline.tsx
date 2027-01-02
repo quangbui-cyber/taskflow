@@ -52,10 +52,10 @@ import TimelineStructureEditor, { type StructureTab } from "@/components/workloa
 import TemplateDialog, { type TemplateMode } from "@/components/workload/TemplateDialog";
 import EventCountdown from "@/components/workload/EventCountdown";
 import { taskStatusChoices } from "@/lib/workload/taskReviewRules";
-import { clampLeftWidth, DEFAULT_GANTT_PREFS, LEFT_MAX, LEFT_MIN, readGanttPrefs, writeGanttPrefs, type GanttLevel, type GanttPrefs } from "./ganttPrefs";
-import { baseGanttRange, buildGanttRows, taskEndLate, UNASSIGNED_PIC, type GanttRow, type GanttStatusFilter } from "./ganttRows";
+import { clampLeftWidth, DEFAULT_GANTT_PREFS, LEFT_MAX, LEFT_MIN, readGanttPrefs, writeGanttPrefs, type GanttLevel, type GanttPrefs, type GanttStatusFilter } from "./ganttPrefs";
+import { baseGanttRange, buildGanttRows, taskEndLate, UNASSIGNED_PIC, type GanttRow } from "./ganttRows";
 import GanttCellMenu from "./GanttCellMenu";
-import { openStepsWarning } from "./stepCloseGuard";
+import { allStepsDone, openStepsWarning } from "./stepCloseGuard";
 import { useQuickTaskEdits, type QuickPatch } from "./useQuickTaskEdits";
 
 type Scale = "week" | "month" | "quarter";
@@ -111,7 +111,7 @@ type RowDrag = { taskId: string; parentId: string | null };
 type DropTarget =
   | { kind: "attach"; parentId: string }
   | { kind: "insert"; parentId: string; refId: string; side: "before" | "after" }
-  | { kind: "detach"; rowKey: string };
+  | { kind: "detach"; rowKey: string; groupId: string | null };
 
 const LG_QUERY = "(min-width: 1024px)";
 function subscribeLg(callback: () => void) {
@@ -161,8 +161,9 @@ export default function ProjectTimeline({
   const [scale, setScale] = useState<Scale>("month");
   const [prefs, setPrefs] = useState<GanttPrefs>(DEFAULT_GANTT_PREFS);
   const [prefsReady, setPrefsReady] = useState(false);
-  const [filterPic, setFilterPic] = useState("");
-  const [filterStatus, setFilterStatus] = useState<GanttStatusFilter>("ALL");
+  const filterStatus = prefs.status;
+  // Người đã rời dự án không còn trong danh sách lọc: coi như không lọc.
+  const filterPic = prefs.pic === UNASSIGNED_PIC || members.some(({ userId }) => userId === prefs.pic) ? prefs.pic : "";
   const quick = useQuickTaskEdits();
   const resizeRef = useRef<{ x: number; width: number } | null>(null);
   const [addingStep, setAddingStep] = useState<string | null>(null);
@@ -179,7 +180,7 @@ export default function ProjectTimeline({
   useEffect(() => {
     if (prefsReady) writeGanttPrefs(currentUserId, projectId, prefs);
   }, [currentUserId, projectId, prefs, prefsReady]);
-  const [placementRetry, setPlacementRetry] = useState<{ taskId: string; groupId: string } | null>(null);
+  const [closePrompt, setClosePrompt] = useState<string | null>(null);
   const [pending, setPending] = useState<Pending | null>(null);
   const [drag, setDrag] = useState<Draft | null>(null);
   const [showIssues, setShowIssues] = useState(false);
@@ -245,12 +246,12 @@ export default function ProjectTimeline({
     const dragged = rowDrag.current;
     if (!dragged || !canReorganize) return null;
     if (row.kind === "group" || row.kind === "section") {
-      return dragged.parentId ? { kind: "detach", rowKey: row.key } : null;
+      return dragged.parentId ? { kind: "detach", rowKey: row.key, groupId: row.kind === "group" ? row.group.id : null } : null;
     }
-    if (row.kind !== "task" || row.task.id === dragged.taskId || !row.plan.canEditPlan) return null;
+    if (row.kind !== "task" || row.task.id === dragged.taskId) return null;
     if (row.sub) {
       const parentId = parentOf.get(row.task.id);
-      if (!parentId || plans.get(parentId)?.canEditPlan === false) return null;
+      if (!parentId) return null;
       const rect = event.currentTarget.getBoundingClientRect();
       return { kind: "insert", parentId, refId: row.task.id, side: event.clientY < rect.top + rect.height / 2 ? "before" : "after" };
     }
@@ -297,7 +298,8 @@ export default function ProjectTimeline({
     setMoveError(null);
     try {
       if (dragged.parentId !== parentId) {
-        const result = await setStepParentAction(projectId, dragged.taskId, parentId);
+        const result = await setStepParentAction(projectId, dragged.taskId, parentId,
+          target.kind === "detach" ? target.groupId : undefined);
         if (!result.ok) {
           setMoveError({ taskId: dragged.taskId, message: result.blockers?.join(", ") || result.message });
           return;
@@ -387,7 +389,8 @@ export default function ProjectTimeline({
     setParentRange(false);
     const plan = plans.get(draft.taskId);
     if (!plan) return;
-    if (plan.plannedStartOn === draft.start && plan.plannedEndOn === draft.end) {
+    const current = baseGanttRange(plan);
+    if (current?.start === draft.start && current.end === draft.end) {
       setPending(null);
       return;
     }
@@ -485,47 +488,15 @@ export default function ProjectTimeline({
       form.set("projectId", projectId);
       form.set("title", title);
       form.set("status", "TODO");
+      if (groupId) form.set("timelineGroupId", groupId);
       const result = await createTask({}, form);
       if (result.error || !result.taskId) {
         notify({ message: result.error ?? "Chưa tạo được việc", tone: "error" });
         return;
       }
-      if (groupId && result.taskUpdatedAt) {
-        const placed = await saveTaskPlanAction(projectId, { taskId: result.taskId, expectedPlanningVersion: 0, expectedTaskUpdatedAt: result.taskUpdatedAt, plannedStartOn: null, plannedEndOn: null, groupId });
-        if (!placed.ok) {
-          setPlacementRetry({ taskId: result.taskId, groupId });
-          notify({ message: `Đã tạo việc, chưa xếp được vào nhóm: ${placed.message}`, tone: "error" });
-        }
-      }
       setDraftTitle("");
       setJustCreated(result.taskId);
       router.refresh();
-    });
-  }
-
-  function retryGroupPlacement() {
-    if (!placementRetry) return;
-    const stored = plans.get(placementRetry.taskId);
-    if (!stored?.canEditPlan) return;
-    const groupId = placementRetry.groupId;
-    startCreating(async () => {
-      if (stored.groupId === groupId) {
-        setPlacementRetry(null);
-        return;
-      }
-      const result = await saveTaskPlanAction(projectId, {
-        taskId: stored.taskId, expectedPlanningVersion: stored.planningVersion,
-        expectedTaskUpdatedAt: stored.taskUpdatedAt, plannedStartOn: stored.plannedStartOn,
-        plannedEndOn: stored.plannedEndOn, groupId,
-      });
-      if (!result.ok) {
-        notify({ message: result.message, tone: "error" });
-        router.refresh();
-        return;
-      }
-      onPlansChange(result.data.plan, result.data.conflicts);
-      setPlacementRetry(null);
-      notify("Đã xếp việc vào nhóm");
     });
   }
 
@@ -535,8 +506,7 @@ export default function ProjectTimeline({
   }
 
   function clearFilters() {
-    setFilterPic("");
-    setFilterStatus("ALL");
+    setPrefs((prev) => ({ ...prev, pic: "", status: "ALL" }));
   }
 
   function quickUpdate(task: TaskDTO, patch: QuickPatch) {
@@ -546,7 +516,13 @@ export default function ProjectTimeline({
     });
     if (warning && !globalThis.confirm(warning)) return;
     void quick.save(task, patch);
+    if (patch.status === "DONE") setClosePrompt(parentOf.get(task.id) ?? null);
   }
+
+  // Bước cuối vừa xong ngay trên Gantt: hỏi đóng việc cha. Lưu lỗi thì bước mở lại và câu hỏi tự ẩn.
+  const promptSteps = closePrompt ? tasks.filter((task) => parentOf.get(task.id) === closePrompt) : [];
+  const parentToClose = tasks.find((task) => task.id === closePrompt && !isClosedTaskStatus(task.status) && allStepsDone(promptSteps) &&
+    taskStatusChoices(task, currentUserId ?? "", reviewEnabled).some(({ key }) => key === "DONE"));
 
   function setLeftWidth(width: number) {
     setPrefs((prev) => ({ ...prev, leftWidth: clampLeftWidth(width) }));
@@ -715,13 +691,15 @@ export default function ProjectTimeline({
           <option value="STEPS">Chỉ bước</option>
           <option value="MINE">Việc của tôi</option>
         </select>
-        <select aria-label="Lọc theo người phụ trách" value={filterPic} onChange={(event) => setFilterPic(event.target.value)}
+        <select aria-label="Lọc theo người phụ trách" value={filterPic} onChange={(event) =>
+          setPrefs((current) => ({ ...current, pic: event.target.value }))}
           className={`tf-field !min-h-8 !w-auto !py-1 max-w-[160px] text-xs ${filterPic ? "!border-brand-400 !bg-brand-50" : ""}`}>
           <option value="">Tất cả PIC</option>
           <option value={UNASSIGNED_PIC}>Chưa giao</option>
           {members.map((member) => <option key={member.userId} value={member.userId}>{member.user.name}</option>)}
         </select>
-        <select aria-label="Lọc theo trạng thái" value={filterStatus} onChange={(event) => setFilterStatus(event.target.value as GanttStatusFilter)}
+        <select aria-label="Lọc theo trạng thái" value={filterStatus} onChange={(event) =>
+          setPrefs((current) => ({ ...current, status: event.target.value as GanttStatusFilter }))}
           className={`tf-field !min-h-8 !w-auto !py-1 text-xs ${filterStatus !== "ALL" ? "!border-brand-400 !bg-brand-50" : ""}`}>
           <option value="ALL">Tất cả trạng thái</option>
           <option value="OPEN">Chưa xong</option>
@@ -790,7 +768,7 @@ export default function ProjectTimeline({
               <div role="menu" className="tf-popover-enter absolute right-0 top-full z-50 mt-1.5 w-44 rounded-[12px] border border-zinc-200 bg-white p-1 shadow-sm">
                 {[
                   { label: "Việc", onSelect: () => startAdding(firstGroupId ? `add-${firstGroupId}` : "add-none"), show: true },
-                  { label: "Giai đoạn", onSelect: () => { setAddMenuOpen(false); setStructureOpen("groups"); }, show: timeline.canEditStructure },
+                  { label: "Giai đoạn", onSelect: () => { setAddMenuOpen(false); setStructureOpen("groups"); }, show: timeline.canEditGroups },
                   { label: "Mốc", onSelect: () => { setAddMenuOpen(false); setStructureOpen("milestones"); }, show: timeline.canEditStructure },
                   { label: "Từ template", onSelect: () => { setAddMenuOpen(false); setTemplateMode("apply"); }, show: timeline.canEditStructure, divider: true },
                   { label: "Lưu thành template", onSelect: () => { setAddMenuOpen(false); setTemplateMode("save"); }, show: true },
@@ -812,7 +790,7 @@ export default function ProjectTimeline({
               </div>
             )}
           </div>
-          {(timeline.canEditStructure || timeline.canEditCalendar) && (
+          {timeline.canEditGroups && (
             <button type="button" onClick={() => setStructureOpen(true)} className="tf-icon-button" aria-label="Cấu trúc kế hoạch" title="Cấu trúc kế hoạch">
               <Settings2 size={16} aria-hidden="true" />
             </button>
@@ -953,6 +931,7 @@ export default function ProjectTimeline({
                       onSubmit={(event) => { event.preventDefault(); addStep(row.parentId); }}>
                       <input autoFocus aria-label="Tên bước mới" value={stepTitle} onChange={(event) => setStepTitle(event.target.value)}
                         onKeyDown={(event) => { if (event.key === "Escape") setAddingStep(null); }}
+                        onBlur={() => { if (!stepTitle.trim()) setAddingStep(null); }}
                         placeholder="Thêm bước" className="min-w-0 flex-1 bg-transparent text-sm text-zinc-800 outline-none" />
                       {stepError && <span role="alert" className="text-xs text-red-600">{stepError}</span>}
                     </form>
@@ -1100,7 +1079,7 @@ export default function ProjectTimeline({
             const party = plan.executionParty ?? task.executionParty ?? "COMPANY";
             const partyLabel = taskExecutionPartyLabel(party);
             const external = party !== "COMPANY";
-            const draggableRow = canReorganize && !row.hasChildren && plan.canEditPlan && movingId === null;
+            const draggableRow = canReorganize && !row.hasChildren && plans.has(task.id) && movingId === null;
             const isDropParent = dropTarget?.kind === "attach" && dropTarget.parentId === task.id;
             const insertSide = dropTarget?.kind === "insert" && dropTarget.refId === task.id ? dropTarget.side : null;
             const rowError = moveError?.taskId === task.id ? moveError.message : null;
@@ -1125,10 +1104,10 @@ export default function ProjectTimeline({
                       justCreated === task.id ? "bg-brand-50" : "bg-white group-hover/row:bg-zinc-50"
                   } ${movingId === task.id ? "opacity-40" : ""}`}>
                   {draggableRow && <GripVertical size={12} aria-hidden="true"
-                    className="absolute left-0.5 top-1/2 -translate-y-1/2 cursor-grab text-zinc-300 opacity-0 transition-opacity duration-150 group-hover/row:opacity-100 motion-reduce:transition-none" />}
+                    className="absolute left-0 top-1/2 -translate-y-1/2 cursor-grab text-zinc-300 opacity-0 transition-opacity duration-150 group-hover/row:opacity-100 motion-reduce:transition-none" />}
                   {insertSide && <span aria-hidden="true" style={{ left: 40 + indent(row.depth) }}
                     className={`pointer-events-none absolute right-2 z-10 h-0.5 rounded-full bg-brand-500 ${insertSide === "before" ? "-top-px" : "-bottom-px"}`} />}
-                  <span className={`${COL.stt} pl-2 tabular-nums text-zinc-500`}>{row.stt}</span>
+                  <span className={`${COL.stt} pl-3 tabular-nums text-zinc-500`}>{row.stt}</span>
                   <span className="min-w-0 flex-1" style={{ paddingLeft: indent(row.depth) }}>
                     <span className="flex min-w-0 items-center gap-1.5">
                       {row.hasChildren && prefs.level !== "TASKS" && (
@@ -1147,11 +1126,11 @@ export default function ProjectTimeline({
                         {task.title}
                       </button>
                       {rowError && <span role="alert" title={rowError} className="min-w-0 shrink truncate text-xs font-medium text-red-600">{rowError}</span>}
-                      {!row.sub && plan.canEditPlan && prefs.level !== "TASKS" && prefs.level !== "STEPS" && (
+                      {!row.sub && plans.has(task.id) && prefs.level !== "TASKS" && prefs.level !== "STEPS" && (
                         <button type="button" aria-label={`Thêm bước cho ${task.title}`}
                           className="shrink-0 rounded p-0.5 text-zinc-500 opacity-0 hover:bg-zinc-100 group-hover/row:opacity-100 focus-visible:opacity-100"
                           onClick={() => {
-                            setPrefs((prev) => ({ ...prev, collapsed: prev.collapsed.filter((id) => id !== task.id) }));
+                            setPrefs((prev) => ({ ...prev, pic: "", status: "ALL", collapsed: prev.collapsed.filter((id) => id !== task.id) }));
                             setAddingStep(task.id); setStepTitle(""); setStepError(null);
                           }}>
                           <Plus size={13} aria-hidden="true" />
@@ -1257,11 +1236,13 @@ export default function ProjectTimeline({
         </div>
       </div>
 
-      {placementRetry && (
-        <div className="flex items-center justify-end gap-2 px-3 py-2">
-          <button type="button" disabled={creating || !plans.get(placementRetry.taskId)?.canEditPlan}
-            onClick={retryGroupPlacement} className="tf-button-secondary !min-h-8 text-xs">Thử xếp việc vào nhóm</button>
-          <button type="button" onClick={() => setPlacementRetry(null)} className="text-xs text-zinc-600">Bỏ qua</button>
+      {parentToClose && (
+        <div className="flex items-center gap-2 border-t border-zinc-200 bg-white px-4 py-2 sm:px-6" role="group" aria-label="Đóng việc cha">
+          <p className="min-w-0 flex-1 truncate text-sm text-zinc-800">Đóng việc cha <span className="font-semibold">{parentToClose.title}</span>?</p>
+          <button type="button" onClick={() => setClosePrompt(null)} className="tf-button-secondary !min-h-8 !px-3 !py-1 text-xs">Để sau</button>
+          <button type="button" disabled={quick.isSaving(parentToClose) || promptSteps.some(quick.isSaving)}
+            onClick={() => { setClosePrompt(null); void quick.save(parentToClose, { status: "DONE" }); }}
+            className="tf-button-primary !min-h-8 !px-3 !py-1 text-xs">Đóng</button>
         </div>
       )}
       {pending && pendingTask && (

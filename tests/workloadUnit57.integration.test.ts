@@ -1,13 +1,13 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
-import { assertW64BrowserEvidence, assertWorkloadGateReport, fullWorkloadFilesThrough50 } from "../scripts/workload/verify.mjs";
+import { assertW64BrowserEvidence, W64_BROWSER_EVIDENCE, assertWorkloadGateReport, fullWorkloadFilesThrough50 } from "../scripts/workload/verify.mjs";
 import { createWorkloadTestDb } from "./helpers/workloadTestDb";
 
 test("W-64 Chromium report covers both viewports and matches the PNG checksums", async () => {
   const db = await createWorkloadTestDb();
   try {
-    await assertW64BrowserEvidence(".codex-tmp/wl57-evidence");
+    await assertW64BrowserEvidence(W64_BROWSER_EVIDENCE);
   } finally {
     await db.$disconnect();
   }

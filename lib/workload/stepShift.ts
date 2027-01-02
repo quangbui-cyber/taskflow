@@ -113,10 +113,14 @@ async function computeShift(
   return { ok: true, data: { preview, projectId, updates, conflicts, currentPeriodLocked: day(period?.month ?? null) === month } };
 }
 
+const needsApproval = (updates: readonly ShiftPlan[]) => workloadPlanningEnabled() && updates.some((row) => row.changesPlan);
+
 export function previewShiftSteps(db: WorkloadWriteDb, actor: TimelineActor, input: ShiftStepsInput): Promise<ActionResult<StepShiftPreviewDTO>> {
   return inWorkloadTransaction(db, async (tx) => {
     const result = await computeShift(tx, actor, input, false);
-    return result.ok ? { ok: true, data: result.data.preview } : result;
+    if (!result.ok) return result;
+    const { preview, updates } = result.data;
+    return { ok: true, data: { ...preview, requiresApproval: needsApproval(updates) } };
   });
 }
 
@@ -131,10 +135,10 @@ export async function shiftSteps(db: WorkloadWriteDb, actor: TimelineActor, inpu
     const computed = await computeShift(tx, actor, input, true);
     if (!computed.ok) return computed;
     const { projectId, preview, updates, conflicts, currentPeriodLocked } = computed.data;
-    const changesPlan = updates.some((row) => row.changesPlan);
-    if (changesPlan && workloadPlanningEnabled()) {
+    if (needsApproval(updates)) {
       return { ok: false, code: "PLAN_APPROVAL_REQUIRED", message: "Thay đổi lịch qua đề xuất kế hoạch." };
     }
+    const changesPlan = updates.some((row) => row.changesPlan);
     if (changesPlan && currentPeriodLocked) return { ok: false, code: "PERIOD_LOCKED", message: "Kỳ Workload hiện tại đã khóa" };
     if (conflicts.length) return { ...invalid("Lịch vi phạm mốc cố định"), conflicts };
     if (updates.some(({ startDate, dueDate, changesPlan, start, end }) =>

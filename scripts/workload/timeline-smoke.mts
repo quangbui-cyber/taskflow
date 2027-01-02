@@ -334,40 +334,14 @@ try {
   }
   await dialog().getByRole("button", { name: "Đóng", exact: true }).click();
 
-  console.log("1280: create in group, retry a stale placement and save/apply a template");
+  console.log("1280: create in group and save/apply a template");
   const newTitle = "WL08 Added in group";
   const findNewTask = () => db.task.findMany({ where: { projectId, title: newTitle } });
-  let injectedStale = false;
-  await page.route(route + "**", async (intercept: { request(): { postData(): string | null; method(): string }; continue(): Promise<void> }) => {
-    const request = intercept.request();
-    const data = request.postData();
-    if (!injectedStale && request.method() === "POST" && data?.includes("expectedTaskUpdatedAt") && data.includes(groupId)) {
-      await db.$transaction(async (tx) => {
-        await assertWorkloadDatabaseIdentity(tx);
-        const task = await tx.task.findFirstOrThrow({ where: { projectId, title: newTitle, creatorId: ownerId } });
-        await tx.task.update({
-          where: { id: task.id },
-          data: { updatedAt: new Date(task.updatedAt.valueOf() + 1000) },
-        });
-      });
-      injectedStale = true;
-    }
-    await intercept.continue();
-  });
   await button("Thêm việc vào WL08 Delivery").click();
   const newTask = page.getByLabel("Tên việc mới");
   await newTask.fill(newTitle);
   await newTask.press("Enter");
-  const retry = button("Thử xếp việc vào nhóm");
-  await retry.waitFor();
-  assert.ok(injectedStale);
-  const unplaced = await findNewTask();
-  assert.equal(unplaced.length, 1);
-  assert.equal(unplaced[0].timelineGroupId, null);
-  await retry.click();
-  const placed = await eventually("same native task grouped on retry", findNewTask, (rows) => rows.length === 1 && rows[0].timelineGroupId === groupId);
-  assert.equal(placed[0].id, unplaced[0].id);
-  await page.unroute(route + "**");
+  await eventually("task created in its group", findNewTask, (rows) => rows.length === 1 && rows[0].timelineGroupId === groupId);
   await button("Thêm").click();
   await page.getByRole("menuitem", { name: "Lưu thành template" }).click();
   await dialog().getByPlaceholder("Gala dinner 300 khách").fill(templateName);

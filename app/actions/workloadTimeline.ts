@@ -143,8 +143,8 @@ export async function shiftStepsAction(projectId: string, parentTaskId: string, 
   return run(projectId, (api) => api.shiftSteps({ parentTaskId, newDueDate }));
 }
 
-export async function setStepParentAction(projectId: string, taskId: string, parentTaskId: string | null) {
-  return run(projectId, (api) => api.setStepParent({ taskId, parentTaskId }));
+export async function setStepParentAction(projectId: string, taskId: string, parentTaskId: string | null, groupId?: string | null) {
+  return run(projectId, (api) => api.setStepParent({ taskId, parentTaskId, groupId }));
 }
 
 export async function reorderStepsAction(projectId: string, parentTaskId: string, orderedStepIds: string[]): Promise<ActionResult<null>> {

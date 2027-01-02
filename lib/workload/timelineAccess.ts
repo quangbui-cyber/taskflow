@@ -18,9 +18,10 @@ export function stageADirectWritesEnabled() {
 }
 
 export async function projectTimelineAccess(
-  tx: TimelineTx, actor: TimelineActor, projectId: string, write = false,
+  tx: TimelineTx, actor: TimelineActor, projectId: string, write: boolean | "GROUPS" = false,
 ) {
-  if (write && !stageADirectWritesEnabled()) return null;
+  // Giai đoạn chỉ phân nhóm, không đổi lịch: vẫn ghi thẳng khi kế hoạch phải qua duyệt.
+  if (write === true && !stageADirectWritesEnabled()) return null;
   const current = await currentTimelineActor(tx, actor);
   if (!current) return null;
   const owner = { kind: "PROJECT" as const, id: projectId };

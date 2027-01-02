@@ -1,9 +1,8 @@
 import { isClosedTaskStatus, TASK_CANCELLED, type TaskDTO } from "@/lib/types";
 import type { ISODate, ProjectTimelineDTO, TaskPlanDTO, TimelineGroupDTO } from "@/lib/workload/stageAContract";
 import { isoToDateVN } from "@/lib/workload/timelineDates";
-import type { GanttLevel } from "./ganttPrefs";
+import type { GanttLevel, GanttStatusFilter } from "./ganttPrefs";
 
-export type GanttStatusFilter = "ALL" | "OPEN" | "LATE";
 export const UNASSIGNED_PIC = "__unassigned__";
 
 type RowTask = Pick<TaskDTO, "id" | "order" | "assigneeId" | "status" | "dueDate" | "updatedAt">;
@@ -43,7 +42,9 @@ export function parentEndLate(
   plan: TaskPlanDTO,
   steps: readonly { status: string; dueDate: string | null; plannedEndOn: ISODate | null }[],
   today: ISODate,
+  parentStatus = "",
 ) {
+  if (isClosedTaskStatus(parentStatus)) return false;
   const range = baseGanttRange(plan);
   if (!range) return false;
   if (plan.dueDate && range.end > isoToDateVN(plan.dueDate)) return true;
@@ -76,7 +77,7 @@ export function buildGanttRows<T extends RowTask>({
     if (!plan) return false;
     const kids = allChildrenOf.get(task.id);
     return kids?.length
-      ? parentEndLate(plan, kids.map((kid) => ({ ...kid, plannedEndOn: planOf(kid)?.plannedEndOn ?? null })), today)
+      ? parentEndLate(plan, kids.map((kid) => ({ ...kid, plannedEndOn: planOf(kid)?.plannedEndOn ?? null })), today, task.status)
       : taskEndLate(task, baseGanttRange(plan)?.end, today);
   };
   const matchesTask = (task: T): boolean => {
@@ -144,7 +145,7 @@ export function buildGanttRows<T extends RowTask>({
       isShell,
       childCount: allKids.length,
       collapsed: isCollapsed,
-      stepLate: parentEndLate(plan, allKids.map(({ child, plan }) => ({ ...child, plannedEndOn: plan.plannedEndOn })), today),
+      stepLate: parentEndLate(plan, allKids.map(({ child, plan }) => ({ ...child, plannedEndOn: plan.plannedEndOn })), today, task.status),
     });
     if (level !== "TASKS" && !isCollapsed) result.push(...kidRows);
     if (addingStep === task.id && level !== "TASKS") {
@@ -153,7 +154,7 @@ export function buildGanttRows<T extends RowTask>({
   };
   const groupIds = new Set(timeline.groups.map((group) => group.id));
   const byStart = (a: T, b: T) =>
-    (rangeOfTask(a)!.start + a.order).localeCompare(rangeOfTask(b)!.start + b.order);
+    rangeOfTask(a)!.start.localeCompare(rangeOfTask(b)!.start) || a.order - b.order || a.id.localeCompare(b.id);
 
   const descendants = (groupId: string): string[] => {
     const children = timeline.groups.filter((group) => group.parentId === groupId).map((group) => group.id);

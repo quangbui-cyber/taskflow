@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { DEFAULT_GANTT_PREFS, readGanttPrefs, writeGanttPrefs } from "../components/workload/ganttPrefs";
 import { buildGanttRows, emptyGanttPlan, parentEndLate, UNASSIGNED_PIC } from "../components/workload/ganttRows";
 
 const task = (id: string, order: number, assigneeId: string | null = null) => ({
@@ -70,4 +71,42 @@ test("collapsed groups keep their header and count, and filters hide empty group
     .flatMap((row): unknown[] => row.kind === "group" ? [[row.group.id, row.taskCount, row.collapsed]] : row.kind === "task" ? [row.task.id] : []);
   assert.deepEqual(summary({ collapsedGroups: new Set(["g1", "s-unplanned"]) }), [["g1", 1, true], ["g2", 0, false]]);
   assert.deepEqual(summary({ pic: "me" }), ["parent", "b"]);
+});
+
+test("tasks starting on the same day follow their numeric order", () => {
+  const same = [task("ten", 10), task("two", 2), task("earlier", 30)];
+  const plans = new Map(same.map((item) => [item.id, { ...emptyGanttPlan(item),
+    plannedStartOn: item.id === "earlier" ? "2026-12-11" : "2026-12-12", plannedEndOn: "2026-12-14" }]));
+  const result = buildGanttRows({ ...options, tasks: same, plans, timeline: { groups: [], taskSteps: [] }, level: "ALL" })
+    .flatMap((row) => row.kind === "task" ? [[row.task.id, row.stt]] : []);
+  assert.deepEqual(result, [["earlier", "1"], ["two", "2"], ["ten", "3"]]);
+});
+
+test("a closed parent is no longer late", () => {
+  const due = "2026-12-09T10:00:00.000Z";
+  const plans = new Map(options.plans).set("parent", { ...emptyGanttPlan(tasks[1]), dueDate: due, parentDatesMode: "AUTO" as const,
+    rollupStartOn: "2026-12-08", rollupEndOn: "2026-12-10" });
+  const late = (status: string) => buildGanttRows({ ...options, plans, level: "ALL", status: "LATE",
+    tasks: tasks.map((item) => item.id === "parent" ? { ...item, status } : item) })
+    .flatMap((row) => row.kind === "task" ? [row.task.id] : []);
+  assert.deepEqual(late("IN_PROGRESS"), ["parent"]);
+  assert.deepEqual(late("DONE"), []);
+});
+
+test("Gantt filters are remembered and unknown values fall back to no filter", () => {
+  const store = new Map<string, string>();
+  const previous = Object.getOwnPropertyDescriptor(globalThis, "window");
+  Object.defineProperty(globalThis, "window", { configurable: true, value: { localStorage: {
+    getItem: (key: string) => store.get(key) ?? null, setItem: (key: string, value: string) => store.set(key, value),
+  } } });
+  try {
+    writeGanttPrefs("me", "project", { ...DEFAULT_GANTT_PREFS, pic: "admin", status: "LATE" });
+    assert.deepEqual(readGanttPrefs("me", "project"), { ...DEFAULT_GANTT_PREFS, pic: "admin", status: "LATE" });
+    const [key] = store.keys();
+    store.set(key, JSON.stringify({ level: "MINE", status: "OLD" }));
+    assert.deepEqual(readGanttPrefs("me", "project"), { ...DEFAULT_GANTT_PREFS, level: "MINE" });
+  } finally {
+    if (previous) Object.defineProperty(globalThis, "window", previous);
+    else Reflect.deleteProperty(globalThis, "window");
+  }
 });

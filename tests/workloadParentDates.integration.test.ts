@@ -48,6 +48,12 @@ test("AUTO rollup follows active steps and MANUAL extension is atomic and adds n
     const automatic = await planOf(ids.task);
     assert.deepEqual([automatic.rollupStartOn, automatic.rollupEndOn], [addDays(from, 1), addDays(from, 4)]);
     assert.equal((await planOf(firstId)).parentDatesMode, null);
+    const group = await tx.taskTimelineGroup.create({ data: { projectId: ids.project, kind: "PHASE", name: "Moved", sortOrder: 1 } });
+    assert.ok((await previewOrSaveTaskPlan(tx, actor, { ...await patch(ids.task, 1, 4), groupId: group.id }, true)).ok);
+    const moved = await planOf(ids.task);
+    assert.deepEqual([moved.groupId, moved.parentDatesMode, moved.plannedStartOn, moved.plannedEndOn],
+      [group.id, "AUTO", automatic.plannedStartOn, automatic.plannedEndOn]);
+    assert.deepEqual((await Promise.all([firstId, secondId].map(planOf))).map(({ groupId }) => groupId), [group.id, group.id]);
     assert.ok((await save(ids.task, 1, 4)).ok);
     const manual = await planOf(ids.task);
     assert.equal(manual.parentDatesMode, "MANUAL");

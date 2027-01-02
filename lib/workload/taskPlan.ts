@@ -101,19 +101,34 @@ export async function saveTaskPlanCoreTx(
     effectiveOn = result.effectiveOn;
   }
 
-  const hasChildren = !task.parentTaskId && await tx.task.count({ where: { parentTaskId: task.id } }) > 0;
+  const steps = task.parentTaskId ? [] : await tx.task.findMany({
+    where: { parentTaskId: task.id }, select: { status: true, plannedStartOn: true, plannedEndOn: true },
+  });
+  const groupChanged = groupId !== undefined && groupId !== task.timelineGroupId;
+  const shown = withParentDates(toTaskPlanDTO(task, true), task, steps);
+  // Dialog gửi kèm ngày đang hiện khi chỉ đổi nhóm: việc cha đang theo các bước thì giữ nguyên lịch và chế độ.
+  const onlyGroup = groupChanged && shown.parentDatesMode === "AUTO" &&
+    patch.plannedStartOn === (shown.rollupStartOn ?? shown.plannedStartOn) &&
+    patch.plannedEndOn === (shown.rollupEndOn ?? shown.plannedEndOn);
   const changed = await tx.task.updateMany({
     where: { id: patch.taskId, projectId: task.projectId, planningVersion: patch.expectedPlanningVersion, updatedAt },
     data: {
-      plannedStartOn: patch.plannedStartOn === null ? null : new Date(patch.plannedStartOn),
-      plannedEndOn: patch.plannedEndOn === null ? null : new Date(patch.plannedEndOn),
+      ...(onlyGroup ? {} : {
+        plannedStartOn: patch.plannedStartOn === null ? null : new Date(patch.plannedStartOn),
+        plannedEndOn: patch.plannedEndOn === null ? null : new Date(patch.plannedEndOn),
+        ...(steps.length ? { parentDatesMode: "MANUAL" } : {}),
+      }),
       planningVersion: { increment: 1 },
-      ...(hasChildren ? { parentDatesMode: "MANUAL" } : {}),
       ...(groupId !== undefined ? { timelineGroupId: groupId } : {}),
     },
   });
   if (changed.count !== 1) {
     return { ok: false, code: "STALE", message: "Công việc đã thay đổi. Hãy tải lại trước khi lưu lịch" };
+  }
+  if (groupChanged && steps.length) {
+    await tx.task.updateMany({
+      where: { parentTaskId: task.id }, data: { timelineGroupId: groupId, planningVersion: { increment: 1 } },
+    });
   }
   const saved = await tx.task.findUniqueOrThrow({ where: { id: patch.taskId } });
   await recordNativeTaskPlanRevisionTx(tx, saved, effectiveOn);

@@ -335,13 +335,24 @@ const w64Cases = [
   "catalog-permissions", "project-role-assignments", "role-template-overrides", "parent-with-unscheduled-steps",
   "manual-parent-range-and-reset", "gantt-numbering-preferences", "dependency-structural-guards", "dialog-parent-options",
   "gantt-drag-attach-detach-reorder", "step-shift-preview-lock-and-apply", "parent-close-warning-and-prompt",
-  "person-balance-without-double-load", "step-notification-bell",
+  "person-balance-without-double-load", "step-notification-bell", "gantt-close-prompt-and-saved-filter",
+  "steps-stay-editable-when-plans-need-approval",
 ] as const;
 
 const w64Screens = [
   "role-catalog", "project-roles", "template-roles", "parent-unscheduled-steps", "parent-auto-rollup", "structure-blockers",
   "attach-parent-options", "gantt-structure-drag", "shift-preview", "close-parent", "person-balance", "step-notification-bell",
+  "gantt-close-parent", "approval-phases", "approval-gantt-steps", "approval-shift-preview",
 ] as const;
+
+// Chỉ có ở màn rộng: Gantt kéo thả và các thao tác trên dòng.
+const w64WideOnly = new Set<string>([
+  "gantt-drag-attach-detach-reorder", "gantt-close-prompt-and-saved-filter", "steps-stay-editable-when-plans-need-approval",
+  "gantt-structure-drag", "gantt-close-parent", "approval-phases", "approval-gantt-steps", "approval-shift-preview",
+]);
+
+/** Bản Chromium gốc ngày 23/12/2026 bị lần chạy 02/01/2027 ghi đè, bản này thay thế. Các cổng khác vẫn đọc ở thư mục wl-57. */
+export const W64_BROWSER_EVIDENCE = ".codex-tmp/wl57-evidence-v2";
 
 export async function assertW64BrowserEvidence(directory: string) {
   const json = async (name: string) => JSON.parse(await readFile(resolve(directory, name), "utf8"));
@@ -352,7 +363,7 @@ export async function assertW64BrowserEvidence(directory: string) {
   assert.equal(report.fingerprintEqual, true);
   assert.deepEqual(report.errors, []);
   assert.deepEqual(report.observations.map(({ name, width }) => name + "-" + width).sort(), [1280, 390].flatMap((width) =>
-    w64Cases.filter((name) => width === 1280 || name !== "gantt-drag-attach-detach-reorder").map((name) => name + "-" + width)).sort());
+    w64Cases.filter((name) => width === 1280 || !w64WideOnly.has(name)).map((name) => name + "-" + width)).sort());
   const images = report.checks.map(({ name, width, status, scrollWidth, screenshot }) => {
     assert.equal(status, 200);
     assert.ok(Number.isSafeInteger(scrollWidth) && scrollWidth > 0 && scrollWidth <= width);
@@ -360,7 +371,7 @@ export async function assertW64BrowserEvidence(directory: string) {
     return screenshot;
   });
   const expected = [1280, 390].flatMap((width) =>
-    w64Screens.filter((name) => width === 1280 || name !== "gantt-structure-drag").map((name) => name + "-" + width + ".png"));
+    w64Screens.filter((name) => width === 1280 || !w64WideOnly.has(name)).map((name) => name + "-" + width + ".png"));
   assert.deepEqual(images.sort(), expected.sort());
   const manifest: Record<string, string> = await json("browser-sha256.json");
   const files = ["report.json", ...expected];
@@ -379,7 +390,7 @@ async function checkW64Evidence(directory: string) {
     const file = "18-wl-" + unit + "-SUMMARY.md";
     assert.match(await readFile(resolve(root, phaseDirectory, file), "utf8"), /^status: complete\r?$/m, file);
   }
-  await assertW64BrowserEvidence(directory);
+  await assertW64BrowserEvidence(W64_BROWSER_EVIDENCE);
   const core = await json("workload-verify-core.json");
   const full = await json("workload-verify-full.json");
   assertWorkloadGateReport("core", core);

@@ -68,7 +68,9 @@ test("preview is read-only and an atomic shift updates revisions, hours and nati
     assert.equal(code(await previewShiftSteps(tx, { id: ids.outsider }, input)), "FORBIDDEN");
     assert.equal(code(await shiftSteps(tx, { id: ids.outsider }, input)), "FORBIDDEN");
     process.env.WORKLOAD_PLANNING_ENABLED = "true";
-    assert.ok((await previewShiftSteps(tx, actor, input)).ok);
+    const gated = await previewShiftSteps(tx, actor, input);
+    assert.ok(gated.ok && gated.data.requiresApproval);
+    assert.equal(preview.data.requiresApproval, false);
     assert.equal(code(await shiftSteps(tx, actor, input)), "PLAN_APPROVAL_REQUIRED");
     assert.deepEqual(await state(), original);
     process.env.WORKLOAD_PLANNING_ENABLED = "false";

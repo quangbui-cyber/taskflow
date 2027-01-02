@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import test from "node:test";
 import { saveMilestoneConstraintTx } from "../lib/workload/milestoneConstraints";
 import {
-  getProjectTimeline, previewOrSaveTaskPlan, publishCalendarStageA, saveDependencyStageA,
+  deleteStructureStageA, getProjectTimeline, previewOrSaveTaskPlan, publishCalendarStageA, saveDependencyStageA,
   saveGroupStageA, saveMilestoneStageA,
 } from "../lib/workload/timelineService";
 import { assertWorkloadDatabaseIdentity, createWorkloadTestDb, withWorkloadUserFixture } from "./helpers/workloadTestDb";
@@ -72,6 +72,15 @@ test("Stage A resolves current native roles, preserves CAS, and blocks breaches 
           assert.deepEqual(stored.dueDate, b.dueDate);
           assert.equal(await db.timelineAudit.count({ where: { projectId, kind: "PLAN_SAVED" } }), 1);
           process.env.WORKLOAD_PLANNING_ENABLED = "true";
+          const gated = await getProjectTimeline(db, admin, query);
+          assert.ok(gated.ok && gated.data.canEditGroups && !gated.data.canEditStructure);
+          const phase = { projectId, parentId: null, kind: "PHASE" as const, name: "Added while plans need approval" };
+          const added = await saveGroupStageA(db, admin, phase);
+          assert.ok(added.ok);
+          const renamed = await saveGroupStageA(db, admin, { ...phase, id: added.data.id, expectedVersion: added.data.version, name: "Renamed" });
+          assert.ok(renamed.ok && renamed.data.name === "Renamed");
+          assert.equal((await saveGroupStageA(db, claimedAdmin, phase)).ok, false);
+          assert.equal((await deleteStructureStageA(db, admin, "GROUP", { id: added.data.id, expectedVersion: renamed.data.version })).ok, false);
           assert.equal((await saveMilestoneStageA(db, admin, milestones)).ok, false);
           assert.equal((await getProjectTimeline(db, admin, query)).ok, true);
         } finally {

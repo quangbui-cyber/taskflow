@@ -320,9 +320,9 @@ export function resetParentDates(db: WorkloadWriteDb, actor: TimelineActor, task
 }
 
 export function setStepParent(db: WorkloadWriteDb, actor: TimelineActor, input: {
-  taskId: string; parentTaskId: string | null;
+  taskId: string; parentTaskId: string | null; groupId?: string | null;
 }): Promise<ActionResult<TaskStepsDTO>> {
-  const { taskId, parentTaskId } = input;
+  const { taskId, parentTaskId, groupId } = input;
   if (taskId === parentTaskId) return Promise.resolve(invalidStructure("Không gắn việc vào chính nó"));
   return inWorkloadTransaction(db, async (tx) => {
     await lockWorkloadSettingsTx(tx);
@@ -340,6 +340,9 @@ export function setStepParent(db: WorkloadWriteDb, actor: TimelineActor, input: 
     const projectId = task.projectId;
     if (!projectId || !canAddSubtask({ ...task, parentTaskId: null })) return invalidStructure("Việc phải thuộc dự án nội bộ");
     if (!parentTaskId && !task.parentTaskId) return invalidStructure("Việc này không phải bước");
+    if (groupId && !parentTaskId && !await tx.taskTimelineGroup.findFirst({ where: { id: groupId, projectId }, select: { id: true } })) {
+      return invalidStructure("Giai đoạn không thuộc dự án này");
+    }
 
     const parents = await tx.task.findMany({ where: { id: { in: parentIds } } });
     const oldParent = parents.find(({ id }) => id === task.parentTaskId);
@@ -378,7 +381,7 @@ export function setStepParent(db: WorkloadWriteDb, actor: TimelineActor, input: 
       ...(newParent ? {
         timelineGroupId: newParent.timelineGroupId,
         order: nextSortOrder(siblings.map(({ order }) => ({ sortOrder: order }))),
-      } : {}),
+      } : groupId !== undefined ? { timelineGroupId: groupId } : {}),
     } });
     if (oldParent) {
       const remaining = await tx.task.findMany({

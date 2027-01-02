@@ -1,15 +1,19 @@
 /** W-64: thu gọn việc cha, giai đoạn, độ rộng bảng và lọc theo cấp trên Gantt, nhớ theo từng người dùng và từng dự án. */
 export type GanttLevel = "ALL" | "TASKS" | "STEPS" | "MINE";
+export type GanttStatusFilter = "ALL" | "OPEN" | "LATE";
 
 export type GanttPrefs = {
   collapsed: string[];
   collapsedGroups: string[];
   level: GanttLevel;
+  /** Người phụ trách đang lọc: rỗng là tất cả. */
+  pic: string;
+  status: GanttStatusFilter;
   /** Độ rộng bảng trái do người dùng kéo; null là mặc định. */
   leftWidth: number | null;
 };
 
-export const DEFAULT_GANTT_PREFS: GanttPrefs = { collapsed: [], collapsedGroups: [], level: "ALL", leftWidth: null };
+export const DEFAULT_GANTT_PREFS: GanttPrefs = { collapsed: [], collapsedGroups: [], level: "ALL", pic: "", status: "ALL", leftWidth: null };
 export const LEFT_MIN = 300;
 export const LEFT_MAX = 760;
 export const clampLeftWidth = (width: number) => Math.round(Math.min(LEFT_MAX, Math.max(LEFT_MIN, width)));
@@ -17,6 +21,7 @@ export const clampLeftWidth = (width: number) => Math.round(Math.min(LEFT_MAX, M
 const strings = (value: unknown) => Array.isArray(value) ? value.filter((id): id is string => typeof id === "string") : [];
 
 const LEVELS: GanttLevel[] = ["ALL", "TASKS", "STEPS", "MINE"];
+const STATUSES: GanttStatusFilter[] = ["ALL", "OPEN", "LATE"];
 
 function storageKey(userId: string | undefined, projectId: string) {
   return `tf:gantt:${userId ?? "anon"}:${projectId}`;
@@ -31,6 +36,8 @@ export function readGanttPrefs(userId: string | undefined, projectId: string): G
       collapsed: strings(value.collapsed),
       collapsedGroups: strings(value.collapsedGroups),
       level: LEVELS.includes(value.level as GanttLevel) ? (value.level as GanttLevel) : "ALL",
+      pic: typeof value.pic === "string" ? value.pic : "",
+      status: STATUSES.includes(value.status as GanttStatusFilter) ? (value.status as GanttStatusFilter) : "ALL",
       leftWidth: typeof value.leftWidth === "number" && Number.isFinite(value.leftWidth) ? clampLeftWidth(value.leftWidth) : null,
     };
   } catch {

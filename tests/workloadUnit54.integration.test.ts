@@ -157,6 +157,29 @@ test("attach and detach project load without rewriting an already locked period"
       frozen.filter(({ on }) => on <= endOfMonth(today)));
   }));
 
+test("detaching a step can move it to another phase of the same project", () =>
+  withReviewTransaction(async (tx, ids) => {
+    process.env.WORKLOAD_PLANNING_ENABLED = "true";
+    const actor = { id: ids.admin };
+    const otherProject = await tx.project.create({ data: { id: randomUUID(), ownerId: ids.admin, name: "Other" } });
+    const phase = (name: string, projectId = ids.project) => tx.taskTimelineGroup.create({ data: { projectId, kind: "PHASE", name } });
+    const from = await phase("From"), to = await phase("To"), foreign = await phase("Foreign", otherProject.id);
+    const create = (title: string, parentTaskId: string | null = null) => tx.task.create({ data: {
+      id: randomUUID(), projectId: ids.project, creatorId: ids.admin, title, parentTaskId, timelineGroupId: from.id,
+    } });
+    const parent = await create("Parent");
+    const steps = [await create("Keep", parent.id), await create("Move", parent.id), await create("Clear", parent.id)];
+    const detach = (taskId: string, groupId?: string | null) => setStepParent(tx, actor, { taskId, parentTaskId: null, groupId });
+    assert.equal((await detach(steps[1].id, foreign.id)).ok, false);
+    assert.equal((await tx.task.findUniqueOrThrow({ where: { id: steps[1].id } })).parentTaskId, parent.id);
+    for (const [step, groupId, expected] of [[steps[0], undefined, from.id], [steps[1], to.id, to.id], [steps[2], null, null]] as const) {
+      assert.ok((await detach(step.id, groupId)).ok);
+      const saved = await tx.task.findUniqueOrThrow({ where: { id: step.id } });
+      assert.equal(saved.parentTaskId, null);
+      assert.equal(saved.timelineGroupId, expected);
+    }
+  }));
+
 test("concurrent dependency creation and adding a step allow only one structure", async () => {
   const db = await createWorkloadTestDb();
   const [userId, projectId, parentId, otherId] = Array.from({ length: 4 }, () => randomUUID());
